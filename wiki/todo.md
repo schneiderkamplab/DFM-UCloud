@@ -34,7 +34,9 @@ description: Ordered work and acceptance checks.
 ## P2 • Release
 
 - [x] Verify the manual preview workflow on GitHub Actions for all five targets.
-- [ ] Confirm native API authorization support with SDU. Implement and verify institutional sign-in and secure session storage on iOS, Android, Linux and Windows before describing those builds as usable clients.
+- [x] Add native sign-in bridges and the configurable system browser flow.
+- [ ] Review and send the [SDU registration request](sign-in.md), reconcile API scopes, callbacks and token contract, and test the registered browser flow.
+- [ ] Verify WAYF, SSO, MFA and logout on each platform. Add opt-in secure session storage beyond macOS before claiming saved-session parity.
 
 - [ ] Confirm a supported browser callback with SDU. Add identity-provider failure recovery and lifecycle tests. Review token revocation and storage before adding persistent login.
 - [ ] Test iOS and Android browser return and process suspension. Test Windows and Linux packaging. Check every platform with screen readers, keyboard navigation and small viewports.

@@ -20,6 +20,7 @@ jobs:
       - run: flutter analyze
       - run: flutter test
       - run: dart tool/mcp_projects_smoke.dart
+      - run: dart tool/browser_smoke.dart
 
   preview:
     name: Preview ${{ matrix.target }}

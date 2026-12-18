@@ -4,8 +4,6 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:crypto/crypto.dart';
-import 'package:flutter/services.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 /// No default endpoints. These must come from the UCloud operator, never from
 /// an incoming URL or an MCP request.
@@ -21,7 +19,9 @@ class BrowserRegistration {
     if (clientId.trim().isEmpty ||
         [authorization, token].any(
           (u) =>
-              u.origin != 'https://cloud.sdu.dk' ||
+              u.scheme != 'https' ||
+              u.host != 'cloud.sdu.dk' ||
+              u.port != 443 ||
               u.userInfo.isNotEmpty ||
               u.hasQuery ||
               u.hasFragment ||
@@ -36,7 +36,17 @@ class BrowserRegistration {
     const exchange = String.fromEnvironment('UCLOUD_TOKEN_URL');
     const scope = String.fromEnvironment('UCLOUD_SCOPE');
     if ([id, auth, exchange].any((s) => s.isEmpty)) return null;
-    return BrowserRegistration(id, Uri.parse(auth), Uri.parse(exchange), scope);
+    try {
+      return BrowserRegistration(
+        id,
+        Uri.parse(auth),
+        Uri.parse(exchange),
+        scope,
+      );
+    } on FormatException {
+      // A malformed build configuration must not break native sign-in.
+      return null;
+    }
   }
 
   Future<Map<String, dynamic>> exchange(Map<String, String> params) async {
@@ -62,6 +72,8 @@ class BrowserRegistration {
         if (data is! Map<String, dynamic> ||
             data['access_token'] is! String ||
             data['access_token'].isEmpty ||
+            (data['refresh_token'] != null &&
+                data['refresh_token'] is! String) ||
             data['token_type']?.toString().toLowerCase() != 'bearer') {
           throw const FormatException('Invalid token response');
         }
@@ -129,26 +141,29 @@ class BrowserAttempt {
 }
 
 class BrowserLogin {
-  static const _channel = MethodChannel('ucloud/login');
+  final Future<String?> Function(Uri)? mobileLogin;
+  final Future<void> Function()? mobileCancel;
   static final mobileRedirect = Uri.parse('dk.sdu.ucloudapp:/oauth2redirect');
   final BrowserRegistration registration;
   final _callback = Completer<Uri?>();
   HttpServer? _listener;
-  bool _cancelled = false;
-  BrowserLogin(this.registration);
+  bool _cancelled = false, _started = false;
+  BrowserLogin(this.registration, {this.mobileLogin, this.mobileCancel});
   Future<void> cancel() async {
+    if (_cancelled) return;
     _cancelled = true;
     if (!_callback.isCompleted) _callback.complete(null);
     await _listener?.close(force: true);
-    if (Platform.isIOS || Platform.isAndroid) {
-      await _channel.invokeMethod<void>('cancel');
-    }
+    await mobileCancel?.call();
   }
 
   Future<Map<String, dynamic>?> start({
-    Future<bool> Function(Uri)? launch,
+    required Future<bool> Function(Uri) launch,
   }) async {
-    final mobile = Platform.isIOS || Platform.isAndroid;
+    if (_started) throw StateError('Start a new sign-in attempt.');
+    _started = true;
+    if (_cancelled) return null;
+    final mobile = mobileLogin != null;
     final timeout = Timer(const Duration(minutes: 5), cancel);
     try {
       if (!mobile) {
@@ -160,10 +175,10 @@ class BrowserLogin {
           : Uri.parse('http://127.0.0.1:${_listener!.port}/callback');
       final attempt = BrowserAttempt(registration, target);
       if (mobile) {
-        final value = await _channel.invokeMethod<String>(
-          'browser',
-          attempt.url.toString(),
-        );
+        final value = await Future.any<String?>([
+          mobileLogin!(attempt.url),
+          _callback.future.then<String?>((_) => null),
+        ]);
         if (value == null || _cancelled) return null;
         _callback.complete(Uri.parse(value));
       } else {
@@ -191,8 +206,7 @@ class BrowserLogin {
             await response.close().catchError((_) {});
           }
         });
-        if (!await (launch?.call(attempt.url) ??
-            launchUrl(attempt.url, mode: LaunchMode.externalApplication))) {
+        if (!await launch(attempt.url)) {
           throw const FormatException('Unable to open browser');
         }
       }

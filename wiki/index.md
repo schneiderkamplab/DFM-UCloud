@@ -3,6 +3,7 @@ okf_version: "0.2"
 ---
 # UCloud client
 
+* [Institutional sign-in](sign-in.md) - Platform requirements, SDU registration draft and verification.
 * [Dashboard and workspace navigation](dashboard.md) - Find runs, queues and allocation warnings.
 * [Current state](state.md) - Implementation and verification evidence.
 * [TODOs](todo.md) - Ordered work and acceptance checks.

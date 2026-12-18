@@ -1,5 +1,8 @@
 import 'project_data.dart';
 import 'browser_login.dart';
+
+import 'package:url_launcher/url_launcher.dart';
+
 import 'availability.dart';
 import 'draft.dart';
 import 'connections.dart';
@@ -129,7 +132,7 @@ class Entry extends StatefulWidget {
 
 class _EntryState extends State<Entry> {
   Cloud? cloud;
-  bool waiting = false;
+  bool waiting = false, cancelled = false;
   String? error;
   bool keep = false, restoring = false, stored = false;
   @override
@@ -185,9 +188,33 @@ class _EntryState extends State<Entry> {
 
   BrowserLogin? browser;
   final registration = BrowserRegistration.configured();
+  Future<void> cancelLogin() async {
+    cancelled = true;
+    if (browser != null) {
+      await browser!.cancel();
+    } else {
+      await loginChannel.invokeMethod<void>('cancel');
+    }
+  }
+
   Future<void> start({bool external = false}) async {
     if (waiting) return;
-    if (external) browser = BrowserLogin(registration!);
+    cancelled = false;
+    if (external) {
+      final mobile = Platform.isIOS || Platform.isAndroid;
+      browser = BrowserLogin(
+        registration!,
+        mobileLogin: mobile
+            ? (url) =>
+                  loginChannel.invokeMethod<String>('browser', url.toString())
+            : null,
+        mobileCancel: mobile
+            ? () async {
+                await loginChannel.invokeMethod<void>('cancel');
+              }
+            : null,
+      );
+    }
     setState(() {
       waiting = true;
       error = null;
@@ -195,7 +222,9 @@ class _EntryState extends State<Entry> {
     Cloud? next;
     try {
       if (external) {
-        final tokens = await browser!.start();
+        final tokens = await browser!.start(
+          launch: (url) => launchUrl(url, mode: LaunchMode.externalApplication),
+        );
         if (tokens == null || !mounted) return;
         next = Cloud.browser(registration!, tokens);
       } else {
@@ -204,7 +233,8 @@ class _EntryState extends State<Entry> {
         next = Cloud(token);
       }
       await next.authorize();
-      if (!mounted ||
+      if (cancelled ||
+          !mounted ||
           !await confirm(
             context,
             'Continue as ${next.user}?',
@@ -227,7 +257,11 @@ class _EntryState extends State<Entry> {
       }
       if (mounted) cloud = next;
     } catch (e) {
-      error = message(e);
+      if (!cancelled) {
+        error = external && e is FormatException
+            ? 'Browser sign-in failed validation. Check the registration or try again.'
+            : message(e);
+      }
     } finally {
       if (cloud != next) next?.close();
       browser = null;
@@ -291,9 +325,7 @@ class _EntryState extends State<Entry> {
                           child: const Text('Show login window'),
                         ),
                       TextButton(
-                        onPressed: () =>
-                            browser?.cancel() ??
-                            loginChannel.invokeMethod<void>('cancel'),
+                        onPressed: cancelLogin,
                         child: const Text('Cancel sign-in'),
                       ),
                     ] else ...[
