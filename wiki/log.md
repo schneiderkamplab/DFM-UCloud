@@ -2,6 +2,8 @@
 
 ## 2026-12-18
 
+* Published the source to private GitHub and verified [all five preview builds](state.md). Traced the production CLI sign-in restriction to the [development feature configuration](contracts.md#institutional-login-across-platforms).
+
 * Prepared the initial [private GitHub repository](state.md) snapshot and excluded local Xcode caches and signing material.
 
 * Added [Dashboard](dashboard.md), workspace navigation, compact rows, allocation alerts, copyable connection details and collapsible logs. Verified [Mac restart and live telemetry](state.md) and 43 fixture tests. Prepared a manual cross-platform preview workflow.

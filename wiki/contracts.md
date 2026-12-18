@@ -38,3 +38,11 @@ The [MCP availability query](agents.md) has no reference job. For each matching 
 ## Drive and machine selection
 
 Browse files/collections/browse with project scope. Drive specification.title is a display label. Preserve the ID as the first component of the submitted UCloud path. Group products by provider, category, GPU model and MIG mode. The GPU count and exact product select a catalog entry. Replicas specify node count.
+
+## Institutional login across platforms
+
+The checked UCloud source at `1126a433bd` defines only `ucloud-cli` in `frontend-web/webclient/app/Login/ExternalLogin.tsx`. Its lookup requires an enabled feature. In `Features/index.ts`, both flag settings for that feature use `allDevEnvironments`, which excludes production. This explains the observed Unknown service response. The development callback places a refresh token in a URL. Do not copy that mechanism into a public client.
+
+Ask [SDU eScience support](https://docs.cloud.sdu.dk/help/troubleshooting.html) whether cloud.sdu.dk supports registering public clients with authorization code and PKCE for UCloud API access. Request the authorization and token endpoints, permitted redirects, scopes, refresh and revocation behavior, and a test environment. Check whether a device authorization grant is available if browser redirects cannot be supported. No production authorization-code endpoint has been confirmed.
+
+Follow [RFC 8252](https://www.rfc-editor.org/rfc/rfc8252) if supported. Use the system browser for WAYF and the institution's existing MFA. Bind a random state and PKCE S256 challenge to each attempt. Use verified HTTPS app links on mobile and a temporary loopback listener bound to an IP literal on desktop. Redeem the single-use code in the client. Never embed a shared client secret. Keep access tokens in memory and persist refresh credentials only with opt-in using the operating system's credential store. Test cancellation, wrong state, replay, renewal, revocation and account switching on each platform.

@@ -33,7 +33,8 @@ description: Ordered work and acceptance checks.
 
 ## P2 • Release
 
-- [ ] Verify the manual preview workflow on GitHub Actions. Implement and verify institutional sign-in and secure session storage on iOS, Android, Linux and Windows before describing those builds as usable clients.
+- [x] Verify the manual preview workflow on GitHub Actions for all five targets.
+- [ ] Confirm native API authorization support with SDU. Implement and verify institutional sign-in and secure session storage on iOS, Android, Linux and Windows before describing those builds as usable clients.
 
 - [ ] Confirm a supported browser callback with SDU. Add identity-provider failure recovery and lifecycle tests. Review token revocation and storage before adding persistent login.
 - [ ] Test iOS and Android browser return and process suspension. Test Windows and Linux packaging. Check every platform with screen readers, keyboard navigation and small viewports.
