@@ -1,8 +1,11 @@
 import Flutter
 import UIKit
+import WebKit
+import AuthenticationServices
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
+  private let login = MobileLogin()
   override func application(
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
@@ -12,5 +15,165 @@ import UIKit
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
+    if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "UCloudLogin") {
+      let channel = FlutterMethodChannel(name: "ucloud/login", binaryMessenger: registrar.messenger())
+      channel.setMethodCallHandler(login.handle)
+    }
+  }
+}
+
+private final class MobileLogin: NSObject, ASWebAuthenticationPresentationContextProviding {
+  private var browser: ASWebAuthenticationSession?
+  private var embedded: LoginView?
+  private var pending: FlutterResult?
+  private weak var anchor: UIWindow?
+  private var attempt = UUID()
+
+  func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
+    anchor ?? ASPresentationAnchor()
+  }
+
+  func handle(_ call: FlutterMethodCall, _ result: @escaping FlutterResult) {
+    if call.method == "cancel" {
+      let active = browser
+      finish(nil)
+      active?.cancel()
+      result(nil)
+      return
+    }
+    guard call.method == "start" || call.method == "browser" else {
+      result(FlutterMethodNotImplemented)
+      return
+    }
+    guard pending == nil, let window = UIApplication.shared.connectedScenes
+      .compactMap({ $0 as? UIWindowScene }).first(where: { $0.activationState == .foregroundActive })?.keyWindow,
+      let host = window.rootViewController, host.presentedViewController == nil else {
+      result(FlutterError(code: "busy", message: "Window unavailable", details: nil))
+      return
+    }
+    anchor = window
+    pending = result
+    let id = UUID()
+    attempt = id
+    if call.method == "browser" {
+      guard let text = call.arguments as? String, let url = URL(string: text),
+        url.scheme == "https", url.host == "cloud.sdu.dk" else { finish(nil); return }
+      let session = ASWebAuthenticationSession(url: url, callbackURLScheme: "dk.sdu.ucloudapp") {
+        [weak self] url, _ in
+        DispatchQueue.main.async {
+          guard self?.attempt == id else { return }
+          self?.finish(url?.absoluteString)
+        }
+      }
+      session.presentationContextProvider = self
+      browser = session
+      if !session.start() { finish(nil) }
+      return
+    }
+    let login = LoginView()
+    login.done = { [weak self] value in
+      guard self?.attempt == id else { return }
+      self?.finish(value)
+    }
+    embedded = login
+    let navigation = UINavigationController(rootViewController: login)
+    navigation.modalPresentationStyle = .fullScreen
+    host.present(navigation, animated: true)
+  }
+
+  private func finish(_ value: Any?) {
+    guard let reply = pending else { return }
+    pending = nil
+    browser = nil
+    let controller = embedded
+    embedded = nil
+    controller?.close()
+    if let nav = controller?.navigationController {
+      nav.dismiss(animated: true) { reply(value) }
+    } else { reply(value) }
+  }
+}
+
+private final class LoginView: UIViewController, WKNavigationDelegate, WKUIDelegate, WKHTTPCookieStoreObserver {
+  var done: ((Any?) -> Void)?
+  private var web: WKWebView!
+  private var profile: UUID?
+  private static let key = "temporaryLoginProfiles"
+
+  override func loadView() {
+    let config = WKWebViewConfiguration()
+    if #available(iOS 17.0, *) {
+      let defaults = UserDefaults.standard
+      for old in defaults.stringArray(forKey: Self.key) ?? [] {
+        if let id = UUID(uuidString: old) { Self.remove(id) }
+      }
+      let id = UUID()
+      profile = id
+      var ids = defaults.stringArray(forKey: Self.key) ?? []
+      ids.append(id.uuidString)
+      defaults.set(ids, forKey: Self.key)
+      config.websiteDataStore = WKWebsiteDataStore(forIdentifier: id)
+    } else {
+      config.websiteDataStore = .nonPersistent()
+    }
+    web = WKWebView(frame: .zero, configuration: config)
+    web.navigationDelegate = self
+    web.uiDelegate = self
+    view = web
+    title = "cloud.sdu.dk"
+    navigationItem.leftBarButtonItem = UIBarButtonItem(barButtonSystemItem: .cancel, target: self, action: #selector(cancel))
+    navigationItem.rightBarButtonItem = UIBarButtonItem(barButtonSystemItem: .rewind, target: self, action: #selector(back))
+    navigationItem.rightBarButtonItem?.accessibilityLabel = "Back"
+    config.websiteDataStore.httpCookieStore.add(self)
+    web.load(URLRequest(url: URL(string: "https://cloud.sdu.dk/")!))
+  }
+  @available(iOS 17.0, *)
+  private static func remove(_ id: UUID) {
+    WKWebsiteDataStore.remove(forIdentifier: id) { error in
+      guard error == nil else { return }
+      let defaults = UserDefaults.standard
+      let ids = (defaults.stringArray(forKey: key) ?? []).filter { $0 != id.uuidString }
+      defaults.set(ids, forKey: key)
+    }
+  }
+  @objc private func cancel() { done?(nil) }
+  @objc private func back() { if web.canGoBack { web.goBack() } }
+  func webView(_ view: WKWebView, decidePolicyFor action: WKNavigationAction,
+               decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+    decisionHandler(action.request.url?.scheme == "https" ? .allow : .cancel)
+  }
+  func webView(_ view: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
+               for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+    if action.targetFrame == nil && action.request.url?.scheme == "https" { view.load(action.request) }
+    return nil
+  }
+  func webView(_ view: WKWebView, didCommit navigation: WKNavigation!) {
+    title = view.url?.host
+    cookiesDidChange(in: view.configuration.websiteDataStore.httpCookieStore)
+  }
+  func cookiesDidChange(in cookieStore: WKHTTPCookieStore) {
+    cookieStore.getAllCookies { [weak self] cookies in
+      guard let cookie = cookies.first(where: {
+        $0.name == "refreshToken" && $0.isHTTPOnly && $0.isSecure &&
+        ["cloud.sdu.dk",".cloud.sdu.dk"].contains($0.domain) && !$0.value.isEmpty
+      }) else { return }
+      self?.done?(cookie.value)
+    }
+  }
+  func close() {
+    done = nil
+    guard let web = web else { return }
+    let store = web.configuration.websiteDataStore
+    store.httpCookieStore.remove(self)
+    web.stopLoading()
+    web.navigationDelegate = nil
+    web.uiDelegate = nil
+    self.web = nil
+    view = nil
+    if #available(iOS 17.0, *), let id = profile {
+      store.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast) {
+        DispatchQueue.main.async { LoginView.remove(id) }
+      }
+    }
   }
 }

@@ -1,4 +1,7 @@
 import 'dart:async';
+
+import 'browser_login.dart';
+
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
@@ -34,14 +37,16 @@ Future<void> openWeb(String url) async {
 const loginChannel = MethodChannel('ucloud/login');
 
 Future<String?> login() async {
-  if (!Platform.isMacOS) {
-    throw Problem(
-      'Institutional sign-in is currently available on macOS only.',
-    );
-  }
   try {
     return await loginChannel.invokeMethod<String>('start');
-  } on PlatformException {
+  } on MissingPluginException {
+    throw Problem('The sign-in component is missing. Update the app.');
+  } on PlatformException catch (e) {
+    if (e.code == 'runtime') {
+      throw Problem(
+        'Install or update the system web browser component and retry.',
+      );
+    }
     throw Problem(
       'The login window could not complete sign-in. Please try again.',
     );
@@ -66,8 +71,18 @@ class Cloud {
   String user = '';
   bool closed = false;
   bool remembered = false;
+  BrowserRegistration? _registration;
+  Cloud.browser(BrowserRegistration registration, Json tokens)
+    : origin = 'https://cloud.sdu.dk',
+      _refresh = tokens['refresh_token'] ?? '',
+      _registration = registration {
+    _accept(tokens['access_token']);
+  }
   Future<void> remember() async {
-    if (closed || demo || origin != 'https://cloud.sdu.dk') {
+    if (closed ||
+        demo ||
+        _registration != null ||
+        origin != 'https://cloud.sdu.dk') {
       throw Problem('Cannot save this session.');
     }
     await loginChannel.invokeMethod<void>('remember', _refresh);
@@ -128,21 +143,29 @@ class Cloud {
   }
 
   Future<void> _renew() async {
-    final data = await _send(
-      '/auth/refresh',
-      _refresh,
-      null,
-      {},
-      {},
-    ).timeout(const Duration(seconds: 18));
+    final registration = _registration;
+    final Json data;
+    if (registration != null) {
+      if (_refresh.isEmpty) throw ExpiredSession();
+      final tokens = await registration.exchange({
+        'grant_type': 'refresh_token',
+        'refresh_token': _refresh,
+      });
+      data = {
+        'accessToken': tokens['access_token'],
+        'refreshToken': tokens['refresh_token'],
+      };
+    } else {
+      data = await _send(
+        '/auth/refresh',
+        _refresh,
+        null,
+        {},
+        {},
+      ).timeout(const Duration(seconds: 18));
+    }
     if (closed) return;
-    _access = data['accessToken'];
-    final claims = jsonDecode(
-      utf8.decode(base64Url.decode(base64Url.normalize(_access.split('.')[1]))),
-    );
-    user = claims['sub'];
-    until = DateTime.fromMillisecondsSinceEpoch(claims['exp'] * 1000)
-        .subtract(const Duration(seconds: 45));
+    _accept(data['accessToken']);
     if (data['refreshToken'] is String && data['refreshToken'].isNotEmpty) {
       final rotated = data['refreshToken'] as String;
       if (rotated != _refresh) {
@@ -150,6 +173,26 @@ class Cloud {
         if (remembered) await remember();
       }
     }
+  }
+
+  void _accept(String token) {
+    final parts = token.split('.');
+    if (parts.length != 3) throw ExpiredSession();
+    final claims = jsonDecode(
+      utf8.decode(base64Url.decode(base64Url.normalize(parts[1]))),
+    );
+    final subject = claims['sub'];
+    if (subject is! String ||
+        subject.isEmpty ||
+        claims['exp'] is! int ||
+        user.isNotEmpty && subject != user) {
+      throw ExpiredSession();
+    }
+    final expires = DateTime.fromMillisecondsSinceEpoch(claims['exp'] * 1000);
+    if (!expires.isAfter(DateTime.now())) throw ExpiredSession();
+    user = subject;
+    until = expires.subtract(const Duration(seconds: 45));
+    _access = token;
   }
 
   Future<Json> request(

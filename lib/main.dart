@@ -1,4 +1,5 @@
 import 'project_data.dart';
+import 'browser_login.dart';
 import 'availability.dart';
 import 'draft.dart';
 import 'connections.dart';
@@ -182,16 +183,26 @@ class _EntryState extends State<Entry> {
     if (mounted) setState(() => restoring = false);
   }
 
-  Future<void> start() async {
+  BrowserLogin? browser;
+  final registration = BrowserRegistration.configured();
+  Future<void> start({bool external = false}) async {
+    if (waiting) return;
+    if (external) browser = BrowserLogin(registration!);
     setState(() {
       waiting = true;
       error = null;
     });
     Cloud? next;
     try {
-      final token = await login();
-      if (token == null) return;
-      next = Cloud(token);
+      if (external) {
+        final tokens = await browser!.start();
+        if (tokens == null || !mounted) return;
+        next = Cloud.browser(registration!, tokens);
+      } else {
+        final token = await login();
+        if (token == null || !mounted) return;
+        next = Cloud(token);
+      }
       await next.authorize();
       if (!mounted ||
           !await confirm(
@@ -201,7 +212,7 @@ class _EntryState extends State<Entry> {
           )) {
         return;
       }
-      if (keep) {
+      if (keep && !external) {
         try {
           await next.remember();
           stored = true;
@@ -219,6 +230,7 @@ class _EntryState extends State<Entry> {
       error = message(e);
     } finally {
       if (cloud != next) next?.close();
+      browser = null;
       if (mounted) setState(() => waiting = false);
     }
   }
@@ -269,13 +281,18 @@ class _EntryState extends State<Entry> {
                     if (waiting) ...[
                       const LinearProgressIndicator(),
                       const Text('Waiting for UCloud…'),
+                      if (browser == null &&
+                          (Platform.isMacOS ||
+                              Platform.isLinux ||
+                              Platform.isWindows))
+                        TextButton(
+                          onPressed: () =>
+                              loginChannel.invokeMethod<void>('raise'),
+                          child: const Text('Show login window'),
+                        ),
                       TextButton(
                         onPressed: () =>
-                            loginChannel.invokeMethod<void>('raise'),
-                        child: const Text('Show login window'),
-                      ),
-                      TextButton(
-                        onPressed: () =>
+                            browser?.cancel() ??
                             loginChannel.invokeMethod<void>('cancel'),
                         child: const Text('Cancel sign-in'),
                       ),
@@ -293,6 +310,18 @@ class _EntryState extends State<Entry> {
                           child: const Text('Forget saved login'),
                         ),
                       ] else ...[
+                        if (registration != null) ...[
+                          FilledButton.icon(
+                            onPressed: () => start(external: true),
+                            icon: const Icon(Icons.open_in_browser),
+                            label: const Text('Sign in with system browser'),
+                          ),
+                          const Text(
+                            'Browser sign-in lasts for this app session.',
+                            style: small,
+                          ),
+                          const Divider(),
+                        ],
                         if (Platform.isMacOS)
                           CheckboxListTile(
                             contentPadding: EdgeInsets.zero,
@@ -305,9 +334,13 @@ class _EntryState extends State<Entry> {
                             onChanged: (v) => setState(() => keep = v ?? false),
                           ),
                         FilledButton.icon(
-                          onPressed: start,
+                          onPressed: () => start(),
                           icon: const Icon(Icons.arrow_forward),
-                          label: const Text('Sign in to UCloud'),
+                          label: Text(
+                            registration == null
+                                ? 'Sign in to UCloud'
+                                : 'Use in-app sign-in',
+                          ),
                         ),
                       ],
                       if (error != null)

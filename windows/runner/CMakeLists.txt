@@ -38,3 +38,28 @@ target_include_directories(${BINARY_NAME} PRIVATE "${CMAKE_SOURCE_DIR}")
 
 # Run the Flutter tool portions of the build. This must not be removed.
 add_dependencies(${BINARY_NAME} flutter_assemble)
+
+# Use the installed Evergreen runtime. Only the pinned WebView2 loader is linked.
+set(WV_DIR "${CMAKE_CURRENT_BINARY_DIR}/webview2")
+set(WV_SDK "${WV_DIR}/build/native")
+if(NOT EXISTS "${WV_SDK}/include/WebView2.h")
+  file(MAKE_DIRECTORY "${WV_DIR}")
+  file(DOWNLOAD
+    "https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/1.0.2903.40/microsoft.web.webview2.1.0.2903.40.nupkg"
+    "${WV_DIR}/sdk.zip"
+    EXPECTED_HASH SHA256=ef128016dd1e51c59178c827ed5b8aa3322c57afa8675d930f8109505542ad74
+    TLS_VERIFY ON)
+  execute_process(COMMAND "${CMAKE_COMMAND}" -E tar xf sdk.zip
+    WORKING_DIRECTORY "${WV_DIR}" RESULT_VARIABLE unpack)
+  if(NOT unpack EQUAL 0)
+    message(FATAL_ERROR "Failed to extract WebView2 SDK")
+  endif()
+endif()
+if(CMAKE_GENERATOR_PLATFORM MATCHES "[Aa][Rr][Mm]64")
+  set(WV_ARCH arm64)
+else()
+  set(WV_ARCH x64)
+endif()
+target_sources(${BINARY_NAME} PRIVATE login.cpp)
+target_include_directories(${BINARY_NAME} SYSTEM PRIVATE "${WV_SDK}/include")
+target_link_libraries(${BINARY_NAME} PRIVATE "${WV_SDK}/${WV_ARCH}/WebView2LoaderStatic.lib" shlwapi ole32 version user32)
