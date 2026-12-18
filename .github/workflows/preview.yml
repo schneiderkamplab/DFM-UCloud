@@ -111,6 +111,9 @@ jobs:
         shell: bash
         run: |
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          # Only on the disposable GitHub runner. Leave room for Gradle, NDK and AVD.
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/share/swift /opt/hostedtoolcache/CodeQL
+          df -h "$HOME"
           sudo chown "$USER" /dev/kvm
           sdkmanager "platform-tools" "emulator" "system-images;android-35;google_apis;x86_64"
           export ANDROID_USER_HOME="$HOME/.android"
@@ -122,13 +125,15 @@ jobs:
             test -n "$ini"
             export ANDROID_AVD_HOME="$(dirname "$ini")"
           fi
+          sed -i '/^disk.dataPartition.size/d' "$ANDROID_AVD_HOME/ucloud.avd/config.ini"
+          echo 'disk.dataPartition.size=2048M' >> "$ANDROID_AVD_HOME/ucloud.avd/config.ini"
           emulator -list-avds | grep -Fx ucloud
           adb start-server
-          emulator -avd ucloud -port 5554 -no-boot-anim -no-window -no-snapshot -noaudio -gpu swiftshader > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          emulator -avd ucloud -no-metrics -partition-size 2048 -cores 2 -port 5554 -no-boot-anim -no-window -no-snapshot -noaudio -gpu swiftshader > "$RUNNER_TEMP/emulator.log" 2>&1 &
           export EMULATOR_PID=$!
           trap 'adb -s emulator-5554 emu kill || true' EXIT
           if ! timeout 240 bash -c 'until adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | grep -q 1; do kill -0 "$EMULATOR_PID" || exit 1; sleep 3; done'; then
-            tail -50 "$RUNNER_TEMP/emulator.log"
+            tail -65 "$RUNNER_TEMP/emulator.log"
             exit 1
           fi
           adb -s emulator-5554 shell input keyevent 82
