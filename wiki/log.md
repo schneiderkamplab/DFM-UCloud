@@ -2,7 +2,7 @@
 
 ## 2026-12-18
 
-* Added [native sign-in and optional system-browser authorization](sign-in.md). Verified [local tests and Mac build](state.md) with no new live authentication or workload changes.
+* Added [native sign-in and optional system-browser authorization](sign-in.md). Verified [52 local tests, Mac build and all five GitHub previews](state.md) with no new live authentication or workload changes.
 
 * Published the source to private GitHub and verified [all five preview builds](state.md). Traced the production CLI sign-in restriction to the [development feature configuration](contracts.md#institutional-login-across-platforms).
 
