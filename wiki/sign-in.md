@@ -19,6 +19,25 @@ Use **Sign in to UCloud**. Check the displayed host before continuing through WA
 
 Native bridges use app-specific web sessions and accept only the secure HttpOnly refresh cookie for cloud.sdu.dk. The app exchanges it with UCloud over HTTPS. Temporary profile deletion can finish asynchronously. Mobile and non-Mac desktop builds keep the resulting API session in memory only. Do not copy browser cookies into the app. No login method is available through MCP.
 
+## Microsoft Edge on iOS
+
+Registered builds also offer **Sign in with Microsoft Edge**. This explicitly opens [Edge for iOS](https://learn.microsoft.com/en-us/intune/app-management/configuration/configure-edge-ios-android) using `microsoft-edge-https`. The app holds the verifier in memory and accepts a matching callback only during the five-minute attempt. A cold start requires a fresh attempt. No cookies are imported. Test on a managed iPhone with the institutional Edge profile. Verify HTTPS at the destination, MFA, callback policy, identity confirmation, cancellation and process termination. The Swift fixture in `tool/edge_smoke.swift` checks URL construction and callback validation only.
+
+On 2026-12-18 both root discovery paths on cloud.sdu.dk (`/.well-known/oauth-authorization-server` and `/.well-known/openid-configuration`) returned HTTP 404. Upstream [OIDC code](https://github.com/SDU-eScience/UCloud/blob/490faeb63faaa2da519df168fa3206895dc00d12/core2/pkg/foundation/auth_oidc.go) exchanges an upstream identity provider code on behalf of UCloud. The [external service list](https://github.com/SDU-eScience/UCloud/blob/490faeb63faaa2da519df168fa3206895dc00d12/frontend-web/webclient/app/Login/ExternalLogin.tsx) contains only the [development-only CLI](https://github.com/SDU-eScience/UCloud/blob/490faeb63faaa2da519df168fa3206895dc00d12/frontend-web/webclient/app/Features/index.ts). No public native-client grant or self-registration was found. A separate production issuer remains possible.
+
+## Existing UCloud platform tokens
+
+A review of upstream `490faeb63f` on 2026-12-18 found no automatic Edge-to-app session handoff. The [session service](https://github.com/SDU-eScience/UCloud/blob/490faeb63faaa2da519df168fa3206895dc00d12/core2/pkg/foundation/auth_sessions.go#L166-L256) restricts external CLI login on the server as well as in the UI. Web login stores the refresh credential in an HttpOnly cookie and strips it from the response. Refresh needs an existing credential. Session listing returns IP, user agent and creation time. Invalidation removes sessions and cannot transfer them.
+
+[Platform API tokens](https://platform.cloud.sdu.dk/overview/platform-api-tokens.html) work independently of browser client registration. On any platform choose **Connect with API tokens** at sign-in or **API tokens** in the sidebar. Opening setup launches [UCloud token creation](https://cloud.sdu.dk/app/api-tokens/create) in Edge on iOS and in the default browser elsewhere.
+
+1. Choose **UCloud** under **Service provider** and select the intended workspace under **Available for**. Choose a short lifetime. Generate only if authorized. A platform token carries user authority and cannot be restricted to read-only by the token holder.
+2. Enter the token in the masked field in the app. Never send it in chat, in a link, through MCP or to a provider. Respect managed clipboard restrictions.
+3. Choose **Verify and add workspace**, check the identity, project title and expiry, then repeat for each additional workspace belonging to that account. Continue to load the dashboard. Switching sessions stops the active MCP server.
+4. Tokens stay in memory by default. On iOS and macOS, **Save in Keychain** enables revalidation when reopening the token screen. Institutional login storage is separate. Sign out of the token session to forget saved tokens. Revoke them separately in [UCloud](https://cloud.sdu.dk/app/api-tokens).
+
+Send only to the fixed UCloud HTTPS API without following redirects. Use the [token metadata list](https://github.com/SDU-eScience/UCloud/blob/490faeb63faaa2da519df168fa3206895dc00d12/core2/pkg/orchestrator/api_tokens.go#L201-L239) to match the hexadecimal ID in the token prefix to its decimal resource ID, checking owner, workspace, expiry and absence of a provider. Fail closed if identification is ambiguous. Confirm account and workspace before loading data. The [Core authenticator](https://github.com/SDU-eScience/UCloud/blob/490faeb63faaa2da519df168fa3206895dc00d12/core2/pkg/launcher/00_module.go#L211-L213) derives the active context from the token. Sending a different Project header does not switch that context. Keep project selection, dashboard aggregation and agent scopes limited to verified contexts. Never pass this credential through JWT decoding or session refresh. Forgetting a token locally does not revoke it in UCloud.
+
 ## Proposed support request
 
 **Subject**  Native UCloud client registration for institutional sign-in on cloud.sdu.dk
@@ -26,6 +45,8 @@ Native bridges use app-specific web sessions and accept only the secure HttpOnly
 Dear SDU eScience support,
 
 We are developing DFM-UCloud, a Flutter client for macOS, iOS, Android, Linux and Windows. We want users to authenticate in their system browser through the standard UCloud WAYF, SSO and MFA flow. The application needs a UCloud API session to list projects, monitor jobs and, after explicit review, submit jobs.
+
+On iOS, our SDU account requires Microsoft Edge. Can managed Edge return an authorization code to `dk.sdu.ucloudapp:/oauth2redirect`, or is a verified HTTPS link required?
 
 Does cloud.sdu.dk support public native clients using the authorization code grant with PKCE S256? If so, could you provide the registration procedure, authorization and token endpoints, permitted scopes, API audience, token format, refresh and revocation policy, and a test environment? We can register separate client IDs per platform. Our desktop callback uses a temporary loopback port on 127.0.0.1. On mobile we can accommodate a registered private URI scheme or verified HTTPS links.
 

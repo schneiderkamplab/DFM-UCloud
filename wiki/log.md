@@ -2,6 +2,14 @@
 
 ## 2026-12-18
 
+* Verified the [Android emulator, Linux and Windows app tests](state.md) and five preview builds. Added a fixture test for the full Mimir connection, DFM addition and sign-out. Local analysis and all 57 tests passed.
+
+* Added [workspace token sign-in](sign-in.md#existing-ucloud-platform-tokens) on all five clients, optional Keychain storage on Apple platforms and a device test for token validation and offline dashboard navigation.
+
+* Traced server session handling and documented the [manual platform token alternative](sign-in.md#existing-ucloud-platform-tokens) for managed Edge on iOS.
+
+* Verified the embedded login page in iOS Simulator. Added the optional [Edge PKCE handoff](sign-in.md) and checked upstream 490faeb6 for native client support.
+
 * Added [native sign-in and optional system-browser authorization](sign-in.md). Verified [52 local tests, Mac build and all five GitHub previews](state.md) with no new live authentication or workload changes.
 
 * Published the source to private GitHub and verified [all five preview builds](state.md). Traced the production CLI sign-in restriction to the [development feature configuration](contracts.md#institutional-login-across-platforms).

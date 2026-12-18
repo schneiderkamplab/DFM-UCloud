@@ -85,7 +85,9 @@ class _Request extends Fake implements HttpClientRequest {
         'id': project,
         'specification': {'title': project == 'm' ? 'Mimir' : 'DFM'},
       },
-      '/api/jobs/browse' => {'items': []},
+      '/api/jobs/browse' ||
+      '/api/networkips/browse' ||
+      '/api/accounting/v2/browseWallets' => {'items': []},
       _ => throw StateError('Unexpected endpoint'),
     });
   }
@@ -177,6 +179,77 @@ void main() {
     api.remove(null);
     expect(api.personalAvailable, isFalse);
   });
+  testWidgets(
+    'Confirm Mimir, open its dashboard, edit connected workspaces and sign out',
+    (t) async {
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      final calls = <String>[];
+      messenger.setMockMethodCallHandler(loginChannel, (call) async {
+        calls.add(call.method);
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(loginChannel, null));
+      await t.binding.setSurfaceSize(const Size(1240, 880));
+      addTearDown(() => t.binding.setSurfaceSize(null));
+      final transport = _Transport();
+      await HttpOverrides.runZoned(() async {
+        Future<void> tap(String caption) async {
+          final item = find.text(caption);
+          await t.ensureVisible(item);
+          await t.tap(item);
+          await t.pumpAndSettle();
+        }
+
+        await t.pumpWidget(const UCloud());
+        await t.pumpAndSettle();
+        await tap('Connect with API tokens');
+        await t.enterText(find.byType(TextField), fixture(42));
+        await tap('Verify and add workspace');
+        expect(find.text('Mimir'), findsOneWidget);
+        expect(find.text('DFM'), findsNothing);
+        expect(transport.sent.length, 3);
+        if (Platform.isMacOS) await tap('Save in Keychain');
+        await tap('Continue as alex');
+        expect(find.byType(Home), findsOneWidget);
+        expect(
+          transport.sent.where((r) => r.uri.path == '/api/jobs/browse'),
+          hasLength(2),
+        );
+        expect(
+          transport.sent.every(
+            (r) => r.headers.fields['Authorization'] == 'Bearer ${fixture(42)}',
+          ),
+          isTrue,
+        );
+        await tap('API tokens');
+        expect(find.text('Mimir'), findsOneWidget);
+        await t.enterText(find.byType(TextField), fixture(44));
+        await tap('Verify and add workspace');
+        expect(find.text('DFM'), findsOneWidget);
+        await tap('Continue as alex');
+        expect(
+          t.widget<Home>(find.byType(Home)).api.tokenProjects,
+          hasLength(2),
+        );
+        await tap('Sign out');
+        expect(find.text('Connect with API tokens'), findsOneWidget);
+        if (Platform.isMacOS) {
+          expect(
+            calls,
+            containsAllInOrder([
+              'loadPlatform',
+              'savePlatform',
+              'savePlatform',
+              'forgetPlatform',
+            ]),
+          );
+        } else {
+          expect(calls, isEmpty);
+        }
+      }, createHttpClient: (_) => transport);
+    },
+  );
   testWidgets('Token input is masked and clears after invalid input', (
     tester,
   ) async {

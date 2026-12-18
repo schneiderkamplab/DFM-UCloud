@@ -35,7 +35,9 @@ description: Ordered work and acceptance checks.
 
 - [x] Verify the manual preview workflow on GitHub Actions for all five targets.
 - [x] Add native sign-in bridges and the configurable system browser flow.
-- [ ] Review and send the [SDU registration request](sign-in.md), reconcile API scopes, callbacks and token contract, and test the registered browser flow.
+- [x] Add [platform token import](sign-in.md#existing-ucloud-platform-tokens) across all five targets and test workspace routing with fixtures.
+- [ ] Verify Keychain persistence, replacement and sign-out on Apple devices. Test managed Edge, desktop browsers and physical Android with approved credentials. Verify revocation with a disposable token only after explicit approval.
+- [ ] Verify whether UCloud offers a native authorization code grant and whether managed iOS Edge permits the callback. Test on a physical iPhone after registration. Keep the support message unsent pending user review.
 - [ ] Verify WAYF, SSO, MFA and logout on each platform. Add opt-in secure session storage beyond macOS before claiming saved-session parity.
 
 - [ ] Confirm a supported browser callback with SDU. Add identity-provider failure recovery and lifecycle tests. Review token revocation and storage before adding persistent login.
