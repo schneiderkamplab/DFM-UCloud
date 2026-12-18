@@ -1,0 +1,77 @@
+name: UCloud preview builds
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: macos-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.5'
+          channel: stable
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
+      - run: dart tool/mcp_projects_smoke.dart
+
+  preview:
+    needs: verify
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            target: linux
+            command: flutter build linux --release
+            archive: tar -czf preview.tar.gz -C build/linux/x64/release/bundle .
+          - os: windows-2022
+            target: windows
+            command: flutter build windows --release
+            archive: Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath preview.zip
+          - os: macos-latest
+            target: macos
+            command: flutter build macos --release
+            archive: ditto -c -k --keepParent build/macos/Build/Products/Release/UCloud.app preview.zip
+          - os: macos-latest
+            target: ios-unsigned
+            command: flutter build ios --release --no-codesign
+            archive: ditto -c -k --keepParent build/ios/iphoneos/Runner.app preview.zip
+          - os: ubuntu-24.04
+            target: android-debug
+            command: flutter build apk --debug
+            archive: cp build/app/outputs/flutter-apk/app-debug.apk preview.apk
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - if: matrix.target == 'linux'
+        run: sudo apt-get update && sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev
+      - if: matrix.target == 'windows'
+        run: choco install unzip --yes --no-progress
+      - if: matrix.target == 'android-debug'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.5'
+          channel: stable
+      - run: flutter pub get
+      - run: ${{ matrix.command }}
+      - run: ${{ matrix.archive }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ucloud-preview-${{ matrix.target }}
+          path: preview.*
+          if-no-files-found: error
+          retention-days: 7

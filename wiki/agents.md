@@ -1,0 +1,64 @@
+---
+type: Integration guide
+title: Local agent access
+description: Connect a local MCP client to approved workspaces with optional job details and locally approved job requests.
+---
+# Local agent access
+
+The desktop app offers a local [Streamable HTTP](https://github.com/modelcontextprotocol/modelcontextprotocol/blob/main/docs/specification/2025-11-25/basic/transports.mdx) endpoint. Access defaults to off. This feature is in the separate build under `build/mac-client/Release`. Opening the app alone never grants access.
+
+1. Choose a workspace. For evaluation use **Explore offline demo** and synthetic data.
+2. Select **Agent access** and check **Shared workspaces**. Only the current workspace starts checked. Add others or deselect the current one. At least one must remain. Choose **Sharing duration**. Pick a preset from 15 minutes to 24 hours, custom minutes (1–525600), or **Until I turn it off**. The default is 30 minutes. The assigned port appears in the sidebar when active. By default the seven tools below are enabled. Select **Share job details** and **Allow start and clone requests** independently. Confirm only when ready to share with a trusted local client.
+3. Set the client's Streamable HTTP URL to the displayed loopback address. Use **Copy MCP key** to enter a bearer secret in the client's protected credential field. The key goes on the system clipboard. Avoid clipboard history, chat, logs and plaintext config. Replace the clipboard contents after use.
+4. Ask the client to list tools and call `ucloud_workspace` with an empty object. Check the workspace name, demo flag and timestamp before relying on results.
+5. Select **MCP active** and **Stop access** to revoke. Timed sharing also ends on sign-out or process exit. Re-enabling generates a fresh key.
+
+On macOS, **Until I turn it off** stores one grant per account in Keychain, separate from the login session. It preserves the key, loopback port, permissions and workspace selection. Existing single-workspace grants stay limited to one. Dashboard changes leave the grant unchanged. Signing out pauses access. Login can resume sharing after workspace checks. A port conflict leaves sharing paused. Use **Stop access** to remove the grant even while paused. Request tickets are in memory only. Check Jobs before retrying after a restart. Demo and non-Mac sessions have no persistent storage.
+
+Each client starts in the current workspace if shared, otherwise the first approved one. Send the Mcp-Session-Id header from initialize on subsequent calls. Selection is local to that session. Stateless clients can pass projectId on each data or launch call. Only IDs returned by ucloud_projects are accepted, including personal when shared. To change the set, stop and re-enable sharing.
+
+| Tool | Result |
+| --- | --- |
+| ucloud_projects | Approved IDs and titles plus selectedProjectId |
+| ucloud_select_project | Select projectId for this session |
+| ucloud_workspace | Selected workspace, demo flag and timestamp |
+| ucloud_machines | Usable compute products and per-node hardware |
+| ucloud_machine_availability | Matching machines, reported capacity, total hardware and workspace queue counts |
+| ucloud_jobs | Running and queued job IDs, application names and states |
+| ucloud_allocations | Category, provider, usage, quota and unit |
+
+For example, query ucloud_machine_availability for eight GPUs distributed across two nodes.
+
+```json
+{"gpuType":"B200","gpusPerNode":4,"nodes":2}
+```
+
+Optionally filter by provider or set mig to true to count slices. See [queue semantics](contracts.md). No matching product and unknown capacity are different results.
+
+## Optional tools
+
+**Share job details** adds job names to ucloud_jobs. Call ucloud_job_details with jobId for an active job's version, times, product, nodes, hardware, SSH endpoint and port, application ports, assigned IPs and firewall rules. A failed IP lookup is reported separately. Data reads use fresh requests in the targeted workspace independent of dashboard refresh. No raw job parameters, logs, project roster, session links or credentials are returned.
+
+**Allow start and clone requests** enables three tools. Return to the app dashboard and close the access dialog before requesting a review.
+
+- ucloud_start_job requires requestId and application. Use an exact app ID and optionally version.
+- ucloud_clone_job requires requestId and jobId from ucloud_jobs. The app reloads the source in the selected workspace and omits exclusive bindings.
+- ucloud_request_status takes requestId. Only submitted with a jobId establishes success. On outcome_unknown check Jobs before considering another request.
+
+Both launch tools accept optional name, product, nodes, hours, minutes, ssh and parameters. Parameters map known input names to plain strings, booleans or numbers. File inputs take absolute UCloud paths and default to read only. Supplying hours or minutes replaces the duration. Never include secrets. For example, an offline demo request for ucloud_start_job could use the following arguments.
+
+```json
+{"requestId":"demo-1","application":"terminal-ubuntu","nodes":1,"hours":2,"product":{"provider":"ucloud","category":"uc","id":"uc-4"}}
+```
+
+The client opens one editable review at a time. Back cancels the draft. Confirming a job can spend allocation and write to shared files. Review scripts, mounts and parameters. The client checks access again before submission. Poll for completion with the original requestId. Repeating an identical request in this session returns its ticket. Reusing the ID with different arguments fails. No tool can bypass the confirmation dialog, stop workloads or administer members. A client may send returned metadata to its model provider.
+
+This is a local integration for native clients accepting an explicit bearer credential. Browser-origin requests are denied. A remote hosted client cannot ordinarily reach the loopback address. Keep the listener private. A live read-only check of the earlier single-workspace build succeeded on 2026-12-18. No client registration is required.
+
+## Verification
+
+The dispatcher, field filtering, scope isolation, approval checks, cancellation, duplicate request IDs and consent UI were tested with fixtures. On 2026-12-18 the loopback smoke test passed. Run `dart tool/mcp_smoke.dart` in a socket-enabled test environment to exercise missing authorization, forbidden origins and authorized fixture reads and proposals. This test never needs a UCloud session.
+
+Run `dart tool/mcp_projects_smoke.dart` for two independent sessions and denied workspace checks using synthetic data.
+
+Run `python3 tool/check_mcp.py PORT --gpu B200 4 2` from the project root and paste the key at the hidden prompt. Optionally add `--project ID` to test another approved project. The checker connects only to IPv4 loopback, lists tools and prints counts from read tools. It never requests a launch or clone. Revoke exposed keys with **Stop access** before enabling a new key.

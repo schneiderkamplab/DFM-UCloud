@@ -1,0 +1,481 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math';
+
+import 'package:flutter/services.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+typedef Json = Map<String, dynamic>;
+List<Json> rows(dynamic value) => (value as List? ?? []).cast<Json>();
+
+class Problem implements Exception {
+  final String text;
+  Problem(this.text);
+  @override
+  String toString() => text;
+}
+
+String message(Object e) => e is Problem
+    ? e.text
+    : 'Connection failed. Check your network and try again.';
+
+Future<void> openWeb(String url) async {
+  final uri = Uri.tryParse(url);
+  if (uri == null ||
+      uri.scheme != 'https' ||
+      uri.host.isEmpty ||
+      uri.userInfo.isNotEmpty ||
+      !await launchUrl(uri, mode: LaunchMode.externalApplication)) {
+    throw Problem('Could not open this HTTPS address.');
+  }
+}
+
+const loginChannel = MethodChannel('ucloud/login');
+
+Future<String?> login() async {
+  if (!Platform.isMacOS) {
+    throw Problem(
+      'Institutional sign-in is currently available on macOS only.',
+    );
+  }
+  try {
+    return await loginChannel.invokeMethod<String>('start');
+  } on PlatformException {
+    throw Problem(
+      'The login window could not complete sign-in. Please try again.',
+    );
+  }
+}
+
+class DuplicateJob extends Problem {
+  DuplicateJob()
+    : super('A job with the same configuration is already running.');
+}
+
+class ExpiredSession extends Problem {
+  ExpiredSession() : super('Session expired. Sign in again.');
+}
+
+class Cloud {
+  final HttpClient _client = HttpClient()
+    ..connectionTimeout = const Duration(seconds: 12);
+  final String origin;
+  String _refresh;
+  String _access = '';
+  String user = '';
+  bool closed = false;
+  bool remembered = false;
+  Future<void> remember() async {
+    if (closed || demo || origin != 'https://cloud.sdu.dk') {
+      throw Problem('Cannot save this session.');
+    }
+    await loginChannel.invokeMethod<void>('remember', _refresh);
+    remembered = true;
+  }
+
+  Future<void>? pending;
+  DateTime until = DateTime(2000);
+  Cloud(this._refresh, {this.origin = 'https://cloud.sdu.dk'});
+  bool get demo => false;
+  void close() {
+    closed = true;
+    _client.close(force: true);
+    _access = _refresh = '';
+  }
+
+  Future<Json> _send(
+    String path,
+    String token,
+    String? project,
+    Json? body,
+    Map<String, String> query,
+  ) async {
+    final uri = Uri.parse('$origin$path')
+        .replace(queryParameters: query.isEmpty ? null : query);
+    final req = await _client.openUrl(body == null ? 'GET' : 'POST', uri);
+    req.followRedirects = false;
+    req.headers.set('Authorization', 'Bearer $token');
+    if (project != null) req.headers.set('Project', project);
+    if (body != null) {
+      req.headers.contentType = ContentType.json;
+      req.add(utf8.encode(jsonEncode(body)));
+    }
+    final response = await req.close();
+    final text = await utf8.decodeStream(response);
+    final code = response.statusCode;
+    if (code == 401) until = DateTime(2000);
+    if (path == '/auth/refresh' && (code == 401 || code == 403)) {
+      throw ExpiredSession();
+    }
+    if (path == '/api/jobs' && code == 409) throw DuplicateJob();
+    if (code < 200 || code >= 300) {
+      throw Problem(switch (code) {
+        402 => 'Insufficient allocation for this job. Check the machine and duration.',
+        401 => 'Session expired. Sign in again.',
+        403 => 'Access denied for this workspace.',
+        429 => 'Rate limit reached. Try again later.',
+        _ => 'UCloud returned HTTP $code for $path. Check your selection.',
+      });
+    }
+    return text.trim().isEmpty ? {} : jsonDecode(text) as Json;
+  }
+
+  Future<void> authorize() async {
+    if (closed) throw Problem('Signed out.');
+    if (DateTime.now().isBefore(until)) return;
+    await (pending ??= _renew().whenComplete(() => pending = null));
+  }
+
+  Future<void> _renew() async {
+    final data = await _send(
+      '/auth/refresh',
+      _refresh,
+      null,
+      {},
+      {},
+    ).timeout(const Duration(seconds: 18));
+    if (closed) return;
+    _access = data['accessToken'];
+    final claims = jsonDecode(
+      utf8.decode(base64Url.decode(base64Url.normalize(_access.split('.')[1]))),
+    );
+    user = claims['sub'];
+    until = DateTime.fromMillisecondsSinceEpoch(claims['exp'] * 1000)
+        .subtract(const Duration(seconds: 45));
+    if (data['refreshToken'] is String && data['refreshToken'].isNotEmpty) {
+      final rotated = data['refreshToken'] as String;
+      if (rotated != _refresh) {
+        _refresh = rotated;
+        if (remembered) await remember();
+      }
+    }
+  }
+
+  Future<Json> request(
+    String path, {
+    String? project,
+    Json? body,
+    Map<String, String> query = const {},
+  }) async {
+    await authorize();
+    return _send(
+      '/api/$path',
+      _access,
+      project,
+      body,
+      query,
+    ).timeout(const Duration(seconds: 25));
+  }
+
+  Future<List<Json>> list(
+    String path, {
+    String? project,
+    Map<String, String> query = const {},
+  }) async {
+    final result = <Json>[];
+    final seen = <String>{};
+    String? next;
+    do {
+      final page = await request(
+        path,
+        project: project,
+        query: {'itemsPerPage': '100', ...query, 'next': ?next},
+      );
+      result.addAll(rows(page['items']));
+      next = page['next'];
+      if (next != null && !seen.add(next)) {
+        throw Problem('Invalid page cursor.');
+      }
+    } while (next != null && next.isNotEmpty);
+    return result;
+  }
+
+  Future<Json> bulk(String path, String? project, Json item) async {
+    final data = await request(
+      path,
+      project: project,
+      body: {
+        'items': [item],
+      },
+    );
+    return data['responses']?.first ?? {};
+  }
+
+  Future<WebSocket> follow(String? project, String id) async {
+    await authorize();
+    final socket = await WebSocket.connect(
+      '${origin.replaceFirst('http', 'ws')}/api/jobs',
+    ).timeout(const Duration(seconds: 15));
+    socket.pingInterval = const Duration(seconds: 20);
+    socket.add(
+      jsonEncode({
+        'call': 'jobs.follow',
+        'streamId': '0',
+        'payload': {'id': id},
+        'bearer': _access,
+        'project': ?project,
+      }),
+    );
+    return socket;
+  }
+}
+
+class Metrics {
+  final samples = <List<double>>[];
+  final logs = <String>[];
+  String? state;
+  void receive(Json data, int rank) {
+    state =
+        data['newStatus']?['state'] ??
+        data['initialJob']?['status']?['state'] ??
+        state;
+    for (final line in rows(data['log'])) {
+      if ((line['rank'] ?? 0) != rank) continue;
+      final content = (line['stdout'] ?? line['stderr'] ?? '') as String;
+      switch (line['channel']) {
+        case 'utilization-data-reset':
+          samples.clear();
+        case 'utilization-data':
+          for (final text in const LineSplitter().convert(content)) {
+            final values = text
+                .split(',')
+                .map((v) => double.tryParse(v) ?? double.nan)
+                .toList();
+            if (values.length < 3 ||
+                values.take(3).any((x) => !x.isFinite || x < 0)) {
+              continue;
+            }
+            if (samples.isNotEmpty && values.first <= samples.last.first) {
+              continue;
+            }
+            samples.add(values);
+            if (samples.length > 120) samples.removeAt(0);
+          }
+        case null:
+          logs.add(content.substring(0, min(2048, content.length)));
+          if (logs.length > 80) logs.removeAt(0);
+      }
+    }
+  }
+}
+
+class Preview extends Cloud {
+  Preview() : super('') {
+    user = 'alex';
+  }
+  @override
+  bool get demo => true;
+  final people = <Json>[
+    {'username': 'alex', 'role': 'PI'},
+    {'username': 'Nora Jensen', 'role': 'USER'},
+  ];
+  final jobs = <Json>[];
+  static Json job(String id, String name, String app, String state) => {
+    'id': id,
+    'owner': {'createdBy': id == '23' ? 'Nora' : 'alex'},
+    'specification': {
+      'name': name,
+      'application': {'name': app},
+      'replicas': 1,
+      'product': {'id': 'uc-16', 'provider': 'ucloud', 'category': 'uc'},
+      'parameters': {
+        'threads': {'type': 'integer', 'value': 4},
+      },
+      'resources': [],
+      'timeAllocation': {'hours': 2, 'minutes': 15, 'seconds': 0},
+      'sshEnabled': true,
+    },
+    'status': {
+      'state': state,
+      'resolvedApplication': {
+        'invocation': {
+          'web': {'port': 8888},
+        },
+      },
+    },
+    'updates': [
+      {
+        'status': 'SSH: Connected! Available at: ssh ucloud@gateway.example.org -p 22441',
+      },
+    ],
+  };
+  @override
+  Future<Json> request(
+    String path, {
+    String? project,
+    Json? body,
+    Map<String, String> query = const {},
+  }) async {
+    final item = body?['items']?.first;
+    switch (path) {
+      case 'projects/v2/browse':
+        return {
+          'items': [
+            {
+              'id': 'nlp',
+              'specification': {'title': 'Language lab'},
+            },
+            {
+              'id': 'vision',
+              'specification': {'title': 'Medical imaging'},
+            },
+          ],
+        };
+      case 'projects/v2/retrieve':
+        return {
+          'status': {
+            'myRole': project == 'nlp' ? 'PI' : 'USER',
+            'members': project == 'nlp'
+                ? people
+                : [
+                    {'username': 'alex', 'role': 'USER'},
+                  ],
+          },
+        };
+      case 'projects/v2/changeRole':
+        people.firstWhere((p) => p['username'] == item['username'])['role'] =
+            item['role'];
+        return {};
+      case 'projects/v2/deleteMember':
+        people.removeWhere((p) => p['username'] == item['username']);
+        return {};
+      case 'projects/v2/invites':
+        return {};
+      case 'networkips/browse':
+        return {
+          'items': [
+            {
+              'status': {
+                'boundTo': [project == 'nlp' ? '23' : '41'],
+                'ipAddress': '192.0.2.41',
+              },
+              'specification': {
+                'firewall': {
+                  'openPorts': [
+                    {'start': 8000, 'end': 8010, 'protocol': 'TCP'},
+                  ],
+                },
+              },
+            },
+          ],
+        };
+      case 'files/collections/browse':
+        return {
+          'items': [
+            {
+              'id': '1',
+              'specification': {'title': 'Research data'},
+            },
+            {
+              'id': '2',
+              'specification': {'title': 'Shared results'},
+            },
+          ],
+        };
+      case 'jobs/retrieve':
+        final data = await request('jobs/browse', project: project);
+        return rows(data['items']).firstWhere((j) => j['id'] == query['id']);
+      case 'hpc/apps/byNameAndVersion':
+        if (query['appName'] != 'terminal-ubuntu') {
+          throw Problem('No exact match.');
+        }
+        return {
+          'metadata': {
+            'name': 'terminal-ubuntu',
+            'title': 'Terminal Ubuntu',
+            'version': query['appVersion'] ?? 'Aug2025-1',
+          },
+        };
+      case 'jobs/browse':
+        return {
+          'items': [
+            ...jobs.where((j) => j['workspace'] == project),
+            if (project == 'nlp')
+              job('23', 'Corpus analysis', 'RStudio', 'RUNNING')
+            else
+              job(
+                '41',
+                project == null ? 'Model training' : 'Segmentation',
+                'JupyterLab',
+                'RUNNING',
+              ),
+            job('42', 'Data preparation', 'Ubuntu', 'IN_QUEUE'),
+          ],
+        };
+      case 'accounting/v2/browseWallets':
+        return {
+          'items': [
+            for (final n in ['CPU hours', 'GPU hours'])
+              {
+                'paysFor': {
+                  'name': n,
+                  'provider': 'ucloud',
+                  'accountingUnit': {'namePlural': 'hours'},
+                },
+                'totalUsage': n.startsWith('C') ? 1240 : 68,
+                'quota': n.startsWith('C') ? 2000 : 250,
+              },
+          ],
+        };
+      case 'products/v2/browse':
+        return {
+          'items': [
+            for (final n in [4, 16, 32])
+              {
+                'name': 'uc-$n',
+                'cpu': n,
+                'memoryInGigs': n * 4,
+                'category': {'name': 'uc', 'provider': 'ucloud'},
+              },
+          ],
+        };
+      case 'hpc/apps/search':
+        return {
+          'items': [
+            for (final name in ['JupyterLab', 'RStudio', 'Ubuntu'])
+              if (name.toLowerCase().contains(body!['query'].toLowerCase()))
+                {
+                  'metadata': {'name': name, 'title': name, 'version': '1.0'},
+                },
+          ],
+        };
+      case 'jobs/retrieveProducts':
+        return {
+          'productsByProvider': {
+            'ucloud': [
+              for (final n in [4, 16, 32])
+                {
+                  'product': {
+                    'name': 'uc-$n',
+                    'category': {'name': 'uc', 'provider': 'ucloud'},
+                  },
+                  'support': {
+                    'queueStatus': n == 4
+                        ? 'AVAILABLE'
+                        : n == 16
+                        ? 'BUSY'
+                        : 'FULL',
+                  },
+                },
+            ],
+          },
+        };
+      case 'jobs/requestDynamicParameters':
+        return {'parametersByProvider': {}};
+      case 'jobs':
+        final id = 'demo-${jobs.length + 1}';
+        jobs.add({
+          ...job(id, item['name'], item['application']['name'], 'RUNNING'),
+          'workspace': project,
+        });
+        return {
+          'responses': [
+            {'id': id},
+          ],
+        };
+      default:
+        throw Problem('Unavailable in the offline demo.');
+    }
+  }
+}

@@ -1,0 +1,40 @@
+---
+type: Integration reference
+title: Integration notes
+description: Source references and protocol boundaries.
+---
+# Integration notes
+
+Source baseline is `../ucloud-api/ucloud` at `1126a433bd`. Verify production separately. The [UCloud login guide](https://docs.cloud.sdu.dk/guide/login.html) describes WAYF. The user completes institutional SSO and any authenticator prompt. Google account federation is not assumed.
+
+| Feature | Local source and behavior |
+| --- | --- |
+| Login | `ucloud-cli/pkg/weblogin/session.go` validates a renewable session with POST /auth/refresh. macOS 14+ uses a per-attempt disk-backed WebKit store. Cleanup is asynchronous on completion or cancellation and retried on next launch. Earlier versions use ephemeral storage. Only the matching UCloud HTTP-only secure refresh cookie is passed to Dart. With explicit opt-in, macOS Keychain stores the refresh credential for automatic renewal on restart. Sign-out or rejected renewal clears the saved login. Failed restoration offers retry or removal. |
+| External browser | `frontend-web/webclient/app/Login/ExternalLogin.tsx` uses localhost port 59421 and /auth. Production rejected this service on 2026-12-17. The app no longer exposes this flow or opens a login listener. |
+| REST | Under `provider-integration/shared/pkg`, see rpc/00_module.go, foundation/projects.go, accounting and orchestrators. Use /api, Bearer access token, Project header for project scope and next cursors. Bulk writes use items and return responses. |
+| Resources | projects/v2, accounting/v2/browseWallets, products/v2, hpc/apps/search and jobs. Project invites, changeRole and deleteMember need project context. |
+| Monitoring | `frontend-web/webclient/app/Applications/Jobs/View.tsx` subscribes to jobs.follow on /api/jobs. JobViz/StreamProcessor.ts consumes utilization-data and utilization-data-reset. Queue utilization alone cannot establish job resource use. |
+| Charts | `provider-integration/im2/pkg/ucmetrics/cli.go` uses milliseconds, CPU percent, memory bytes, two network pairs and GPU utilization/memory pairs. The exported CSV adds limit fields absent in live rows. Separate ranks and cap retained history. |
+| Browser | POST jobs/interactiveSession with id, rank and WEB. Validate the returned job and open the HTTPS redirectClientTo without logging the link. |
+
+## Job networking and reuse
+
+- Read jobs with includeApplication and includeUpdates. Use resolvedApplication.invocation.web.port and vnc.port plus rank-specific Target updates. Parse the provider SSH status and legacy SSH Access messages as text. Never execute them. An SSH command without a port shows 22 as a default.
+- In the same workspace page through networkips/browse. Join status.boundTo to job IDs. Use status.ipAddress and specification.firewall.openPorts. A gateway address, a firewall rule and a listening application are separate facts. The details view uses the dashboard IP snapshot and consumes subsequent target and SSH updates.
+- Lookup by ID uses hpc/apps/byNameAndVersion with appName and optional appVersion, following ucloud-cli/pkg/command/job.go. Catalog text search is the fallback for unversioned terms.
+- Clone reads jobs/retrieve with includeParameters. Preserve app version and match product by provider, category and ID. Filter exclusive bindings. Only a separate confirmation submits a new job. Review mounts because the clone may share writable paths with its source.
+
+- Follow frontend-web/webclient/app/UCloud/index.ts and Applications/Jobs/Create.tsx. Submit a bulk POST to /api/jobs without a trailing slash. On HTTP 409, require a second confirmation before sending allowDuplicateJob. Never automatically retry a timeout.
+- Combine invocation.parameters with POST jobs/requestDynamicParameters for the selected provider. Enumerations use text values. File and directory inputs use file values. Keep changed mounts in the draft until review.
+
+## Availability and workspace queue
+
+GET jobs/retrieveProducts with providers, following Products/Selector.tsx. Match provider, category and product name. Show support.queueStatus and maintenance, preserve unknowns and refresh the open picker every minute. The Kubernetes implementation in provider-integration/im2/pkg/integrations/k8s/monitoring.go tests one and two replicas. It gives no exact free count or guaranteed start time.
+
+Page jobs/browse with filterState=IN_QUEUE in the active workspace. Deduplicate IDs, exclude the current job and show exact product matches, equal replica counts and strictly earlier createdAt times. The scheduler in scheduler.go considers age, size and possible backfill. These counts cannot establish global rank.
+
+The [MCP availability query](agents.md) has no reference job. For each matching product, queuedSameProduct counts visible queued jobs in the approved target workspace and queuedSameProductAndNodes restricts that count to the requested replicas. A failed queue fetch yields null. Provider status is independent of queue depth. Job and IP reads check owner.project against the target scope before returning data.
+
+## Drive and machine selection
+
+Browse files/collections/browse with project scope. Drive specification.title is a display label. Preserve the ID as the first component of the submitted UCloud path. Group products by provider, category, GPU model and MIG mode. The GPU count and exact product select a catalog entry. Replicas specify node count.

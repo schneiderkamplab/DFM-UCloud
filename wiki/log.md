@@ -1,0 +1,31 @@
+# Directory Update Log
+
+## 2026-12-18
+
+* Prepared the initial [private GitHub repository](state.md) snapshot and excluded local Xcode caches and signing material.
+
+* Added [Dashboard](dashboard.md), workspace navigation, compact rows, allocation alerts, copyable connection details and collapsible logs. Verified [Mac restart and live telemetry](state.md) and 43 fixture tests. Prepared a manual cross-platform preview workflow.
+
+* Verified multi-project [MCP reads](agents.md), GPU queue queries and rejection of an unshared ID on the live Mac release. Transient job read failures recovered on retry.
+
+* Added [MCP workspace selection and GPU queries](agents.md). Verified isolation with two synthetic clients and checked the default selection in the [Mac release](state.md).
+
+* Verified authenticated [MCP reads](agents.md) on the live workspace using the local checker.
+
+* Added [configurable MCP duration and persistent sharing](agents.md). Checked expiry and resume with fixtures and verified the restarted [macOS release](state.md).
+
+* Added [scoped MCP job tools](agents.md), [drive names and GPU selectors](contracts.md). Verified login restoration, 29 fixture tests and the local HTTP smoke test.
+
+* Added [machine availability and visible queue counts](contracts.md). Verified [22 tests and the Apple Silicon release](state.md).
+
+* Corrected the [job creation route](contracts.md), added labeled configuration controls and verified [duplicate cancellation with fixtures](state.md).
+
+* Added optional [Keychain session restoration](contracts.md), deferred WebKit cleanup and [verified the restarted login screen](state.md).
+
+* Added [job networking and cloning](contracts.md), direct Terminal Ubuntu selection and visible [MCP port controls](agents.md). Recorded [verification limits](state.md).
+
+## 2026-12-17
+
+* **Update** Verified live project overview reads. Added [agent access](agents.md), account balance normalization, refresh failure handling and a narrow layout fix. See [test evidence](state.md).
+* **Update** Documented the [WAYF and CLI failures](state.md), changed the WebKit store and added raise, cancel and retry controls.
+* **Initialization** Created the [plan](plan.md), [integration notes](contracts.md), [implementation status](state.md) and [backlog](todo.md) for the first macOS build.

@@ -1,0 +1,11 @@
+---
+okf_version: "0.2"
+---
+# UCloud client
+
+* [Dashboard and workspace navigation](dashboard.md) - Find runs, queues and allocation warnings.
+* [Current state](state.md) - Implementation and verification evidence.
+* [TODOs](todo.md) - Ordered work and acceptance checks.
+* [Development plan](plan.md) - Scope, milestones and platform strategy.
+* [Integration notes](contracts.md) - Source references and protocol boundaries.
+* [Local agent access](agents.md) - Connect a local MCP client to approved workspaces with optional job details and reviewed launch requests.

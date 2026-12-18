@@ -1,0 +1,40 @@
+---
+type: Backlog
+title: TODOs
+description: Ordered work and acceptance checks.
+---
+# TODOs
+
+## P0 • Prove the Mac read path
+
+- [x] Verify dashboard aggregation, one-click job and project navigation, telemetry and saved MCP resumption on Mac.
+- [ ] Diagnose intermittent session restoration failures. Manual retry succeeded on the dashboard release.
+
+- [x] Observe an authenticated project dashboard after the Mac login retry.
+- [ ] Verify opt-in login, quit, relaunch, production token renewal, cancellation and sign-out. Confirm no restoration after sign-out or with persistence disabled. Verify cleanup on success, cancellation and interruption. The external CLI service was rejected by production.
+- [ ] Compare personal and two project dashboards with the portal. Verify pagination, member visibility, wallet units and stale-data handling after revoked access.
+- [ ] Follow an existing job. Match rank, CPU, memory, GPU, logs, disconnect and reset against the portal. Open its web UI and check redirect validity.
+
+- [x] Run the [MCP transport checks](agents.md) with local synthetic data.
+- [x] Verify MCP project isolation, default selection and GPU queries with fixtures.
+- [x] Compare live MCP reads and queue counts in two shared projects and verify denial for an unshared test ID.
+- [ ] Investigate intermittent job and capacity read failures and compare counts against the portal.
+- [x] Verify saved session restoration on relaunch.
+- [ ] Test opt-in MCP Keychain restoration, sign-out pause, port conflict and deletion with an approved client. Compare drive labels, machine families and GPU choices against the live portal.
+- [ ] On the new build compare an existing job’s IP, SSH port and app ports with the portal. Compare Terminal Ubuntu clone fields and provider options against the live Firefox form without submitting. Check visibility for a project member without public IP permissions.
+
+- [ ] Compare native queue labels with the same product in the portal and verify visible counts with existing queued jobs. Investigate provider-supported global queue metrics if exposed.
+
+## P1 • Validate writes with permission
+
+- [ ] Use a designated test project and consenting account for invitation, role change and removal. Verify denial for ordinary members.
+- [ ] Launch one approved low-cost job. Confirm exactly one job ID even after an ambiguous timeout. Verify POST /api/jobs against production only with approval. Add a graphical file picker, compatibility checks and cost preview.
+- [ ] Add socket reconnect with backoff, terminal-state history, grant, share, invite and news cards.
+
+## P2 • Release
+
+- [ ] Verify the manual preview workflow on GitHub Actions. Implement and verify institutional sign-in and secure session storage on iOS, Android, Linux and Windows before describing those builds as usable clients.
+
+- [ ] Confirm a supported browser callback with SDU. Add identity-provider failure recovery and lifecycle tests. Review token revocation and storage before adding persistent login.
+- [ ] Test iOS and Android browser return and process suspension. Test Windows and Linux packaging. Check every platform with screen readers, keyboard navigation and small viewports.
+- [ ] Replace placeholder app identity and icons, review signing, notarize and smoke-test on a clean Mac.
