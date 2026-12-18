@@ -21,7 +21,7 @@ class MainFlutterWindow: NSWindow {
     channel = FlutterMethodChannel(name: "ucloud/login", binaryMessenger: controller.engine.binaryMessenger)
     channel?.setMethodCallHandler { [weak self] call, reply in
       guard let self else { reply(nil); return }
-      if ["restore", "remember", "forget", "restoreSharing", "rememberSharing", "forgetSharing"].contains(call.method) {
+      if ["restore", "remember", "forget", "restoreSharing", "rememberSharing", "forgetSharing", "loadPlatform", "savePlatform", "forgetPlatform"].contains(call.method) {
         SessionKeychain.handle(call, reply)
         return
       }
@@ -134,6 +134,7 @@ private final class CloudLogin: NSObject, NSWindowDelegate, WKNavigationDelegate
 // Only the opt-in flag and pending profile IDs belong in preferences.
 private enum SessionKeychain {
   static func handle(_ call: FlutterMethodCall, _ reply: FlutterResult) {
+    let platform = call.method.hasSuffix("Platform")
     let sharing = call.method.hasSuffix("Sharing")
     let args = call.arguments as? [String: Any]
     let account = args?["account"] as? String ?? ""
@@ -141,16 +142,16 @@ private enum SessionKeychain {
       reply(FlutterError(code: "invalid", message: "Missing account", details: nil))
       return
     }
-    let flag = sharing ? "restoreMCP." + account : "restoreUCloudSession"
+    let flag = platform ? "restoreUCloudPlatform" : sharing ? "restoreMCP." + account : "restoreUCloudSession"
     let query: [String: Any] = [
       kSecClass as String: kSecClassGenericPassword,
-      kSecAttrService as String: sharing ? "dk.sdu.ucloudApp.sharing" : "dk.sdu.ucloudApp.session",
+      kSecAttrService as String: platform ? "dk.sdu.ucloudApp.platform" : sharing ? "dk.sdu.ucloudApp.sharing" : "dk.sdu.ucloudApp.session",
       kSecAttrAccount as String: sharing ? account : "cloud.sdu.dk"
     ]
     let defaults = UserDefaults.standard
     var status: OSStatus
     switch call.method {
-    case "restore", "restoreSharing":
+    case "restore", "restoreSharing", "loadPlatform":
       guard defaults.bool(forKey: flag) else { reply(nil); return }
       var lookup = query
       lookup[kSecReturnData as String] = true
@@ -167,7 +168,7 @@ private enum SessionKeychain {
         reply(token)
         return
       }
-    case "remember", "rememberSharing":
+    case "remember", "rememberSharing", "savePlatform":
       guard let token = (sharing ? args?["value"] : call.arguments) as? String, !token.isEmpty else {
         reply(FlutterError(code: "invalid", message: "Invalid session", details: nil))
         return
@@ -185,9 +186,12 @@ private enum SessionKeychain {
         return
       }
     default:
-      defaults.removeObject(forKey: flag)
       status = SecItemDelete(query as CFDictionary)
-      if status == errSecSuccess || status == errSecItemNotFound { reply(nil); return }
+      if status == errSecSuccess || status == errSecItemNotFound {
+        defaults.removeObject(forKey: flag)
+        reply(nil)
+        return
+      }
     }
     reply(FlutterError(code: "keychain", message: "Keychain operation failed", details: Int(status)))
   }

@@ -20,6 +20,7 @@ import 'agent.dart';
 
 import 'package:flutter/services.dart';
 
+part 'token_login.dart';
 part 'job.dart';
 part 'dashboard.dart';
 part 'configuration.dart';
@@ -175,6 +176,8 @@ class _EntryState extends State<Entry> {
   }
 
   Future<void> signOut() async {
+    final tokenSession = cloud is PlatformCloud;
+    final forgetTokens = tokenSession && cloud!.remembered;
     cloud?.close();
     setState(() {
       cloud = null;
@@ -182,8 +185,38 @@ class _EntryState extends State<Entry> {
       restoring = true;
       error = null;
     });
-    if (stored) await forget();
+    if (forgetTokens) {
+      try {
+        await loginChannel.invokeMethod<void>('forgetPlatform');
+      } catch (_) {
+        error = 'Could not clear Keychain. Open Connect workspaces and forget saved tokens.';
+      }
+    }
+    if (stored && !tokenSession) await forget();
     if (mounted) setState(() => restoring = false);
+  }
+
+  Future<void> connectTokens() async {
+    final previous = cloud;
+    final session = await Navigator.push<PlatformCloud>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => TokenLogin(
+          current: previous is PlatformCloud ? previous : null,
+          switching: previous != null,
+        ),
+      ),
+    );
+    if (session == null) return;
+    if (!mounted || previous != cloud) {
+      session.close();
+      return;
+    }
+    previous?.close();
+    setState(() {
+      error = null;
+      cloud = session;
+    });
   }
 
   BrowserLogin? browser;
@@ -197,7 +230,7 @@ class _EntryState extends State<Entry> {
     }
   }
 
-  Future<void> start({bool external = false}) async {
+  Future<void> start({bool external = false, bool edge = false}) async {
     if (waiting) return;
     cancelled = false;
     if (external) {
@@ -205,8 +238,10 @@ class _EntryState extends State<Entry> {
       browser = BrowserLogin(
         registration!,
         mobileLogin: mobile
-            ? (url) =>
-                  loginChannel.invokeMethod<String>('browser', url.toString())
+            ? (url) => loginChannel.invokeMethod<String>(
+                edge ? 'edge' : 'browser',
+                url.toString(),
+              )
             : null,
         mobileCancel: mobile
             ? () async {
@@ -258,7 +293,9 @@ class _EntryState extends State<Entry> {
       if (mounted) cloud = next;
     } catch (e) {
       if (!cancelled) {
-        error = external && e is FormatException
+        error = edge && e is PlatformException && e.code == 'edge_unavailable'
+            ? 'Could not open Microsoft Edge. Check that Edge is installed and allowed by your institution.'
+            : external && e is FormatException
             ? 'Browser sign-in failed validation. Check the registration or try again.'
             : message(e);
       }
@@ -272,7 +309,12 @@ class _EntryState extends State<Entry> {
   @override
   Widget build(BuildContext context) {
     if (cloud != null) {
-      return Home(cloud!, signOut);
+      return Home(
+        cloud!,
+        signOut,
+        key: ObjectKey(cloud),
+        connectTokens: connectTokens,
+      );
     }
     if (restoring) {
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
@@ -329,6 +371,11 @@ class _EntryState extends State<Entry> {
                         child: const Text('Cancel sign-in'),
                       ),
                     ] else ...[
+                      OutlinedButton.icon(
+                        icon: const Icon(Icons.key),
+                        label: const Text('Connect with API tokens'),
+                        onPressed: connectTokens,
+                      ),
                       if (stored) ...[
                         FilledButton(
                           onPressed: () {
@@ -343,6 +390,13 @@ class _EntryState extends State<Entry> {
                         ),
                       ] else ...[
                         if (registration != null) ...[
+                          if (Platform.isIOS)
+                            FilledButton.icon(
+                              onPressed: () =>
+                                  start(external: true, edge: true),
+                              icon: const Icon(Icons.open_in_new),
+                              label: const Text('Sign in with Microsoft Edge'),
+                            ),
                           FilledButton.icon(
                             onPressed: () => start(external: true),
                             icon: const Icon(Icons.open_in_browser),
@@ -405,7 +459,8 @@ class _EntryState extends State<Entry> {
 class Home extends StatefulWidget {
   final Cloud api;
   final VoidCallback logout;
-  const Home(this.api, this.logout, {super.key});
+  final VoidCallback? connectTokens;
+  const Home(this.api, this.logout, {super.key, this.connectTokens});
   @override
   State<Home> createState() => _HomeState();
 }
@@ -416,6 +471,7 @@ class _HomeState extends State<Home> {
   String title = 'My workspace';
   List<Json> projects = [], jobs = [], wallets = [];
   Json status = {};
+  int get workspaceCount => projects.length + (api.personalAvailable ? 1 : 0);
   int generation = 0, tab = 3;
   bool loading = false, busy = false;
   List<String> errors = [];
@@ -430,7 +486,7 @@ class _HomeState extends State<Home> {
   SavedSharing? saved;
   bool restoreFailed = false;
   bool get paused => agent == null && (saved != null || restoreFailed);
-  bool get canSave => Platform.isMacOS && !api.demo;
+  bool get canSave => Platform.isMacOS && !api.demo && api is! PlatformCloud;
   String get agentLabel => agent == null
       ? (paused ? 'MCP paused' : 'MCP off')
       : 'MCP ${agent!.port}';
@@ -664,7 +720,7 @@ class _HomeState extends State<Home> {
           api.demo,
           current: scope ?? personalId,
           choices: {
-            personalId: 'My workspace',
+            if (api.personalAvailable) personalId: 'My workspace',
             for (final p in projects) p['id']: p['specification']['title'],
           },
         ),
@@ -752,6 +808,9 @@ class _HomeState extends State<Home> {
   @override
   void initState() {
     super.initState();
+    project = api.initialProject;
+    projects = api.tokenProjects ?? [];
+    if (project != null) title = projects.first['specification']['title'];
     initializeSharing();
     timer = Timer.periodic(const Duration(seconds: 45), (_) {
       if (!loading && !busy && ModalRoute.of(context)?.isCurrent == true) {
@@ -831,7 +890,7 @@ class _HomeState extends State<Home> {
         api.list('networkips/browse', project: p),
         (v) => ips = v,
       ),
-      run('Projects', api.list('projects/v2/browse'), (v) => projects = v),
+      run('Projects', api.workspaceProjects(), (v) => projects = v),
       run(
         'Jobs',
         api.list(
@@ -1181,7 +1240,7 @@ class _HomeState extends State<Home> {
       localSearch.clear();
     });
     if (loading ||
-        board.spaces.length != projects.length + 1 ||
+        board.spaces.length != workspaceCount ||
         projects.any((p) => !board.spaces.containsKey(p['id'])) ||
         board.checked == null ||
         DateTime.now().difference(board.checked!).inSeconds > 45 ||
@@ -1491,7 +1550,7 @@ class _HomeState extends State<Home> {
         },
         itemBuilder: (_) => [
           for (final entry in <String, String>{
-            '': 'My workspace',
+            if (api.personalAvailable) '': 'My workspace',
             for (final p in projects) p['id']: p['specification']['title'],
           }.entries)
             CheckedPopupMenuItem(
@@ -1564,6 +1623,20 @@ class _HomeState extends State<Home> {
                   closeMenu();
                   agentSettings();
                 },
+              ),
+            if (!api.demo && widget.connectTokens != null)
+              ListTile(
+                contentPadding: const EdgeInsets.symmetric(horizontal: 10),
+                leading: const Icon(Icons.key, size: 18, color: muted),
+                horizontalTitleGap: 8,
+                minLeadingWidth: 20,
+                title: const Text('API tokens'),
+                onTap: busy || starting
+                    ? null
+                    : () {
+                        closeMenu();
+                        widget.connectTokens!();
+                      },
               ),
             ListTile(
               contentPadding: const EdgeInsets.symmetric(horizontal: 10),

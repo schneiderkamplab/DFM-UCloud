@@ -77,3 +77,42 @@ jobs:
           path: preview.*
           if-no-files-found: error
           retention-days: 7
+      - name: Test Linux application under Xvfb
+        if: matrix.target == 'linux'
+        run: xvfb-run -a flutter test -d linux integration_test/platform_test.dart -r expanded
+      - name: Test Windows application
+        if: matrix.target == 'windows'
+        run: flutter test -d windows integration_test/platform_test.dart -r expanded
+
+  android-test:
+    name: Android emulator
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.5'
+          channel: stable
+      - run: flutter pub get
+      - name: Boot disposable API 35 device and test token entry and demo
+        shell: bash
+        run: |
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          sudo chown "$USER" /dev/kvm
+          sdkmanager "platform-tools" "emulator" "system-images;android-35;google_apis;x86_64"
+          echo no | avdmanager create avd -n ucloud -k "system-images;android-35;google_apis;x86_64" -d pixel_7
+          emulator -avd ucloud -port 5554 -no-boot-anim -no-window -no-snapshot -noaudio -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          trap 'adb -s emulator-5554 emu kill || true' EXIT
+          if ! timeout 240 bash -c 'until adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | grep -q 1; do sleep 3; done'; then
+            tail -50 "$RUNNER_TEMP/emulator.log"
+            exit 1
+          fi
+          adb -s emulator-5554 shell input keyevent 82
+          flutter test -d emulator-5554 integration_test/platform_test.dart -r expanded

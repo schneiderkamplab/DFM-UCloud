@@ -1,11 +1,16 @@
 import Flutter
 import UIKit
 import WebKit
+import Security
 import AuthenticationServices
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
   private let login = MobileLogin()
+  func receiveEdgeCallback(_ url: URL) {
+    login.receiveEdgeCallback(url)
+  }
+
   override func application(
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
@@ -23,6 +28,13 @@ import AuthenticationServices
 }
 
 private final class MobileLogin: NSObject, ASWebAuthenticationPresentationContextProviding {
+  private var edge: EdgeAttempt?
+
+  func receiveEdgeCallback(_ url: URL) {
+    guard edge?.accepts(url) == true else { return }
+    finish(url.absoluteString)
+  }
+
   private var browser: ASWebAuthenticationSession?
   private var embedded: LoginView?
   private var pending: FlutterResult?
@@ -34,6 +46,10 @@ private final class MobileLogin: NSObject, ASWebAuthenticationPresentationContex
   }
 
   func handle(_ call: FlutterMethodCall, _ result: @escaping FlutterResult) {
+    if ["savePlatform", "loadPlatform", "forgetPlatform"].contains(call.method) {
+      PlatformKeychain.handle(call, result)
+      return
+    }
     if call.method == "cancel" {
       let active = browser
       finish(nil)
@@ -41,7 +57,7 @@ private final class MobileLogin: NSObject, ASWebAuthenticationPresentationContex
       result(nil)
       return
     }
-    guard call.method == "start" || call.method == "browser" else {
+    guard call.method == "start" || call.method == "browser" || call.method == "edge" else {
       result(FlutterMethodNotImplemented)
       return
     }
@@ -55,6 +71,18 @@ private final class MobileLogin: NSObject, ASWebAuthenticationPresentationContex
     pending = result
     let id = UUID()
     attempt = id
+    if call.method == "edge" {
+      guard let request = call.arguments as? String, let flow = EdgeAttempt(request) else {
+        finish(FlutterError(code: "invalid_request", message: "Invalid Edge request", details: nil))
+        return
+      }
+      edge = flow
+      UIApplication.shared.open(flow.launchURL, options: [:]) { [weak self] opened in
+        guard !opened, self?.attempt == id else { return }
+        self?.finish(FlutterError(code: "edge_unavailable", message: "Cannot open Edge", details: nil))
+      }
+      return
+    }
     if call.method == "browser" {
       guard let text = call.arguments as? String, let url = URL(string: text),
         url.scheme == "https", url.host == "cloud.sdu.dk" else { finish(nil); return }
@@ -84,6 +112,7 @@ private final class MobileLogin: NSObject, ASWebAuthenticationPresentationContex
   private func finish(_ value: Any?) {
     guard let reply = pending else { return }
     pending = nil
+    edge = nil
     browser = nil
     let controller = embedded
     embedded = nil
@@ -174,6 +203,42 @@ private final class LoginView: UIViewController, WKNavigationDelegate, WKUIDeleg
       store.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast) {
         DispatchQueue.main.async { LoginView.remove(id) }
       }
+    }
+  }
+}
+
+private enum PlatformKeychain {
+  static func handle(_ call: FlutterMethodCall, _ result: @escaping FlutterResult) {
+    let query: [String: Any] = [
+      kSecClass as String: kSecClassGenericPassword,
+      kSecAttrService as String: "dk.sdu.ucloudApp.platform",
+      kSecAttrAccount as String: "cloud.sdu.dk"
+    ]
+    let failure = FlutterError(code: "keychain", message: "Keychain unavailable", details: nil)
+    switch call.method {
+    case "loadPlatform":
+      var lookup = query
+      lookup[kSecReturnData as String] = true
+      var raw: CFTypeRef?
+      let status = SecItemCopyMatching(lookup as CFDictionary, &raw)
+      if status == errSecItemNotFound { result(nil); return }
+      guard status == errSecSuccess, let data = raw as? Data,
+        let text = String(data: data, encoding: .utf8) else { result(failure); return }
+      result(text)
+    case "savePlatform":
+      guard let text = call.arguments as? String else { result(failure); return }
+      let values: [String: Any] = [
+        kSecValueData as String: Data(text.utf8),
+        kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+      ]
+      var status = SecItemUpdate(query as CFDictionary, values as CFDictionary)
+      if status == errSecItemNotFound {
+        status = SecItemAdd(query.merging(values) { _, value in value } as CFDictionary, nil)
+      }
+      result(status == errSecSuccess ? nil : failure)
+    default:
+      let status = SecItemDelete(query as CFDictionary)
+      result(status == errSecSuccess || status == errSecItemNotFound ? nil : failure)
     }
   }
 }

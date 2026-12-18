@@ -135,13 +135,13 @@ extension _Global on _HomeState {
     bool valid() => mounted && generation == ticket;
     var list = <Json>[];
     try {
-      list = await api.list('projects/v2/browse');
+      list = await api.workspaceProjects();
     } catch (e) {
       if (valid()) errors.add('Projects • ${message(e)}');
     }
     if (!valid()) return;
     final directory = <String?, String>{
-      null: 'My workspace',
+      if (api.personalAvailable) null: 'My workspace',
       for (final p in list) p['id']: p['specification']['title'],
     };
     updateHome(() {
@@ -358,7 +358,9 @@ extension _Global on _HomeState {
               Expanded(
                 child: Text(
                   loading
-                      ? 'Checking workspaces · ${board.done} of ${projects.length + 1}'
+                      ? 'Checking workspaces · ${board.done} of $workspaceCount'
+                      : api is PlatformCloud
+                      ? 'Connected workspaces · Updated $stamp'
                       : 'All workspaces  ·  Updated $stamp',
                   style: small,
                 ),
@@ -413,7 +415,7 @@ extension _Global on _HomeState {
               ),
               metric(
                 'Workspaces',
-                projects.length + 1,
+                workspaceCount,
                 Icons.layers_outlined,
                 blue,
                 _Filter.workspaces,

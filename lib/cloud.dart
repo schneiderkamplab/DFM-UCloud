@@ -9,6 +9,8 @@ import 'dart:math';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+part 'platform_tokens.dart';
+
 typedef Json = Map<String, dynamic>;
 List<Json> rows(dynamic value) => (value as List? ?? []).cast<Json>();
 
@@ -92,6 +94,11 @@ class Cloud {
   Future<void>? pending;
   DateTime until = DateTime(2000);
   Cloud(this._refresh, {this.origin = 'https://cloud.sdu.dk'});
+  bool get personalAvailable => true;
+  String? get initialProject => null;
+  List<Json>? get tokenProjects => null;
+  Future<List<Json>> workspaceProjects() async =>
+      tokenProjects ?? await list('projects/v2/browse');
   bool get demo => false;
   void close() {
     closed = true;
@@ -119,6 +126,11 @@ class Cloud {
     final response = await req.close();
     final text = await utf8.decodeStream(response);
     final code = response.statusCode;
+    if (this is PlatformCloud && (code == 401 || code == 403)) {
+      throw Problem(
+        'UCloud denied access. Check token expiry, revocation and project permissions.',
+      );
+    }
     if (code == 401) until = DateTime(2000);
     if (path == '/auth/refresh' && (code == 401 || code == 403)) {
       throw ExpiredSession();
@@ -247,16 +259,24 @@ class Cloud {
 
   Future<WebSocket> follow(String? project, String id) async {
     await authorize();
+    return _connect(project, id, _access);
+  }
+
+  Future<WebSocket> _connect(String? project, String id, String bearer) async {
     final socket = await WebSocket.connect(
       '${origin.replaceFirst('http', 'ws')}/api/jobs',
     ).timeout(const Duration(seconds: 15));
+    if (closed) {
+      await socket.close();
+      throw ExpiredSession();
+    }
     socket.pingInterval = const Duration(seconds: 20);
     socket.add(
       jsonEncode({
         'call': 'jobs.follow',
         'streamId': '0',
         'payload': {'id': id},
-        'bearer': _access,
+        'bearer': bearer,
         'project': ?project,
       }),
     );

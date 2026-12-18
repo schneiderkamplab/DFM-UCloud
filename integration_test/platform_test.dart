@@ -1,0 +1,34 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:integration_test/integration_test.dart';
+import 'package:ucloud_app/main.dart';
+
+void main() {
+  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  testWidgets('Token form, validation, cancellation and offline dashboard', (
+    t,
+  ) async {
+    await t.pumpWidget(const UCloud());
+    await t.pumpAndSettle();
+    Future<void> tap(String caption) async {
+      final label = find.text(caption);
+      await t.ensureVisible(label);
+      await t.pumpAndSettle();
+      await t.tap(label);
+      await t.pumpAndSettle();
+    }
+
+    await tap('Connect with API tokens');
+    final field = find.byType(TextField);
+    expect(t.widget<TextField>(field).obscureText, isTrue);
+    await t.enterText(field, 'malformed');
+    await tap('Verify and add workspace');
+    expect(t.widget<TextField>(field).controller!.text, isEmpty);
+    expect(find.text('Enter a UCloud platform API token.'), findsOneWidget);
+    await t.pageBack();
+    await t.pumpAndSettle();
+    await tap('Explore offline demo');
+    expect(find.text('Model training'), findsWidgets);
+    await t.pumpWidget(const SizedBox());
+  });
+}
