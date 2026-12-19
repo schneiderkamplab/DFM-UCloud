@@ -18,7 +18,7 @@ class CloneApi extends Preview {
     Json? body,
     Map<String, String> query = const {},
   }) async {
-    expect(project, 'lab');
+    expectSync(project, 'lab');
     if (path == 'jobs/retrieve') {
       source['specification']['application']['version'] = 'Nov2026';
       source['specification']['resources'] = [
@@ -42,7 +42,7 @@ class CloneApi extends Preview {
       return source;
     }
     if (path == 'jobs/requestDynamicParameters') {
-      expect(body?['application'], {
+      expectSync(body?['application'], {
         'name': 'terminal-ubuntu',
         'version': 'Nov2026',
       });
@@ -64,7 +64,7 @@ class CloneApi extends Preview {
       };
     }
     if (body != null) {
-      expect(path, 'jobs');
+      expectSync(path, 'jobs');
       creates.add((body['items'] as List).single);
       if (creates.length == 1) throw DuplicateJob();
       return {
