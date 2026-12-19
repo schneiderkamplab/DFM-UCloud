@@ -182,14 +182,12 @@ class _LaunchState extends State<Launch> {
         'metadata': spec['application'],
         'invocation': source['status']?['resolvedApplication']?['invocation'],
       };
-      final original = spec['name'];
-      name =
-          '${original is String && original.isNotEmpty ? original : spec["application"]["name"]} (copy)';
+      name = d.name;
       replicas = '${spec["replicas"] ?? 1}';
       hours = '${time?["hours"] ?? 1}';
       minutes = '${time?["minutes"] ?? 0}';
       seconds = '${time?["seconds"] ?? 0}';
-      ssh = spec['sshEnabled'] == true;
+      ssh = d.sshEnabled;
       options = JobOptions(d);
       await options.load(widget.api, widget.project, app!);
       await loadProducts();
@@ -294,7 +292,13 @@ class _LaunchState extends State<Launch> {
       return;
     }
     final m = app!['metadata'], p = product!, category = p['category'];
-    final label = name.trim().isEmpty ? m['name'] : name.trim();
+    final label = name.trim().isEmpty
+        ? m['name']
+        : name == draft?.name
+        ? name
+        : name.trim();
+    final hostname = draft?.hostname;
+    final hostReview = hostname == null ? '' : 'Hostname · $hostname\n';
     final review = widget.proposal == null
         ? ''
         : [
@@ -312,7 +316,7 @@ class _LaunchState extends State<Launch> {
     if (!await confirm(
       context,
       widget.proposal == null ? 'Start $label?' : 'Approve agent job “$label”?',
-      '${widget.title} • ${m['name']} ${m['version'] ?? ''}\n${category['provider']} / ${p['name']} • $nodes node(s) • ${h}h ${min}m ${sec}s\n${hardware(p, nodes)}\nSSH ${ssh ? 'on' : 'off'} · ${values.length} parameters · ${attachments.length} resources\n$review\nThis creates a new job and uses your workspace allocation.',
+      '${widget.title} • ${m['name']} ${m['version'] ?? ''}\n${category['provider']} / ${p['name']} • $nodes node(s) • ${h}h ${min}m ${sec}s\n${hardware(p, nodes)}\n${hostReview}SSH ${ssh ? 'on' : 'off'} · ${values.length} parameters · ${attachments.length} resources\n$review\nThis creates a new job and uses your workspace allocation.',
     )) {
       return;
     }
@@ -331,6 +335,7 @@ class _LaunchState extends State<Launch> {
           'category': category['name'],
         },
         'name': label,
+        'hostname': ?hostname,
         'replicas': nodes,
         'sshEnabled': ssh,
         'parameters': values,
@@ -658,7 +663,8 @@ class _JobViewState extends State<JobView> {
   Metrics metrics = Metrics();
   String get id => widget.job['id'];
   String get state => metrics.state ?? widget.job['status']['state'];
-  int rank = 0, epoch = 0;
+  int rank = 0, epoch = 0, retries = 0;
+  static const delays = [2, 4, 8, 16, 30];
   bool disconnected = false, opening = false;
   @override
   void initState() {
@@ -674,12 +680,14 @@ class _JobViewState extends State<JobView> {
     super.dispose();
   }
 
-  Future<void> connect() async {
+  Future<void> connect({bool automatic = false}) async {
+    if (!automatic) retries = 0;
+    var retry = true;
     final current = ++epoch;
     socket?.close();
     timer?.cancel();
     setState(() {
-      metrics = Metrics();
+      if (!automatic) metrics = Metrics();
       disconnected = false;
     });
     if (widget.api.demo) {
@@ -711,23 +719,45 @@ class _JobViewState extends State<JobView> {
         return;
       }
       socket = ws;
+      final uptime = Stopwatch()..start();
       await for (final raw in ws) {
         if (epoch != current) break;
         final packet = jsonDecode(raw is String ? raw : utf8.decode(raw));
-        if (packet['type'] == 'response') break;
+        if (packet['type'] == 'response') {
+          retry = false;
+          break;
+        }
         if (packet['payload'] is Json) {
           final payload = packet['payload'];
+          if (automatic) {
+            metrics = Metrics();
+            automatic = false;
+          }
+          if (uptime.elapsed >= const Duration(seconds: 30)) retries = 0;
           widget.connections.updates(payload['initialJob']?['updates']);
           widget.connections.updates(payload['updates']);
           metrics.receive(payload, rank);
           setState(() {});
         }
       }
+    } on Problem {
+      retry = false;
     } catch (_) {
-      /* Disconnects are recoverable from the detail page. */
+      // Transport failures can be transient.
     } finally {
       if (mounted && current == epoch) {
         socket?.close();
+        timer = null;
+        if (retry &&
+            !widget.api.closed &&
+            retries < delays.length &&
+            (state == 'RUNNING' || state == 'IN_QUEUE')) {
+          timer = Timer(Duration(seconds: delays[retries++]), () {
+            if (mounted && current == epoch && !widget.api.closed) {
+              connect(automatic: true);
+            }
+          });
+        }
         setState(() => disconnected = true);
       }
     }
@@ -1003,7 +1033,11 @@ class _JobViewState extends State<JobView> {
               if (disconnected)
                 OutlinedButton(
                   onPressed: connect,
-                  child: const Text('Stream ended • Reconnect'),
+                  child: Text(
+                    timer?.isActive == true
+                        ? 'Retry scheduled • Reconnect now'
+                        : 'Stream ended • Reconnect',
+                  ),
                 ),
               const SizedBox(height: 16),
               panel(

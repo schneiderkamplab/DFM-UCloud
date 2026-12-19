@@ -57,3 +57,15 @@ app.*.map.json
 *.pfx
 *.pem
 *.key
+/linux/runner/ucloud.png
+*.jks
+*.keystore
+*.p8
+*.ipa
+*.aab
+*.apk
+*.deb
+*.exe
+*.dmg
+*.iso
+*.qcow2

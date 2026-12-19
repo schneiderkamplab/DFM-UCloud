@@ -135,29 +135,32 @@ class _EntryState extends State<Entry> {
   Cloud? cloud;
   bool waiting = false, cancelled = false;
   String? error;
-  bool keep = false, restoring = false, stored = false;
+  bool keep = false, restoring = false, stored = false, readFailed = false;
   @override
   void initState() {
     super.initState();
-    if (Platform.isMacOS) restore();
+    restore();
   }
 
   Future<void> forget() async {
     try {
-      await loginChannel.invokeMethod<void>('forget');
-      stored = false;
+      await CredentialStore.session.delete();
+      stored = readFailed = false;
     } catch (_) {
-      error = 'Could not remove the saved session from Keychain. Try again.';
+      error =
+          'Could not remove the saved session from secure storage. Try again.';
     }
   }
 
   Future<void> restore() async {
     restoring = true;
+    error = null;
     Cloud? next;
     try {
-      final token = await loginChannel.invokeMethod<String>('restore');
+      final token = await CredentialStore.session.read();
+      readFailed = false;
+      stored = token != null;
       if (token == null || !mounted) return;
-      stored = true;
       next = Cloud(token)..remembered = true;
       await next.authorize();
       if (mounted) cloud = next;
@@ -167,15 +170,17 @@ class _EntryState extends State<Entry> {
       error = e.text;
       await forget();
     } catch (_) {
-      stored = true;
-      error = 'Could not restore the session. Retry or forget the saved login.';
+      readFailed = !stored;
+      error = stored
+          ? 'Could not restore the session. Retry or forget the saved login.'
+          : 'Secure storage unavailable. Unlock your device or sign in for this session.';
     } finally {
       if (next != cloud) next?.close();
       if (mounted) setState(() => restoring = false);
     }
   }
 
-  Future<void> signOut() async {
+  Future<void> signOut({bool explicitRemoval = false}) async {
     final tokenSession = cloud is PlatformCloud;
     final forgetTokens = tokenSession && cloud!.remembered;
     cloud?.close();
@@ -187,12 +192,12 @@ class _EntryState extends State<Entry> {
     });
     if (forgetTokens) {
       try {
-        await loginChannel.invokeMethod<void>('forgetPlatform');
+        await CredentialStore.workspaces.delete();
       } catch (_) {
-        error = 'Could not clear Keychain. Open Connect workspaces and forget saved tokens.';
+        error = 'Could not clear secure storage. Open Connect workspaces and forget saved tokens.';
       }
     }
-    if (stored && !tokenSession) await forget();
+    if (stored || explicitRemoval) await forget();
     if (mounted) setState(() => restoring = false);
   }
 
@@ -211,6 +216,14 @@ class _EntryState extends State<Entry> {
     if (!mounted || previous != cloud) {
       session.close();
       return;
+    }
+    if (stored) {
+      await forget();
+      if (!mounted || stored) {
+        session.close();
+        if (mounted) setState(() {});
+        return;
+      }
     }
     previous?.close();
     setState(() {
@@ -285,7 +298,7 @@ class _EntryState extends State<Entry> {
           if (mounted) {
             notice(
               context,
-              'Keychain unavailable. Signed in for this session only.',
+              'Secure storage unavailable. Signed in for this session only.',
             );
           }
         }
@@ -376,7 +389,7 @@ class _EntryState extends State<Entry> {
                         label: const Text('Connect with API tokens'),
                         onPressed: connectTokens,
                       ),
-                      if (stored) ...[
+                      if (stored || readFailed) ...[
                         FilledButton(
                           onPressed: () {
                             setState(() => restoring = true);
@@ -385,10 +398,11 @@ class _EntryState extends State<Entry> {
                           child: const Text('Retry saved login'),
                         ),
                         TextButton(
-                          onPressed: signOut,
+                          onPressed: () => signOut(explicitRemoval: true),
                           child: const Text('Forget saved login'),
                         ),
-                      ] else ...[
+                      ],
+                      if (!stored) ...[
                         if (registration != null) ...[
                           if (Platform.isIOS)
                             FilledButton.icon(
@@ -408,17 +422,18 @@ class _EntryState extends State<Entry> {
                           ),
                           const Divider(),
                         ],
-                        if (Platform.isMacOS)
-                          CheckboxListTile(
-                            contentPadding: EdgeInsets.zero,
-                            controlAffinity: ListTileControlAffinity.leading,
-                            title: const Text('Keep me signed in'),
-                            subtitle: const Text(
-                              'Store the session in Keychain until sign-out or expiry.',
-                            ),
-                            value: keep,
-                            onChanged: (v) => setState(() => keep = v ?? false),
+                        CheckboxListTile(
+                          contentPadding: EdgeInsets.zero,
+                          controlAffinity: ListTileControlAffinity.leading,
+                          title: const Text('Keep me signed in'),
+                          subtitle: const Text(
+                            'Store the session on this device until sign-out or expiry.',
                           ),
+                          value: keep,
+                          onChanged: readFailed
+                              ? null
+                              : (v) => setState(() => keep = v ?? false),
+                        ),
                         FilledButton.icon(
                           onPressed: () => start(),
                           icon: const Icon(Icons.arrow_forward),

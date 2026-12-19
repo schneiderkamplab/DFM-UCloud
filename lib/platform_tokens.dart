@@ -110,10 +110,22 @@ class PlatformCloud extends Cloud {
       );
     } on Problem {
       rethrow;
-    } catch (_) {
+    } on TimeoutException {
       throw Problem(
-        'Unable to verify this token. Check your connection and retry.',
+        'Token verification timed out. Check your connection and retry.',
       );
+    } on TlsException {
+      throw Problem(
+        'The secure TLS connection to UCloud failed. Check the system clock and trusted certificates.',
+      );
+    } on SocketException {
+      throw Problem(
+        'Could not reach UCloud. Check network access and DNS settings.',
+      );
+    } on FormatException {
+      throw Problem('UCloud returned an unreadable verification response.');
+    } catch (_) {
+      throw Problem('Unable to verify this token. Please try again.');
     }
   }
 
@@ -136,8 +148,7 @@ class PlatformCloud extends Cloud {
     if (_tokens.isEmpty) user = '';
   }
 
-  Future<void> saveTokens() => loginChannel.invokeMethod<void>(
-    'savePlatform',
+  Future<void> saveTokens() => CredentialStore.workspaces.write(
     jsonEncode([for (final t in connected) t._secret]),
   );
 

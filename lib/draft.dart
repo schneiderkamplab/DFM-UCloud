@@ -57,10 +57,25 @@ class CloneDraft {
     'block_storage',
     'api_server',
   };
+  String get name => spec['name'] ?? '';
+  String? get hostname {
+    final value = spec['hostname'] as String?;
+    return value == null || value.trim().isEmpty ? null : value;
+  }
+
+  bool get sshEnabled => spec['sshEnabled'] == true;
+
   CloneDraft._(this.spec, this.parameters, this.resources);
   factory CloneDraft.from(Json job) {
-    final spec = job['specification'] as Json;
+    final original = job['specification'] as Json;
     final exported = job['status']?['jobParametersJson']?['request'];
+    // The exported request can supply missing fields, never override an
+    // explicit setting (especially sshEnabled: false).
+    final spec = <String, dynamic>{
+      ...original,
+      for (final key in ['name', 'hostname', 'sshEnabled'])
+        if (original[key] == null && exported?[key] != null) key: exported[key],
+    };
     final params = spec['parameters'] ?? exported?['parameters'];
     final attachments = spec['resources'] ?? exported?['resources'];
     if (params == null || attachments == null) {

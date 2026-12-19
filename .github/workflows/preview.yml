@@ -1,4 +1,4 @@
-name: UCloud preview builds
+name: UCloud release builds
 on:
   workflow_dispatch:
     inputs:
@@ -28,9 +28,29 @@ jobs:
       - run: dart tool/mcp_projects_smoke.dart
       - run: dart tool/browser_smoke.dart
 
-  preview:
-    name: Preview ${{ matrix.target }}
-    needs: verify
+  icons:
+    if: ${{ !inputs.android_test_only }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y librsvg2-bin imagemagick
+      - run: |
+          bash tool/icons.sh
+          tar czf icons.tar.gz ios/Runner/Assets.xcassets/AppIcon.appiconset/*.png \
+            macos/Runner/Assets.xcassets/AppIcon.appiconset/*.png \
+            android/app/src/main/res/mipmap-*/ic_launcher.png \
+            windows/runner/resources/app_icon.ico linux/runner/ucloud.png
+      - uses: actions/upload-artifact@v4
+        with:
+          name: generated-icons
+          path: icons.tar.gz
+          retention-days: 1
+
+  release:
+    name: Release ${{ matrix.target }}
+    needs: [verify, icons]
     strategy:
       fail-fast: false
       matrix:
@@ -38,34 +58,45 @@ jobs:
           - os: ubuntu-24.04
             target: linux
             command: flutter build linux --release
-            archive: tar -czf preview.tar.gz -C build/linux/x64/release/bundle .
+            archive: |
+              tar -czf release.tar.gz -C build/linux/x64/release/bundle .
+              bash tool/package-linux.sh
+              cp build/ucloud-amd64.deb release.deb
           - os: windows-2022
             target: windows
             command: flutter build windows --release
-            archive: Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath preview.zip
+            archive: |
+              Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath release.zip
+              & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" tool/windows.iss
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+              Copy-Item build/UCloud-Setup.exe release.exe
           - os: macos-latest
             target: macos
             command: flutter build macos --release
-            archive: ditto -c -k --keepParent build/macos/Build/Products/Release/UCloud.app preview.zip
+            archive: ditto -c -k --keepParent build/macos/Build/Products/Release/UCloud.app release.zip
           - os: macos-latest
             target: ios-unsigned
             command: flutter build ios --release --no-codesign
-            archive: ditto -c -k --keepParent build/ios/iphoneos/Runner.app preview.zip
+            archive: ditto -c -k --keepParent build/ios/iphoneos/Runner.app release.zip
           - os: ubuntu-24.04
-            target: android-debug
-            command: flutter build apk --debug
-            archive: cp build/app/outputs/flutter-apk/app-debug.apk preview.apk
+            target: android-unsigned
+            command: flutter build appbundle --release
+            archive: cp build/app/outputs/bundle/release/app-release.aab release.aab
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: generated-icons
+      - run: tar xzf icons.tar.gz
       - if: matrix.target == 'linux'
-        run: sudo apt-get update && sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev libwebkit2gtk-4.1-dev
+        run: sudo apt-get update && sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev libwebkit2gtk-4.1-dev libsecret-1-dev gnome-keyring dbus-x11
       - if: matrix.target == 'windows'
-        run: choco install unzip --yes --no-progress
-      - if: matrix.target == 'android-debug'
+        run: choco install unzip innosetup --yes --no-progress
+      - if: matrix.target == 'android-unsigned'
         uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -77,18 +108,34 @@ jobs:
       - run: flutter pub get
       - run: ${{ matrix.command }}
       - run: ${{ matrix.archive }}
-      - uses: actions/upload-artifact@v4
-        with:
-          name: ucloud-preview-${{ matrix.target }}
-          path: preview.*
-          if-no-files-found: error
-          retention-days: 7
       - name: Test Linux application under Xvfb
         if: matrix.target == 'linux'
-        run: xvfb-run -a flutter test -d linux integration_test/platform_test.dart -r expanded
+        run: |
+          xvfb-run -a dbus-run-session -- bash -ec '
+            printf %s fixture | gnome-keyring-daemon --unlock --components=secrets >/dev/null
+            flutter test -d linux --dart-define=UCLOUD_DISPOSABLE_DEVICE=true integration_test/platform_test.dart -r expanded
+          '
+      - name: Verify Windows token handling with synthetic responses
+        if: matrix.target == 'windows'
+        run: flutter test test/platform_tokens_test.dart -r expanded
       - name: Test Windows application
         if: matrix.target == 'windows'
-        run: flutter test -d windows integration_test/platform_test.dart -r expanded
+        run: flutter test -d windows --dart-define=UCLOUD_DISPOSABLE_DEVICE=true integration_test/platform_test.dart -r expanded
+      - name: Test macOS storage, navigation and cloning
+        if: matrix.target == 'macos'
+        run: flutter test -d macos --dart-define=UCLOUD_DISPOSABLE_DEVICE=true integration_test/platform_test.dart -r expanded
+      - name: Test iOS storage, navigation and cloning
+        if: matrix.target == 'ios-unsigned'
+        run: |
+          device=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; print(next(d["udid"] for devices in json.load(sys.stdin)["devices"].values() for d in devices if d["name"].startswith("iPhone")))')
+          xcrun simctl bootstatus "$device" -b
+          flutter test -d "$device" --dart-define=UCLOUD_DISPOSABLE_DEVICE=true integration_test/platform_test.dart -r expanded
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ucloud-release-${{ matrix.target }}
+          path: release.*
+          if-no-files-found: error
+          retention-days: 7
 
   android-test:
     name: Android emulator
@@ -107,7 +154,7 @@ jobs:
           flutter-version: '3.47.5'
           channel: stable
       - run: flutter pub get
-      - name: Boot disposable API 35 device and test token entry and demo
+      - name: Boot disposable API 35 device and test token entry, demo and cloning
         shell: bash
         run: |
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
@@ -137,4 +184,4 @@ jobs:
             exit 1
           fi
           adb -s emulator-5554 shell input keyevent 82
-          flutter test -d emulator-5554 integration_test/platform_test.dart -r expanded
+          flutter test -d emulator-5554 --dart-define=UCLOUD_DISPOSABLE_DEVICE=true integration_test/platform_test.dart -r expanded

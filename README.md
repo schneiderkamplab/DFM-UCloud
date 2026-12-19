@@ -6,14 +6,16 @@ Use Flutter 3.47.5, Xcode and CocoaPods on Mac. Run `flutter pub get`, `flutter 
 
 ## Token sign-in
 
-Choose **Connect with API tokens** or open **API tokens** in the sidebar. Add one [UCloud platform token](wiki/sign-in.md#existing-ucloud-platform-tokens) per workspace and verify the displayed account before continuing. Use **Save in Keychain** on macOS and iOS to opt into local storage. Tokens on Android, Linux and Windows last for the app session. Sign-out clears local tokens. Revoke them separately in UCloud.
+Choose **Connect with API tokens** or open **API tokens** in the sidebar. Add one [UCloud platform token](wiki/sign-in.md#existing-ucloud-platform-tokens) per workspace and verify the displayed account before continuing. Use **Save in Keychain** on macOS and iOS to opt into local storage. Android, Linux and Windows offer **Save on this device**. Storage is opt-in. Sign-out clears local tokens. Revoke them separately in UCloud.
 
-## Platform previews
+See the [distribution checklist](wiki/release.md) for signing requirements, native dependencies and test isolation.
 
-The manual **UCloud preview builds** workflow runs analysis, Flutter tests and an isolated MCP check before packaging five targets. It requires no UCloud account or signing secrets. In GitHub Actions, choose **UCloud preview builds** and **Run workflow**. The build artifacts expire after seven days. Check the test steps as well as the artifacts. The Android emulator, Linux and Windows jobs launch the app and check masked token input, local rejection of malformed input and navigation to the demo dashboard.
+## Release builds
 
-To repeat on a clean test device, run `flutter test -d DEVICE_ID integration_test/platform_test.dart` with an ID from `flutter devices`. Use a fresh profile without saved credentials. For an Android arm64 preview use `flutter build apk --release --target-platform android-arm64`. Keep the dependency resolution step enabled when switching between test and release builds so Flutter regenerates the correct plugin registry. Android previews use a development signing key.
+The manual **UCloud release builds** workflow runs analysis, Flutter tests and an isolated MCP check before packaging five targets. It requires no UCloud account or signing secrets. In GitHub Actions, choose **UCloud release builds** and **Run workflow**. The build artifacts expire after seven days. Check the test steps as well as the artifacts. All five platforms run offline clone, storage and navigation fixtures. The workflow renders platform icons from the SVG before packaging. Run `bash tool/icons.sh` before local packaging with librsvg and ImageMagick installed.
 
-All five runners include [institutional sign-in](wiki/sign-in.md). Live WAYF sign-in and optional saved sessions have only been verified on macOS. System-browser authorization requires SDU registration and is disabled by default. The Linux and Windows packages, debug Android APK and unsigned iOS bundle are for development. An unsigned iOS bundle requires signing before installation on a device.
+To repeat on a clean test device, run `flutter test -d DEVICE_ID integration_test/platform_test.dart` with an ID from `flutter devices`. Use a fresh profile without saved credentials. For an Android arm64 preview use `UCLOUD_ANDROID_PREVIEW=1 flutter build apk --release --target-platform android-arm64`. Keep the dependency resolution step enabled when switching between test and release builds so Flutter regenerates the correct plugin registry. Android previews use a development signing key.
+
+All five runners include [institutional sign-in](wiki/sign-in.md). Live WAYF sign-in and optional saved sessions have only been verified on macOS. System-browser authorization requires SDU registration and is disabled by default. The Linux and Windows packages, unsigned Android App Bundle and unsigned iOS bundle are for development. An unsigned iOS bundle requires signing before installation on a device.
 
 See the [dashboard guide](wiki/dashboard.md) and [local MCP setup](wiki/agents.md). Keep MCP keys, login credentials and job output out of source control and Actions logs.

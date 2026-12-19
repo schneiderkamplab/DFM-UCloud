@@ -1,6 +1,18 @@
 # Directory Update Log
 
+## 2026-12-19
+
+* Prepared [release builds](release.md) from source for all five platforms. Generate app icons from SVG during packaging and build the Android release bundle without signing credentials. Added offline tests for safe token verification errors.
+
+* Preserved names, hostnames and SSH settings in [clone requests](contracts.md). Added four offline submission tests, including explicit SSH off and a separately confirmed duplicate retry. See [verification evidence](state.md).
+
+* Verified [five-platform CI](state.md) on `2248f52`. All 62 host tests and 10 native integration checks passed using fixtures. Verified five artifact digests and the debug APK signature. Desktop installer testing remains open.
+
 ## 2026-12-18
+
+* Added [release checks](release.md), opt-in storage across five platforms, bounded read and stream recovery, new launcher icons and desktop packaging scripts. Verified a live project read without writes, 62 host tests, macOS and iOS integration tests and an isolated Android storage fixture. See [current evidence](state.md).
+
+* Verified the [Android release APK locally](state.md) on an API 36 arm64 emulator with synthetic input and the offline demo.
 
 * Verified the [Android emulator, Linux and Windows app tests](state.md) and five preview builds. Added a fixture test for the full Mimir connection, DFM addition and sign-out. Local analysis and all 57 tests passed.
 

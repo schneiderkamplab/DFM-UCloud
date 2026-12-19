@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ucloud_app/cloud.dart';
 import 'package:ucloud_app/main.dart';
@@ -36,6 +37,8 @@ Future<WorkspaceToken> verify(int id, List<Json> items) =>
     );
 
 class _Transport extends Fake implements HttpClient {
+  _Transport([this.failure]);
+  final Exception? failure;
   final sent = <_Request>[];
   @override
   set connectionTimeout(Duration? value) {}
@@ -43,6 +46,7 @@ class _Transport extends Fake implements HttpClient {
   Future<HttpClientRequest> openUrl(String method, Uri url) async {
     expect(method, 'GET');
     expect(url.origin, 'https://cloud.sdu.dk');
+    if (failure case final error?) throw error;
     final req = _Request(url);
     sent.add(req);
     return req;
@@ -115,6 +119,39 @@ class _Response extends Stream<List<int>> implements HttpClientResponse {
 }
 
 void main() {
+  // Desktop widget tests must not wait on a native credential store.
+  setUp(() => FlutterSecureStorage.setMockInitialValues({}));
+  for (final (failure, hint) in [
+    (const SocketException('sensitive detail'), 'network access'),
+    (const HandshakeException('sensitive detail'), 'TLS'),
+    (TimeoutException('sensitive detail'), 'timed out'),
+    (const FormatException('sensitive detail'), 'unreadable'),
+  ]) {
+    test('Token verification explains $hint without leaking details', () async {
+      await HttpOverrides.runZoned(() async {
+        final api = PlatformCloud();
+        try {
+          await expectLater(
+            api.check(fixture(42)),
+            throwsA(
+              isA<Problem>().having(
+                (error) => error.text,
+                'safe message',
+                allOf(
+                  contains(hint),
+                  isNot(contains('sensitive detail')),
+                  isNot(contains(fixture(42))),
+                ),
+              ),
+            ),
+          );
+          expect(api.connected, isEmpty);
+        } finally {
+          api.close();
+        }
+      }, createHttpClient: (_) => _Transport(failure));
+    });
+  }
   test(
     'Mimir and DFM route independently, with no fallback or refresh',
     () async {
