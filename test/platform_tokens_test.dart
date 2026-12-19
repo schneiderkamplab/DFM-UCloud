@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ucloud_app/cloud.dart';
 import 'package:ucloud_app/main.dart';
@@ -115,6 +116,8 @@ class _Response extends Stream<List<int>> implements HttpClientResponse {
 }
 
 void main() {
+  // Desktop widget tests must not wait on a native credential store.
+  setUp(() => FlutterSecureStorage.setMockInitialValues({}));
   test(
     'Mimir and DFM route independently, with no fallback or refresh',
     () async {
