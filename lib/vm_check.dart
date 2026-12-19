@@ -91,6 +91,7 @@ void main() async {
   if (sha256.convert(socket.peerCertificate!.der).toString() != pin) exit(1);
   socket.writeln(Platform.operatingSystem);
   await socket.flush();
+  String result;
   try {
     final value = await socket
         .cast<List<int>>()
@@ -99,11 +100,21 @@ void main() async {
         .first
         .timeout(const Duration(minutes: 4));
     if (value.isEmpty) exit(1);
-    socket.writeln(await probe(value));
+    result = await probe(value);
   } catch (e) {
-    socket.writeln('FAIL $stage ${e.runtimeType}');
+    result = 'FAIL $stage ${e.runtimeType}';
   }
-  await socket.flush();
-  await socket.close();
+  final report = await SecureSocket.connect(
+    '10.0.2.2',
+    48620,
+    context: SecurityContext(withTrustedRoots: false),
+    onBadCertificate: (cert) => sha256.convert(cert.der).toString() == pin,
+    timeout: const Duration(seconds: 30),
+  );
+  if (sha256.convert(report.peerCertificate!.der).toString() != pin) exit(1);
+  report.writeln(result);
+  await report.flush();
+  await report.first.timeout(const Duration(seconds: 15));
+  await report.close();
   exit(0);
 }
