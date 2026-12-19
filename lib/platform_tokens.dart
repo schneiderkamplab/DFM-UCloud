@@ -136,8 +136,7 @@ class PlatformCloud extends Cloud {
     if (_tokens.isEmpty) user = '';
   }
 
-  Future<void> saveTokens() => loginChannel.invokeMethod<void>(
-    'savePlatform',
+  Future<void> saveTokens() => CredentialStore.workspaces.write(
     jsonEncode([for (final t in connected) t._secret]),
   );
 

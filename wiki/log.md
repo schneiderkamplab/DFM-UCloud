@@ -2,6 +2,10 @@
 
 ## 2026-12-18
 
+* Added [release checks](release.md), opt-in storage across five platforms, bounded read and stream recovery, new launcher icons and desktop packaging scripts. Verified a live project read without writes, 62 host tests, macOS and iOS integration tests and an isolated Android storage fixture. See [current evidence](state.md).
+
+* Verified the [Android release APK locally](state.md) on an API 36 arm64 emulator with synthetic input and the offline demo.
+
 * Verified the [Android emulator, Linux and Windows app tests](state.md) and five preview builds. Added a fixture test for the full Mimir connection, DFM addition and sign-out. Local analysis and all 57 tests passed.
 
 * Added [workspace token sign-in](sign-in.md#existing-ucloud-platform-tokens) on all five clients, optional Keychain storage on Apple platforms and a device test for token validation and offline dashboard navigation.

@@ -24,7 +24,7 @@ class _TokenLoginState extends State<TokenLogin> {
       for (final token in current.connected) {
         if (token.expires.isAfter(DateTime.now())) api.add(token);
       }
-    } else if (hasKeychain) {
+    } else {
       run(restore);
     }
   }
@@ -45,7 +45,7 @@ class _TokenLoginState extends State<TokenLogin> {
     try {
       await task();
     } on PlatformException {
-      error = 'Keychain unavailable. Unlock your device and retry.';
+      error = 'Secure storage unavailable. Unlock your device or continue without saving.';
     } catch (e) {
       error = message(e);
     } finally {
@@ -54,7 +54,7 @@ class _TokenLoginState extends State<TokenLogin> {
   }
 
   Future<void> restore() async {
-    final raw = await loginChannel.invokeMethod<String>('loadPlatform');
+    final raw = await CredentialStore.workspaces.read();
     if (raw == null || !mounted) return;
     saved = save = true;
     int failed = 0;
@@ -73,7 +73,7 @@ class _TokenLoginState extends State<TokenLogin> {
   }
 
   Future<void> forget() async {
-    await loginChannel.invokeMethod<void>('forgetPlatform');
+    await CredentialStore.workspaces.delete();
     saved = save = false;
     widget.current?.remembered = false;
   }
@@ -184,27 +184,22 @@ class _TokenLoginState extends State<TokenLogin> {
                     'Continuing replaces the current session and stops active agent access. Cancel to leave it unchanged.',
                     style: small,
                   ),
-                if (!hasKeychain)
-                  const Text(
-                    'Tokens stay in memory until you sign out or quit.',
-                    style: small,
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  value: save,
+                  onChanged: busy ? null : (v) => setState(() => save = v!),
+                  title: Text(
+                    hasKeychain ? 'Save in Keychain' : 'Save on this device',
                   ),
-                if (hasKeychain) ...[
-                  CheckboxListTile(
-                    contentPadding: EdgeInsets.zero,
-                    value: save,
-                    onChanged: busy ? null : (v) => setState(() => save = v!),
-                    title: const Text('Save in Keychain'),
-                    subtitle: const Text(
-                      'Sign out to remove saved tokens. Revoke them separately in UCloud.',
-                    ),
+                  subtitle: const Text(
+                    'Sign out to remove saved tokens. Revoke them separately in UCloud.',
                   ),
-                  if (saved)
-                    TextButton(
-                      onPressed: busy ? null : () => run(forget),
-                      child: const Text('Forget saved tokens'),
-                    ),
-                ],
+                ),
+                if (saved)
+                  TextButton(
+                    onPressed: busy ? null : () => run(forget),
+                    child: const Text('Forget saved tokens'),
+                  ),
                 if (api.connected.isNotEmpty)
                   FilledButton(
                     onPressed: busy ? null : () => run(finish),

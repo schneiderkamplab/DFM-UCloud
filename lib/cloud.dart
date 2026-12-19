@@ -9,6 +9,9 @@ import 'dart:math';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'credential_store.dart';
+export 'credential_store.dart';
+
 part 'platform_tokens.dart';
 
 typedef Json = Map<String, dynamic>;
@@ -36,8 +39,6 @@ Future<void> openWeb(String url) async {
   }
 }
 
-const loginChannel = MethodChannel('ucloud/login');
-
 Future<String?> login() async {
   try {
     return await loginChannel.invokeMethod<String>('start');
@@ -64,6 +65,8 @@ class ExpiredSession extends Problem {
   ExpiredSession() : super('Session expired. Sign in again.');
 }
 
+class _Unauthorized extends ExpiredSession {}
+
 class Cloud {
   final HttpClient _client = HttpClient()
     ..connectionTimeout = const Duration(seconds: 12);
@@ -87,7 +90,7 @@ class Cloud {
         origin != 'https://cloud.sdu.dk') {
       throw Problem('Cannot save this session.');
     }
-    await loginChannel.invokeMethod<void>('remember', _refresh);
+    await CredentialStore.session.write(_refresh);
     remembered = true;
   }
 
@@ -131,15 +134,19 @@ class Cloud {
         'UCloud denied access. Check token expiry, revocation and project permissions.',
       );
     }
-    if (code == 401) until = DateTime(2000);
+
     if (path == '/auth/refresh' && (code == 401 || code == 403)) {
       throw ExpiredSession();
+    }
+    if (code == 401) {
+      // A late rejection must not invalidate an already rotated credential.
+      if (token == _access) until = DateTime(2000);
+      throw _Unauthorized();
     }
     if (path == '/api/jobs' && code == 409) throw DuplicateJob();
     if (code < 200 || code >= 300) {
       throw Problem(switch (code) {
         402 => 'Insufficient allocation for this job. Check the machine and duration.',
-        401 => 'Session expired. Sign in again.',
         403 => 'Access denied for this workspace.',
         429 => 'Rate limit reached. Try again later.',
         _ => 'UCloud returned HTTP $code for $path. Check your selection.',
@@ -176,7 +183,7 @@ class Cloud {
         {},
       ).timeout(const Duration(seconds: 18));
     }
-    if (closed) return;
+    if (closed) throw ExpiredSession();
     _accept(data['accessToken']);
     if (data['refreshToken'] is String && data['refreshToken'].isNotEmpty) {
       final rotated = data['refreshToken'] as String;
@@ -213,14 +220,25 @@ class Cloud {
     Json? body,
     Map<String, String> query = const {},
   }) async {
-    await authorize();
-    return _send(
-      '/api/$path',
-      _access,
-      project,
-      body,
-      query,
-    ).timeout(const Duration(seconds: 25));
+    Future<Json> send() async {
+      await authorize();
+      if (closed) throw ExpiredSession();
+      return _send(
+        '/api/$path',
+        _access,
+        project,
+        body,
+        query,
+      ).timeout(const Duration(seconds: 25));
+    }
+
+    try {
+      return await send();
+    } on _Unauthorized {
+      // A POST can be billable. Only replay a read, and only once.
+      if (body != null) rethrow;
+      return send();
+    }
   }
 
   Future<List<Json>> list(

@@ -29,17 +29,23 @@ description: Ordered work and acceptance checks.
 
 - [ ] Use a designated test project and consenting account for invitation, role change and removal. Verify denial for ordinary members.
 - [ ] Launch one approved low-cost job. Confirm exactly one job ID even after an ambiguous timeout. Verify POST /api/jobs against production only with approval. Add a graphical file picker, compatibility checks and cost preview.
-- [ ] Add socket reconnect with backoff, terminal-state history, grant, share, invite and news cards.
+- [x] Add bounded socket reconnect with backoff and cancellation tests.
+- [ ] Add terminal-state history, grant, share, invite and news cards.
 
 ## P2 • Release
+
+- [x] Verify isolated synthetic storage on macOS, iOS Simulator and the Android emulator.
+- [ ] Run the updated Linux and Windows native tests and check the new installer packages. Prior preview results cover earlier builds.
+
+- [x] Test the Android release APK locally on an arm64 emulator with synthetic input, offline job details, background resume and cold restart. See [API 36 results](state.md).
 
 - [x] Verify the manual preview workflow on GitHub Actions for all five targets.
 - [x] Add native sign-in bridges and the configurable system browser flow.
 - [x] Add [platform token import](sign-in.md#existing-ucloud-platform-tokens) across all five targets and test workspace routing with fixtures.
 - [ ] Verify Keychain persistence, replacement and sign-out on Apple devices. Test managed Edge, desktop browsers and physical Android with approved credentials. Verify revocation with a disposable token only after explicit approval.
 - [ ] Verify whether UCloud offers a native authorization code grant and whether managed iOS Edge permits the callback. Test on a physical iPhone after registration. Keep the support message unsent pending user review.
-- [ ] Verify WAYF, SSO, MFA and logout on each platform. Add opt-in secure session storage beyond macOS before claiming saved-session parity.
+- [ ] Verify WAYF, SSO, MFA and logout on each platform. Verify opt-in storage and account switching through a full process restart on every platform.
 
-- [ ] Confirm a supported browser callback with SDU. Add identity-provider failure recovery and lifecycle tests. Review token revocation and storage before adding persistent login.
+- [ ] Confirm a supported browser callback with SDU. Add identity-provider failure recovery and lifecycle tests. Verify revocation and failed storage recovery.
 - [ ] Test iOS and Android browser return and process suspension. Test Windows and Linux packaging. Check every platform with screen readers, keyboard navigation and small viewports.
-- [ ] Replace placeholder app identity and icons, review signing, notarize and smoke-test on a clean Mac.
+- [ ] Confirm ownership of app identifiers and artwork, verify distribution signing and notarization, then test on clean devices. See the [release checklist](release.md).

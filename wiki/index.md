@@ -6,6 +6,7 @@ okf_version: "0.2"
 * [Institutional sign-in](sign-in.md) - Platform requirements, SDU registration draft and verification.
 * [Dashboard and workspace navigation](dashboard.md) - Find runs, queues and allocation warnings.
 * [Current state](state.md) - Implementation and verification evidence.
+* [Release checklist](release.md) - Platform builds, storage and distribution checks.
 * [TODOs](todo.md) - Ordered work and acceptance checks.
 * [Development plan](plan.md) - Scope, milestones and platform strategy.
 * [Integration notes](contracts.md) - Source references and protocol boundaries.

@@ -17,7 +17,7 @@ Use **Sign in to UCloud**. Check the displayed host before continuing through WA
 | Linux | WebKitGTK 4.1 | Install the runtime package libwebkit2gtk-4.1-0 on Ubuntu 24.04. Build with libwebkit2gtk-4.1-dev. |
 | Windows | WebView2 InPrivate | Requires the Evergreen WebView2 runtime. CMake downloads and verifies the SDK used to link its loader. |
 
-Native bridges use app-specific web sessions and accept only the secure HttpOnly refresh cookie for cloud.sdu.dk. The app exchanges it with UCloud over HTTPS. Temporary profile deletion can finish asynchronously. Mobile and non-Mac desktop builds keep the resulting API session in memory only. Do not copy browser cookies into the app. No login method is available through MCP.
+Native bridges use app-specific web sessions and accept only the secure HttpOnly refresh cookie for cloud.sdu.dk. The app exchanges it with UCloud over HTTPS. Temporary profile deletion can finish asynchronously. On all five platforms, **Keep me signed in** opts into local storage of the institutional refresh credential. Do not copy browser cookies into the app. No login method is available through MCP.
 
 ## Microsoft Edge on iOS
 
@@ -34,7 +34,7 @@ A review of upstream `490faeb63f` on 2026-12-18 found no automatic Edge-to-app s
 1. Choose **UCloud** under **Service provider** and select the intended workspace under **Available for**. Choose a short lifetime. Generate only if authorized. A platform token carries user authority and cannot be restricted to read-only by the token holder.
 2. Enter the token in the masked field in the app. Never send it in chat, in a link, through MCP or to a provider. Respect managed clipboard restrictions.
 3. Choose **Verify and add workspace**, check the identity, project title and expiry, then repeat for each additional workspace belonging to that account. Continue to load the dashboard. Switching sessions stops the active MCP server.
-4. Tokens stay in memory by default. On iOS and macOS, **Save in Keychain** enables revalidation when reopening the token screen. Institutional login storage is separate. Sign out of the token session to forget saved tokens. Revoke them separately in [UCloud](https://cloud.sdu.dk/app/api-tokens).
+4. Tokens stay in memory by default. Choose **Save in Keychain** on Apple platforms or **Save on this device** elsewhere to revalidate saved credentials on reopening the token screen. Institutional login storage is separate. Sign out of the token session to forget saved tokens. Revoke them separately in [UCloud](https://cloud.sdu.dk/app/api-tokens).
 
 Send only to the fixed UCloud HTTPS API without following redirects. Use the [token metadata list](https://github.com/SDU-eScience/UCloud/blob/490faeb63faaa2da519df168fa3206895dc00d12/core2/pkg/orchestrator/api_tokens.go#L201-L239) to match the hexadecimal ID in the token prefix to its decimal resource ID, checking owner, workspace, expiry and absence of a provider. Fail closed if identification is ambiguous. Confirm account and workspace before loading data. The [Core authenticator](https://github.com/SDU-eScience/UCloud/blob/490faeb63faaa2da519df168fa3206895dc00d12/core2/pkg/launcher/00_module.go#L211-L213) derives the active context from the token. Sending a different Project header does not switch that context. Keep project selection, dashboard aggregation and agent scopes limited to verified contexts. Never pass this credential through JWT decoding or session refresh. Forgetting a token locally does not revoke it in UCloud.
 
