@@ -212,7 +212,7 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(find.text('Clone'));
     await t.pumpAndSettle();
-    expect(find.text('Model training (copy)'), findsOneWidget);
+    expect(find.text('Model training'), findsOneWidget);
     expect(find.text('ucloud / uc / uc-16'), findsOneWidget);
     final field = find.byKey(const ValueKey('option-threads'));
     await t.ensureVisible(field);

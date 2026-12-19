@@ -4,8 +4,11 @@ import 'package:integration_test/integration_test.dart';
 import 'package:ucloud_app/main.dart';
 import 'package:ucloud_app/credential_store.dart';
 
+import '../test/clone_test.dart' as clone;
+
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  clone.cloneSubmissionTests();
   if (const bool.fromEnvironment('UCLOUD_DISPOSABLE_DEVICE')) {
     testWidgets('Device storage isolates, replaces and removes fixtures', (
       t,

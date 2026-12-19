@@ -66,13 +66,19 @@ class CloneApi extends Preview {
     if (body != null) {
       expect(path, 'jobs');
       creates.add((body['items'] as List).single);
-      throw DuplicateJob();
+      if (creates.length == 1) throw DuplicateJob();
+      return {
+        'responses': [
+          {'id': 'synthetic'},
+        ],
+      };
     }
     return super.request(path, project: project, query: query);
   }
 }
 
 void main() {
+  cloneSubmissionTests();
   testWidgets(
     'Edit terminal clone and cancel after simulated duplicate without automatic retry',
     (t) async {
@@ -140,4 +146,84 @@ void main() {
     opts.changeMachine(b, a);
     expect(opts.validated(a)['flag']['value'], true);
   });
+}
+
+void cloneSubmissionTests() {
+  for (final (flag, fallback, host) in <(bool?, bool?, String?)>[
+    (true, false, 'train-01'),
+    (false, true, 'train-02'),
+    (null, true, null),
+    (null, null, null),
+  ]) {
+    testWidgets(
+      'Clone preserves name, hostname and SSH ($flag, export $fallback)',
+      (t) async {
+        final api = CloneApi();
+        final spec = api.source['specification'] as Json;
+        if (host != null) spec['hostname'] = host;
+        if (flag == null) {
+          spec.remove('sshEnabled');
+        } else {
+          spec['sshEnabled'] = flag;
+        }
+        api.source['status']['jobParametersJson'] = {
+          'request': {'sshEnabled': fallback},
+        };
+        final enabled = flag ?? fallback ?? false;
+        await t.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: Builder(
+                builder: (context) => TextButton(
+                  onPressed: () =>
+                      cloneJob(context, api, 'lab', 'Fixture', api.source),
+                  child: const Text('Clone'),
+                ),
+              ),
+            ),
+          ),
+        );
+        Future<void> tap(String caption) async {
+          await t.tap(find.text(caption));
+          await t.pumpAndSettle();
+        }
+
+        await tap('Clone');
+        expect(find.text('Example'), findsOneWidget);
+        expect(
+          t
+              .widget<SwitchListTile>(
+                find.widgetWithText(SwitchListTile, 'Enable SSH'),
+              )
+              .value,
+          enabled,
+        );
+        await tap('Review launch');
+        expect(
+          find.textContaining('SSH ${enabled ? 'on' : 'off'}'),
+          findsOneWidget,
+        );
+        if (host != null) {
+          expect(find.textContaining('Hostname · $host'), findsOneWidget);
+        }
+        expect(api.creates, isEmpty);
+        await tap('Confirm');
+        expect(api.creates, hasLength(1));
+        await tap('Confirm');
+        expect(api.creates, hasLength(2));
+        for (final item in api.creates) {
+          expect(item['name'], 'Example');
+          expect(item.containsKey('hostname'), host != null);
+          expect(item['hostname'], host);
+          expect(item['sshEnabled'], enabled);
+        }
+        expect(api.creates.last, {
+          ...api.creates.first,
+          'allowDuplicateJob': true,
+        });
+        await t.pumpWidget(const SizedBox());
+        api.close();
+      },
+    );
+  }
 }
