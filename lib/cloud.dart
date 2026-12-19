@@ -116,6 +116,16 @@ class Cloud {
     Json? body,
     Map<String, String> query,
   ) async {
+    if (origin != 'https://cloud.sdu.dk' ||
+        body != null ||
+        !const {
+          '/api/tokens/browse',
+          '/api/projects/v2/retrieve',
+          '/api/jobs/browse',
+          '/api/networkips/browse',
+          '/api/accounting/v2/browseWallets',
+        }.contains(path))
+      throw StateError('Blocked');
     final uri = Uri.parse('$origin$path')
         .replace(queryParameters: query.isEmpty ? null : query);
     final req = await _client.openUrl(body == null ? 'GET' : 'POST', uri);

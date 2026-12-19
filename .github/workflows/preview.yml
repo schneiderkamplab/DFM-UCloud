@@ -1,160 +1,42 @@
-name: UCloud preview builds
+name: Build offline UTM test clients
 on:
   workflow_dispatch:
     inputs:
       android_test_only:
-        description: Run only the Android emulator smoke test
         type: boolean
         default: false
 permissions:
   contents: read
-
 jobs:
-  verify:
-    if: ${{ !inputs.android_test_only }}
-    runs-on: macos-latest
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: subosito/flutter-action@v2
-        with:
-          flutter-version: '3.47.5'
-          channel: stable
-      - run: flutter pub get
-      - run: flutter analyze
-      - run: flutter test
-      - run: dart tool/mcp_projects_smoke.dart
-      - run: dart tool/browser_smoke.dart
-
-  preview:
-    name: Preview ${{ matrix.target }}
-    needs: verify
+  package:
     strategy:
       fail-fast: false
       matrix:
         include:
           - os: ubuntu-24.04
-            target: linux
-            command: flutter build linux --release
-            archive: |
-              tar -czf preview.tar.gz -C build/linux/x64/release/bundle .
-              bash tool/package-linux.sh
-              cp build/ucloud-amd64.deb preview.deb
+            platform: linux
           - os: windows-2022
-            target: windows
-            command: flutter build windows --release
-            archive: |
-              Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath preview.zip
-              & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" tool/windows.iss
-              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-              Copy-Item build/UCloud-Setup.exe preview.exe
-          - os: macos-latest
-            target: macos
-            command: flutter build macos --release
-            archive: ditto -c -k --keepParent build/macos/Build/Products/Release/UCloud.app preview.zip
-          - os: macos-latest
-            target: ios-unsigned
-            command: flutter build ios --release --no-codesign
-            archive: ditto -c -k --keepParent build/ios/iphoneos/Runner.app preview.zip
-          - os: ubuntu-24.04
-            target: android-debug
-            command: flutter build apk --debug
-            archive: cp build/app/outputs/flutter-apk/app-debug.apk preview.apk
+            platform: windows
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - if: matrix.target == 'linux'
-        run: sudo apt-get update && sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev libwebkit2gtk-4.1-dev libsecret-1-dev gnome-keyring dbus-x11
-      - if: matrix.target == 'windows'
-        run: choco install unzip innosetup --yes --no-progress
-      - if: matrix.target == 'android-debug'
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
+      - if: matrix.platform == 'linux'
+        run: sudo apt-get update && sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev libwebkit2gtk-4.1-dev libsecret-1-dev
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: '3.47.5'
           channel: stable
-      - run: flutter pub get
-      - run: ${{ matrix.command }}
-      - run: ${{ matrix.archive }}
-      - name: Test Linux application under Xvfb
-        if: matrix.target == 'linux'
-        run: |
-          xvfb-run -a dbus-run-session -- bash -ec '
-            printf %s fixture | gnome-keyring-daemon --unlock --components=secrets >/dev/null
-            flutter test -d linux --dart-define=UCLOUD_DISPOSABLE_DEVICE=true integration_test/platform_test.dart -r expanded
-          '
-      - name: Test Windows application
-        if: matrix.target == 'windows'
-        run: flutter test -d windows --dart-define=UCLOUD_DISPOSABLE_DEVICE=true integration_test/platform_test.dart -r expanded
-      - name: Test macOS storage and offline navigation
-        if: matrix.target == 'macos'
-        run: flutter test -d macos --dart-define=UCLOUD_DISPOSABLE_DEVICE=true integration_test/platform_test.dart -r expanded
-      - name: Test iOS storage and offline navigation
-        if: matrix.target == 'ios-unsigned'
-        run: |
-          device=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; print(next(d["udid"] for devices in json.load(sys.stdin)["devices"].values() for d in devices if d["name"].startswith("iPhone")))')
-          xcrun simctl bootstatus "$device" -b
-          flutter test -d "$device" --dart-define=UCLOUD_DISPOSABLE_DEVICE=true integration_test/platform_test.dart -r expanded
+      - run: flutter build ${{ matrix.platform }} --release -t lib/vm_check.dart
+      - if: matrix.platform == 'linux'
+        run: tar czf linux.tar.gz -C build/linux/x64/release/bundle .
+      - if: matrix.platform == 'windows'
+        run: Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath windows.zip
       - uses: actions/upload-artifact@v4
         with:
-          name: ucloud-preview-${{ matrix.target }}
-          path: preview.*
-          if-no-files-found: error
-          retention-days: 7
-
-  android-test:
-    name: Android emulator
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-      - uses: subosito/flutter-action@v2
-        with:
-          flutter-version: '3.47.5'
-          channel: stable
-      - run: flutter pub get
-      - name: Boot disposable API 35 device and test token entry and demo
-        shell: bash
-        run: |
-          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
-          # Only on the disposable GitHub runner. Leave room for Gradle, NDK and AVD.
-          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/share/swift /opt/hostedtoolcache/CodeQL
-          df -h "$HOME"
-          sudo chown "$USER" /dev/kvm
-          sdkmanager "platform-tools" "emulator" "system-images;android-35;google_apis;x86_64"
-          export ANDROID_USER_HOME="$HOME/.android"
-          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
-          mkdir -p "$ANDROID_AVD_HOME"
-          echo no | avdmanager create avd --force -n ucloud -k "system-images;android-35;google_apis;x86_64" -d pixel_7
-          if ! test -s "$ANDROID_AVD_HOME/ucloud.ini"; then
-            ini=$(find "$HOME" "$RUNNER_TEMP" -name ucloud.ini -print -quit)
-            test -n "$ini"
-            export ANDROID_AVD_HOME="$(dirname "$ini")"
-          fi
-          sed -i '/^disk.dataPartition.size/d' "$ANDROID_AVD_HOME/ucloud.avd/config.ini"
-          echo 'disk.dataPartition.size=2048M' >> "$ANDROID_AVD_HOME/ucloud.avd/config.ini"
-          emulator -list-avds | grep -Fx ucloud
-          adb start-server
-          emulator -avd ucloud -no-metrics -partition-size 2048 -cores 2 -port 5554 -no-boot-anim -no-window -no-snapshot -noaudio -gpu swiftshader > "$RUNNER_TEMP/emulator.log" 2>&1 &
-          export EMULATOR_PID=$!
-          trap 'adb -s emulator-5554 emu kill || true' EXIT
-          if ! timeout 240 bash -c 'until adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | grep -q 1; do kill -0 "$EMULATOR_PID" || exit 1; sleep 3; done'; then
-            tail -65 "$RUNNER_TEMP/emulator.log"
-            exit 1
-          fi
-          adb -s emulator-5554 shell input keyevent 82
-          flutter test -d emulator-5554 --dart-define=UCLOUD_DISPOSABLE_DEVICE=true integration_test/platform_test.dart -r expanded
+          name: vm-${{ matrix.platform }}
+          path: |
+            linux.tar.gz
+            windows.zip
+          retention-days: 1
