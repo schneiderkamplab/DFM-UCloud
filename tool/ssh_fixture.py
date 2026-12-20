@@ -77,7 +77,7 @@ async def _run(home: str) -> None:
             if sys.stdout.isatty():
                 raise RuntimeError("Launch via the Flutter fixture test")
             identity = base64.b64encode(client.export_private_key()).decode("ascii")
-            print(server.get_port(), host.get_fingerprint(), identity, flush=True)
+            print(server.sockets[0].getsockname()[1], host.get_fingerprint(), identity, flush=True)
             await asyncio.get_running_loop().run_in_executor(None, sys.stdin.readline)
     finally:
         tmux("kill-server")
