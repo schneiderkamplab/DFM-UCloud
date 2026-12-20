@@ -1,0 +1,88 @@
+"""Loopback-only SSH fixture for ssh_fixture_test.dart. Requires asyncssh and tmux."""
+
+import asyncio
+import base64
+import os
+from pathlib import Path
+import pty
+import shutil
+import subprocess
+import sys
+import tempfile
+
+import asyncssh
+
+
+async def _run(home: str) -> None:
+    binary = shutil.which("tmux")
+    if not binary:
+        raise RuntimeError("Install tmux to run this fixture")
+    env = dict(HOME=home, PATH="/usr/bin:/bin", TERM="xterm-256color", SHELL="/bin/sh")
+    base = [binary, "-S", str(Path(home) / "server"), "-f", "/dev/null"]
+
+    def tmux(*args: str) -> None:
+        subprocess.run(base + list(args), env=env, cwd=home, check=True)
+
+    async def attach(stream):
+        if stream.command != "tmux -CC new-session -A -s fixture":
+            stream.exit(1)
+            return
+        master, slave = pty.openpty()
+        process = subprocess.Popen(
+            base + ["-CC", "attach-session", "-t", "fixture"],
+            env=env, cwd=home, stdin=slave, stdout=slave, stderr=slave,
+        )
+        os.close(slave)
+        loop = asyncio.get_running_loop()
+
+        def forward():
+            try:
+                data = os.read(master, 65536)
+                if data:
+                    stream.stdout.write(data)
+                    return
+            except OSError:
+                pass
+            loop.remove_reader(master)
+
+        loop.add_reader(master, forward)
+        try:
+            while data := await stream.stdin.read(4096):
+                os.write(master, data)
+        finally:
+            loop.remove_reader(master)
+            os.close(master)
+            process.terminate()
+            process.wait(timeout=3)
+
+    client = asyncssh.generate_private_key("ssh-ed25519")
+    host = asyncssh.generate_private_key("ssh-ed25519")
+
+    class FixtureServer(asyncssh.SSHServer):
+        def public_key_auth_supported(self):
+            return True
+
+        def validate_public_key(self, username, public_key):
+            return username == "fixture" and public_key == client.convert_to_public()
+
+    # Each window echoes synthetic input. Never run shell commands from the client.
+    tmux("new-session", "-ds", "fixture", "/bin/cat")
+    try:
+        tmux("new-window", "-t", "fixture", "/bin/cat")
+        async with await asyncssh.create_server(
+            FixtureServer, "127.0.0.1", 0, server_host_keys=[host],
+            process_factory=attach, encoding=None, line_editor=False,
+        ) as server:
+            # One ephemeral identity, transferred only over an anonymous pipe.
+            if sys.stdout.isatty():
+                raise RuntimeError("Launch via the Flutter fixture test")
+            identity = base64.b64encode(client.export_private_key()).decode("ascii")
+            print(server.get_port(), host.get_fingerprint(), identity, flush=True)
+            await asyncio.get_running_loop().run_in_executor(None, sys.stdin.readline)
+    finally:
+        tmux("kill-server")
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory(dir="/tmp") as directory:
+        asyncio.run(_run(directory))

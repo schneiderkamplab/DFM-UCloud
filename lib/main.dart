@@ -6,6 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'availability.dart';
 import 'draft.dart';
 import 'connections.dart';
+import 'terminal.dart';
 import 'allocation.dart';
 
 import 'dart:io';

@@ -6,6 +6,7 @@ import Security
 class MainFlutterWindow: NSWindow {
   private var login: CloudLogin?
   private var channel: FlutterMethodChannel?
+  private var terminal: FlutterMethodChannel?
   override func awakeFromNib() {
     // Initialize WebKit on the main run loop before requesting asynchronous deletion.
     DispatchQueue.main.async {
@@ -18,6 +19,16 @@ class MainFlutterWindow: NSWindow {
     contentMinSize = NSSize(width: 420, height: 500)
     center()
     RegisterGeneratedPlugins(registry: controller)
+    terminal = FlutterMethodChannel(name: "ucloud/terminal", binaryMessenger: controller.engine.binaryMessenger)
+    terminal?.setMethodCallHandler { call, reply in
+      switch call.method {
+      case "preferences": reply(TerminalLauncher.preferences)
+      case "open":
+        guard let args = call.arguments as? [String: Any] else { reply(nil); return }
+        TerminalLauncher.open(args) { reply($0) }
+      default: reply(FlutterMethodNotImplemented)
+      }
+    }
     channel = FlutterMethodChannel(name: "ucloud/login", binaryMessenger: controller.engine.binaryMessenger)
     channel?.setMethodCallHandler { [weak self] call, reply in
       guard let self else { reply(nil); return }

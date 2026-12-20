@@ -29,6 +29,33 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "ucloud/ssh")
+            .setMethodCallHandler { call, result ->
+                if (call.method != "open") {
+                    result.notImplemented()
+                    return@setMethodCallHandler
+                }
+                try {
+                    val uri = Uri.parse(requireNotNull(call.argument<String>("uri")))
+                    require(uri.scheme == "ssh" && !uri.host.isNullOrEmpty())
+                    val app = when (call.argument<String>("app")) {
+                        "termius" -> "com.server.auditor.ssh.client"
+                        "connectBot" -> "org.connectbot"
+                        else -> error("Unknown SSH app")
+                    }
+                    val intent = Intent(Intent.ACTION_VIEW, uri).setPackage(app)
+                    if (intent.resolveActivity(packageManager) != null) {
+                        startActivity(intent)
+                        result.success(true)
+                    } else {
+                        // Some releases can only be opened at their home screen.
+                        startActivity(requireNotNull(packageManager.getLaunchIntentForPackage(app)))
+                        result.success(false)
+                    }
+                } catch (_: Exception) {
+                    result.error("unavailable", "Cannot open SSH app", null)
+                }
+            }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "ucloud/login")
             .setMethodCallHandler { call, result ->
                 when (call.method) {

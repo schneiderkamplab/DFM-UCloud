@@ -898,6 +898,26 @@ class _JobViewState extends State<JobView> {
                       icon: const Icon(Icons.open_in_new, size: 17),
                       label: Text(opening ? 'Opening…' : 'Open web interface'),
                     ),
+                    if (widget.connections.target case final target?)
+                      OutlinedButton.icon(
+                        icon: const Icon(Icons.terminal, size: 17),
+                        label: const Text('SSH terminal'),
+                        onPressed: () => showDialog<void>(
+                          context: context,
+                          builder: (_) => TerminalDialog(
+                            target: target,
+                            jobId: id,
+                            demo: widget.api.demo,
+                            current: () =>
+                                mounted &&
+                                !widget.api.closed &&
+                                state == 'RUNNING' &&
+                                widget.connections.target?.endpoint ==
+                                    target.endpoint &&
+                                widget.connections.target?.user == target.user,
+                          ),
+                        ),
+                      ),
                     OutlinedButton.icon(
                       icon: const Icon(Icons.copy_all_outlined, size: 17),
                       label: const Text('Clone job'),

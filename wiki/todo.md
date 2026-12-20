@@ -7,6 +7,15 @@ description: Ordered work and acceptance checks.
 
 ## P0 • Prove the Mac read path
 
+- [x] Add [embedded SSH](dashboard.md) to all five platforms and verify desktop keyboard, zoom and launch arguments with fixtures.
+- [ ] Verify desktop terminal launch and key storage with an isolated SSH fixture on clean Linux, Windows and macOS systems.
+
+- [x] Verify embedded [mobile SSH](dashboard.md) gestures, minimum grid and tmux pane reconnection with fixtures.
+- [ ] Verify keyboard, device secure storage, background interruption, external app routing and screen rotation on physical iOS and Android devices using an isolated fixture host.
+
+- [x] Check [SSH terminal](dashboard.md) parsing, stale endpoints, simulated macOS fallback and local tmux reconnection offline.
+- [ ] Verify the signed macOS app opens Terminal and iTerm2 with an isolated SSH fixture. With explicit authorization, check host verification and reattachment on a running job.
+
 - [x] Verify dashboard aggregation, one-click job and project navigation, telemetry and saved MCP resumption on Mac.
 - [ ] Diagnose intermittent session restoration failures. Manual retry succeeded on the dashboard release.
 

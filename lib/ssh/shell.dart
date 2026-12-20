@@ -1,0 +1,489 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:crypto/crypto.dart';
+import 'package:dartssh2/dartssh2.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+
+import '../ssh_target.dart';
+import 'connection.dart';
+import 'viewport.dart';
+
+const _store = FlutterSecureStorage(
+  mOptions: MacOsOptions(usesDataProtectionKeychain: false),
+  aOptions: AndroidOptions(resetOnError: false),
+  iOptions: IOSOptions(
+    accessibility: KeychainAccessibility.unlocked_this_device,
+  ),
+);
+
+class EmbeddedShell extends StatefulWidget {
+  final SshTarget target;
+  final ShellMode mode;
+  final String session;
+  final bool Function() current;
+  const EmbeddedShell({
+    required this.target,
+    required this.mode,
+    required this.session,
+    required this.current,
+    super.key,
+  });
+  @override
+  State<EmbeddedShell> createState() => _EmbeddedShellState();
+}
+
+class _EmbeddedShellState extends State<EmbeddedShell>
+    with WidgetsBindingObserver {
+  late final user = TextEditingController(text: widget.target.user);
+  final keyText = TextEditingController(), secret = TextEditingController();
+  final width = TextEditingController(text: '80'),
+      height = TextEditingController(text: '24');
+  int get cols => int.tryParse(width.text) ?? 0;
+  int get rows => int.tryParse(height.text) ?? 0;
+  bool useKey = true,
+      remember = false,
+      stored = false,
+      loading = true,
+      busy = false,
+      background = false;
+  bool lost = false, retried = false;
+  String? error;
+  SshConnection? link;
+  List<SSHKeyPair> keys = [];
+  Timer? retry, watch;
+  late final hostId = sha256.convert(
+    utf8.encode('${widget.target.host}:${widget.target.port}'),
+  );
+  String get host => 'ssh.pin.$hostId';
+  String get identity => 'ssh.identity.$hostId';
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    load();
+  }
+
+  Future<void> load() async {
+    try {
+      final saved = await _store.containsKey(key: identity);
+      final grid = await _store.read(key: 'ssh.grid');
+      if (!mounted) return;
+      stored = saved;
+      if (grid != null && RegExp(r'^\d{2,3}x\d{2,3}$').hasMatch(grid)) {
+        width.text = grid.split('x').first;
+        height.text = grid.split('x').last;
+      }
+    } catch (_) {
+      error = 'Could not read secure storage. Check device access.';
+    } finally {
+      if (mounted) setState(() => loading = false);
+    }
+  }
+
+  Future<bool> verify(String fingerprint) async {
+    final pin = await _store.read(key: host);
+    if (!mounted || !widget.current()) return false;
+    if (pin != null) {
+      if (pin != fingerprint) {
+        error =
+            'Host key changed. Connection blocked. Verify the new key independently before forgetting the old one. Received $fingerprint';
+      }
+      return pin == fingerprint;
+    }
+    final accepted = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        scrollable: true,
+        title: const Text('Verify SSH host key'),
+        content: SelectableText(
+          '${widget.target.endpoint}\n\n$fingerprint\n\nCompare this fingerprint with a trusted source before accepting.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Trust and save'),
+          ),
+        ],
+      ),
+    );
+    if (accepted != true || !mounted || !widget.current()) return false;
+    await _store.write(key: host, value: fingerprint);
+    return true;
+  }
+
+  Future<void> forget() async {
+    retry?.cancel();
+    lost = false;
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Forget this host?'),
+        content: const Text(
+          'Delete the saved fingerprint and any saved SSH key for this address on this device.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Forget'),
+          ),
+        ],
+      ),
+    );
+    if (yes != true || !mounted) return;
+    try {
+      await _store.delete(key: identity);
+      await _store.delete(key: host);
+      if (mounted) {
+        setState(() {
+          stored = false;
+          keys = [];
+          error = null;
+        });
+      }
+    } catch (_) {
+      if (mounted) setState(() => error = 'Could not forget host.');
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused) background = true;
+    if (state == AppLifecycleState.resumed) {
+      background = false;
+      reconnect();
+    }
+  }
+
+  void reconnect() {
+    if (!lost ||
+        background ||
+        retried ||
+        busy ||
+        keys.isEmpty ||
+        widget.mode == ShellMode.plain ||
+        !widget.current()) {
+      return;
+    }
+    retry?.cancel();
+    retry = Timer(const Duration(seconds: 2), () {
+      if (mounted && !background && lost && !busy) connect(rejoin: true);
+    });
+  }
+
+  void finish(String message, bool interrupted) {
+    if (!mounted) return;
+    watch?.cancel();
+    setState(() {
+      error ??= message;
+      busy = false;
+      link = null;
+      lost = interrupted;
+    });
+    reconnect();
+  }
+
+  Future<void> connect({bool rejoin = false}) async {
+    retry?.cancel();
+    if (busy) return;
+    FocusManager.instance.primaryFocus?.unfocus();
+    if (user.text.trim().isEmpty ||
+        cols < 40 ||
+        cols > 300 ||
+        rows < 12 ||
+        rows > 120) {
+      setState(
+        () => error = 'Enter a username, 40–300 columns and 12–120 rows.',
+      );
+      return;
+    }
+    setState(() {
+      error = null;
+      busy = true;
+      lost = false;
+      retried = rejoin;
+    });
+    String? pem;
+    try {
+      if (!rejoin) {
+        keys = [];
+        if (useKey) {
+          pem = stored ? await _store.read(key: identity) : keyText.text.trim();
+          if (!mounted) return;
+          if (pem == null || pem.isEmpty) {
+            return finish('Enter a private key.', false);
+          }
+          try {
+            keys = SSHKeyPair.fromPem(
+              pem,
+              secret.text.isEmpty ? null : secret.text,
+            );
+            if (keys.isEmpty) throw const FormatException();
+          } catch (_) {
+            return finish(
+              'Cannot read this SSH key. Check its format and passphrase.',
+              false,
+            );
+          }
+        } else if (secret.text.isEmpty) {
+          return finish('Enter an SSH password.', false);
+        }
+        await _store.write(key: 'ssh.grid', value: '${cols}x$rows');
+      }
+      if (!mounted) return;
+      final connection = link = SshConnection(
+        target: widget.target,
+        mode: widget.mode,
+        session: widget.session,
+        current: widget.current,
+        verify: verify,
+        cols: cols,
+        rows: rows,
+        ended: finish,
+        changed: () {
+          if (!mounted) return;
+          if (busy) {
+            secret.clear();
+            keyText.clear();
+            if (remember && !stored && pem != null && useKey) {
+              save(pem!);
+            }
+            pem = null;
+          }
+          setState(() => busy = false);
+        },
+      );
+      watch = Timer.periodic(const Duration(seconds: 2), (_) {
+        if (!widget.current()) {
+          connection.close();
+          finish('Job or SSH address changed.', false);
+        }
+      });
+      await connection.connect(
+        user.text.trim(),
+        keys,
+        useKey ? null : secret.text,
+      );
+    } catch (_) {
+      link?.close();
+      finish('Could not open SSH or access secure storage.', false);
+    }
+  }
+
+  Future<void> save(String pem) async {
+    try {
+      await _store.write(key: identity, value: pem);
+      if (mounted) setState(() => stored = true);
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not save SSH identity.')),
+        );
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    retry?.cancel();
+    watch?.cancel();
+    link?.close();
+    for (final c in [user, secret, keyText, width, height]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  Widget form() => ListView(
+    padding: const EdgeInsets.all(18),
+    children: [
+      Text(
+        widget.target.endpoint,
+        style: Theme.of(context).textTheme.titleMedium,
+      ),
+      if (widget.mode != ShellMode.plain)
+        Text(SshTarget.remote(widget.mode, widget.session)),
+      TextField(
+        controller: user,
+        decoration: const InputDecoration(labelText: 'SSH username'),
+        autocorrect: false,
+        enableSuggestions: false,
+      ),
+      const SizedBox(height: 16),
+      SegmentedButton<bool>(
+        segments: const [
+          ButtonSegment(value: true, label: Text('Private key')),
+          ButtonSegment(value: false, label: Text('Password')),
+        ],
+        selected: {useKey},
+        onSelectionChanged: (v) => setState(() {
+          useKey = v.single;
+          secret.clear();
+        }),
+      ),
+      if (useKey && !stored) ...[
+        OutlinedButton.icon(
+          icon: const Icon(Icons.content_paste),
+          label: Text(
+            keyText.text.isEmpty
+                ? 'Paste OpenSSH or PEM key'
+                : 'Key pasted · Replace',
+          ),
+          onPressed: () async {
+            final data = await Clipboard.getData(Clipboard.kTextPlain);
+            if (mounted) setState(() => keyText.text = data?.text ?? '');
+          },
+        ),
+        CheckboxListTile(
+          contentPadding: EdgeInsets.zero,
+          value: remember,
+          onChanged: (v) => setState(() => remember = v!),
+          title: const Text('Save key securely for this address'),
+        ),
+      ],
+      if (useKey && stored) const Text('Using the saved key for this address.'),
+      TextField(
+        controller: secret,
+        obscureText: true,
+        autocorrect: false,
+        enableSuggestions: false,
+        decoration: InputDecoration(
+          labelText: useKey ? 'Key passphrase (if encrypted)' : 'SSH password',
+        ),
+      ),
+      const SizedBox(height: 18),
+      Text(
+        'Minimum terminal size',
+        style: Theme.of(context).textTheme.titleSmall,
+      ),
+      Row(
+        children: [
+          for (final pair in [(width, 'Columns'), (height, 'Rows')])
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.only(right: 8),
+                child: TextField(
+                  controller: pair.$1,
+                  keyboardType: TextInputType.number,
+                  decoration: InputDecoration(labelText: pair.$2),
+                ),
+              ),
+            ),
+        ],
+      ),
+      const SizedBox(height: 12),
+      Text(
+        isDesktopShell
+            ? 'Drag to pan. Scroll vertically, Shift-scroll horizontally or Ctrl-scroll to zoom. Double-click to reset.'
+            : 'Tap for the keyboard. Pinch to zoom, drag to pan, hold to find the cursor and double-tap to reset.',
+      ),
+      if (widget.mode != ShellMode.plain && useKey)
+        const Text(
+          'If interrupted, SSH will try to rejoin once while this screen is open.',
+        ),
+      const SizedBox(height: 12),
+      if (error != null)
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          child: Text(
+            error!,
+            style: TextStyle(color: Theme.of(context).colorScheme.error),
+          ),
+        ),
+      FilledButton(onPressed: () => connect(), child: const Text('Connect')),
+      TextButton(
+        onPressed: forget,
+        child: const Text('Forget host and saved key'),
+      ),
+    ],
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final c = link;
+    final control = c?.control;
+    final live = c?.connected == true;
+    final compact =
+        live &&
+        MediaQuery.sizeOf(context).height -
+                MediaQuery.viewInsetsOf(context).bottom <
+            195;
+    return Scaffold(
+      backgroundColor: live ? Colors.black : null,
+      appBar: compact
+          ? null
+          : AppBar(
+              title: Text(live ? widget.target.host : 'SSH connection'),
+              actions: [
+                if (control != null)
+                  PopupMenuButton<String>(
+                    tooltip: 'tmux windows and panes',
+                    icon: const Icon(Icons.view_quilt_outlined),
+                    onSelected: (id) {
+                      if (id == 'refresh') {
+                        control.refresh();
+                        return;
+                      }
+                      final pane = control.panes
+                          .where((p) => p.id == id)
+                          .firstOrNull;
+                      if (pane != null) control.select(pane);
+                    },
+                    itemBuilder: (_) => [
+                      for (final p in control.panes)
+                        CheckedPopupMenuItem(
+                          value: p.id,
+                          checked: p.id == control.selected?.id,
+                          child: Text(p.label),
+                        ),
+                      const PopupMenuItem(
+                        value: 'refresh',
+                        child: Text('Refresh panes'),
+                      ),
+                    ],
+                  ),
+                if (live)
+                  IconButton(
+                    tooltip: 'Disconnect',
+                    onPressed: () => Navigator.pop(context),
+                    icon: const Icon(Icons.link_off),
+                  ),
+              ],
+            ),
+      body: SafeArea(
+        child: loading || busy
+            ? const Center(child: CircularProgressIndicator())
+            : c == null
+            ? form()
+            : Column(
+                children: [
+                  Expanded(
+                    child: TerminalViewport(
+                      c.terminal,
+                      minCols: cols,
+                      minRows: rows,
+                      resize: (w, h) {
+                        c.resize(w, h);
+                        if (mounted) setState(() {});
+                      },
+                    ),
+                  ),
+                  if (!isDesktopShell) Material(child: KeyBar(c.terminal)),
+                ],
+              ),
+      ),
+    );
+  }
+}

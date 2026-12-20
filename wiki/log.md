@@ -1,5 +1,13 @@
 # Directory Update Log
 
+## 2026-12-20
+
+* Extended the [embedded terminal](dashboard.md) to macOS, Linux and Windows. Added desktop keyboard and mouse controls, OpenSSH launch options and a native tmux rendering test to all five [release jobs](release.md).
+
+* Added [mobile SSH](dashboard.md), tmux control mode, a zoomable terminal with minimum dimensions, and external mobile SSH options. Added [loopback and touch tests](state.md).
+
+* Added [SSH and tmux](dashboard.md) with a macOS terminal choice, Terminal fallback and command copying across platforms. Recorded [offline checks](state.md).
+
 ## 2026-12-19
 
 * Prepared [release builds](release.md) from source for all five platforms. Generate app icons from SVG during packaging and build the Android release bundle without signing credentials. Added offline tests for safe token verification errors.
