@@ -2,6 +2,8 @@
 
 ## 2026-12-20
 
+* Verified [five native fixture suites](state.md), uploaded the internal iOS TestFlight build and isolated the [iOS CI simulator](release.md) from runner data.
+
 * Extended the [embedded terminal](dashboard.md) to macOS, Linux and Windows. Added desktop keyboard and mouse controls, OpenSSH launch options and a native tmux rendering test to all five [release jobs](release.md).
 
 * Added [mobile SSH](dashboard.md), tmux control mode, a zoomable terminal with minimum dimensions, and external mobile SSH options. Added [loopback and touch tests](state.md).

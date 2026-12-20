@@ -11,7 +11,7 @@ The repository is public. Run **UCloud release builds** on GitHub Actions for re
 
 ## Verification
 
-Run formatting, Flutter analysis, host tests, browser and MCP loopback tests and the five native workflow jobs. On an empty disposable runner only, use `flutter test -d DEVICE --dart-define=UCLOUD_DISPOSABLE_DEVICE=true integration_test/platform_test.dart`. The storage fixture checks for empty slots before writing synthetic values, then replaces and removes them. Keep this option off on personal devices.
+Run formatting, Flutter analysis, host tests, browser and MCP loopback tests and the five native workflow jobs. On an empty disposable runner only, use `flutter test -d DEVICE --dart-define=UCLOUD_DISPOSABLE_DEVICE=true integration_test/platform_test.dart`. For iOS, run `python3 -I tool/ios_fixture.py` to create and remove a temporary simulator. This retries only simulator boot failures. The storage fixture checks for empty slots before writing synthetic values, then replaces and removes them. Keep this option off on personal devices.
 
 The two opt-ins use separate keys. Existing macOS and iOS token entries and macOS session entries use native Keychain bridges. Other entries use [flutter_secure_storage](https://pub.dev/packages/flutter_secure_storage) with device-only unlocked iOS access, Android Keystore-backed storage, Linux Secret Service or Windows protected storage. Test unavailable storage, cancellation, relaunch, expiry, renewal, account switching and removal after sign-out. Verify a fresh login and a read-only dashboard on each supported OS. Never use a real workload to validate submission without separate authorization.
 
