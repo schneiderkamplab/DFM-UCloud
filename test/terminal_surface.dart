@@ -10,6 +10,7 @@ void terminalSurfaceTest() {
   testWidgets('Embedded terminal renders a tmux pane and routes input', (
     t,
   ) async {
+    int columns = 0, rows = 0;
     final commands = <String>[];
     final term = Terminal()..resize(100, 30);
     final mux = TmuxControl(commands.add, term.write, () {}, fail);
@@ -27,8 +28,8 @@ void terminalSurfaceTest() {
                 minCols: 100,
                 minRows: 30,
                 resize: (w, h) {
-                  expect(w, greaterThanOrEqualTo(100));
-                  expect(h, greaterThanOrEqualTo(30));
+                  columns = w;
+                  rows = h;
                 },
               ),
             ),
@@ -49,6 +50,8 @@ void terminalSurfaceTest() {
       mux.line(frame);
     }
     await t.pump();
+    expect(columns, greaterThanOrEqualTo(100));
+    expect(rows, greaterThanOrEqualTo(30));
     expect(term.buffer.getText(), contains('fixture'));
     term.textInput('x');
     expect(commands.last, 'send-keys -H -t %7 78\n');
