@@ -25,8 +25,9 @@ void main() {
     Future<void> start(String program, List<String> args) async {
       programs.add(program);
       arguments.add(args);
-      if (program.endsWith('x-terminal-emulator'))
+      if (program.endsWith('x-terminal-emulator')) {
         throw ProcessException(program, args);
+      }
     }
 
     expect(await request.openDesktop(SshApp.linux, {}, start), true);

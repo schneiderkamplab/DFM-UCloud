@@ -73,7 +73,15 @@ jobs:
           - os: macos-latest
             target: macos
             command: flutter build macos --release
-            archive: ditto -c -k --keepParent build/macos/Build/Products/Release/UCloud.app release.zip
+            archive: |
+              app=build/macos/Build/Products/Release/UCloud.app
+              # Flutter can replace nested frameworks after the ad hoc seal.
+              if ! codesign --verify --deep --strict "$app"; then
+                codesign -dv "$app" 2>&1 | grep -Fx 'Signature=adhoc'
+                codesign --force --sign - --preserve-metadata=identifier,entitlements,flags,runtime "$app"
+              fi
+              codesign --verify --deep --strict "$app"
+              ditto -c -k --keepParent "$app" release.zip
           - os: macos-latest
             target: ios-unsigned
             command: flutter build ios --release --no-codesign
