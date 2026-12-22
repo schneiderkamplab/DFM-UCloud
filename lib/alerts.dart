@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
+
+import 'package:flutter/foundation.dart';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter/material.dart';
@@ -168,7 +169,7 @@ class DeviceAlerts extends ChangeNotifier {
   );
   late final key = 'alerts.${sha256.convert(utf8.encode(api.user))}';
   late final prefs = SharedPreferencesAsync();
-  bool enabled = false, busy = true;
+  bool enabled = false, busy = true, permissionBlocked = false;
   String status = 'Off';
 
   Future<void> restore() async {
@@ -190,43 +191,46 @@ class DeviceAlerts extends ChangeNotifier {
   }
 
   Future<bool> prepare(bool request) async {
-    const darwin = DarwinInitializationSettings(
-      requestAlertPermission: false,
+    // On Apple the initialization result is the authorization decision.
+    // With no options requested it is false even after a successful setup.
+    final darwin = DarwinInitializationSettings(
+      requestAlertPermission: request,
       requestBadgePermission: false,
-      requestSoundPermission: false,
+      requestSoundPermission: request,
     );
     final initialized = await plugin.initialize(
-      settings: const InitializationSettings(
-        android: AndroidInitializationSettings('ic_notification'),
+      settings: InitializationSettings(
+        android: const AndroidInitializationSettings('ic_notification'),
         iOS: darwin,
         macOS: darwin,
-        linux: LinuxInitializationSettings(defaultActionName: 'Open UCloud'),
-        windows: WindowsInitializationSettings(
+        linux: const LinuxInitializationSettings(
+          defaultActionName: 'Open UCloud',
+        ),
+        windows: const WindowsInitializationSettings(
           appName: 'UCloud',
           appUserModelId: 'SDU.UCloud.Desktop',
           guid: 'cd18a909-f79d-4c33-8ec2-7fcfa2cf9a34',
         ),
       ),
     );
+    final platform = defaultTargetPlatform;
+    if (platform == TargetPlatform.iOS || platform == TargetPlatform.macOS) {
+      if (request) return initialized == true;
+      final options = platform == TargetPlatform.iOS
+          ? await plugin
+                .resolvePlatformSpecificImplementation<
+                  IOSFlutterLocalNotificationsPlugin
+                >()
+                ?.checkPermissions()
+          : await plugin
+                .resolvePlatformSpecificImplementation<
+                  MacOSFlutterLocalNotificationsPlugin
+                >()
+                ?.checkPermissions();
+      return options?.isEnabled == true;
+    }
     if (initialized != true) return false;
-    if (!request) return true;
-    if (Platform.isIOS) {
-      return await plugin
-              .resolvePlatformSpecificImplementation<
-                IOSFlutterLocalNotificationsPlugin
-              >()
-              ?.requestPermissions(alert: true, sound: true) ==
-          true;
-    }
-    if (Platform.isMacOS) {
-      return await plugin
-              .resolvePlatformSpecificImplementation<
-                MacOSFlutterLocalNotificationsPlugin
-              >()
-              ?.requestPermissions(alert: true, sound: true) ==
-          true;
-    }
-    if (Platform.isAndroid) {
+    if (request && platform == TargetPlatform.android) {
       return await plugin
               .resolvePlatformSpecificImplementation<
                 AndroidFlutterLocalNotificationsPlugin
@@ -241,11 +245,15 @@ class DeviceAlerts extends ChangeNotifier {
     update(() => busy = true);
     try {
       if (value && !await prepare(!restore)) {
-        status = 'Check system permissions';
+        permissionBlocked = defaultTargetPlatform == TargetPlatform.iOS;
+        status = permissionBlocked
+            ? 'Allow notifications in Settings, then retry'
+            : 'Check system permissions';
         return;
       }
       if (!mounted) return;
       if (!value) alerts.stop();
+      permissionBlocked = false;
       enabled = value;
       status = value ? 'Connecting…' : 'Off';
       if (value) unawaited(alerts.start());
@@ -257,15 +265,37 @@ class DeviceAlerts extends ChangeNotifier {
     }
   }
 
+  Future<void> openSettings() async {
+    try {
+      if (await loginChannel.invokeMethod<bool>('notificationSettings') ==
+          true) {
+        return;
+      }
+    } catch (_) {
+      // The OS may prevent opening Settings.
+    }
+    update(() => status = 'Open Settings → Notifications → UCloud');
+  }
+
   Widget tile() => ListenableBuilder(
     listenable: this,
-    builder: (context, _) => SwitchListTile(
-      dense: true,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 10),
-      title: const Text('System alerts'),
-      subtitle: Text('$status · Uses email preferences'),
-      value: enabled,
-      onChanged: busy ? null : toggle,
+    builder: (context, _) => Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SwitchListTile(
+          dense: true,
+          contentPadding: const EdgeInsets.symmetric(horizontal: 10),
+          title: const Text('System alerts'),
+          subtitle: Text('$status · Uses email preferences'),
+          value: enabled,
+          onChanged: busy ? null : toggle,
+        ),
+        if (permissionBlocked)
+          TextButton(
+            onPressed: busy ? null : openSettings,
+            child: const Text('Open notification settings'),
+          ),
+      ],
     ),
   );
 }

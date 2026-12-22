@@ -788,45 +788,6 @@ class _JobViewState extends State<JobView> {
     }
   }
 
-  Widget chart(String name, int index, double scale, String unit) {
-    final values = metrics.samples
-        .where((v) => v.length > index && v[index].isFinite)
-        .map((v) => v[index] / scale)
-        .toList();
-    if (values.isEmpty) return const SizedBox.shrink();
-    return Padding(
-      padding: const EdgeInsets.only(top: 16),
-      child: panel(
-        Padding(
-          padding: const EdgeInsets.all(18),
-          child: Column(
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(name),
-                  Text(
-                    '${values.last.toStringAsFixed(2)} $unit',
-                    style: const TextStyle(
-                      color: sea,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 14),
-              SizedBox(
-                height: 100,
-                width: double.infinity,
-                child: CustomPaint(painter: Trace(values)),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final spec = widget.job['specification'];
@@ -1038,40 +999,7 @@ class _JobViewState extends State<JobView> {
                     'Last sample · ${DateTime.fromMillisecondsSinceEpoch(metrics.samples.last.first.toInt()).toLocal()}',
                     style: small,
                   ),
-                LayoutBuilder(
-                  builder: (_, c) {
-                    final cards = [
-                      chart('CPU', 1, 1, '%'),
-                      chart('Memory', 2, 1073741824, 'GiB'),
-                      if (metrics.samples.isNotEmpty)
-                        for (
-                          int i = 7;
-                          i + 1 < metrics.samples.last.length;
-                          i += 2
-                        ) ...[
-                          chart('GPU ${(i - 7) ~/ 2 + 1}', i, 1, '%'),
-                          chart(
-                            'GPU ${(i - 7) ~/ 2 + 1} memory',
-                            i + 1,
-                            1073741824,
-                            'GiB',
-                          ),
-                        ],
-                    ];
-                    return Wrap(
-                      spacing: 12,
-                      children: [
-                        for (final card in cards)
-                          SizedBox(
-                            width: c.maxWidth >= 550
-                                ? (c.maxWidth - 12) / 2
-                                : c.maxWidth,
-                            child: card,
-                          ),
-                      ],
-                    );
-                  },
-                ),
+                TelemetryCharts(metrics.samples, key: ValueKey((id, rank))),
               ],
               if (disconnected)
                 OutlinedButton(
@@ -1113,39 +1041,4 @@ class _JobViewState extends State<JobView> {
       ),
     );
   }
-}
-
-class Trace extends CustomPainter {
-  final List<double> data;
-  Trace(this.data);
-  @override
-  void paint(Canvas canvas, Size size) {
-    final grid = Paint()
-      ..color = mist
-      ..strokeWidth = 1;
-    for (int i = 0; i <= 4; i++) {
-      final y = size.height * i / 4;
-      canvas.drawLine(Offset(0, y), Offset(size.width, y), grid);
-    }
-    final max = data.fold<double>(1, math.max) * 1.1;
-    final points = [
-      for (int i = 0; i < data.length; i++)
-        Offset(
-          i * size.width / math.max(1, data.length - 1),
-          size.height * (1 - data[i] / max),
-        ),
-    ];
-    final path = Path()..addPolygon(points, false);
-    canvas.drawPath(
-      path,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 2
-        ..color = sea,
-    );
-    canvas.drawCircle(points.last, 3, Paint()..color = sea);
-  }
-
-  @override
-  bool shouldRepaint(Trace oldDelegate) => true;
 }

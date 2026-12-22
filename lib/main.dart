@@ -26,6 +26,7 @@ import 'package:flutter/services.dart';
 
 part 'token_login.dart';
 part 'job.dart';
+part 'telemetry.dart';
 part 'stop_job.dart';
 part 'dashboard.dart';
 part 'configuration.dart';

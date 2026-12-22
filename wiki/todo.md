@@ -7,6 +7,8 @@ description: Ordered work and acceptance checks.
 
 ## P0 • Prove the Mac read path
 
+- [x] Cover Apple permission requests, silent restoration, denied access and live chart filtering with fixtures.
+
 - [x] Rebuild Windows and Linux and publish the [five-platform preview](state.md) with verified checksums.
 
 - [x] Use the reviewed iOS catalog in the GitHub preview workflow so the asset download cannot replace it.

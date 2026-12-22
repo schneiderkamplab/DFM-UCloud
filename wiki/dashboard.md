@@ -12,7 +12,7 @@ Dashboard opens after sign-in. It combines your personal workspace and accessibl
 - Click a job to open it directly in its own project. Back retains the dashboard filters. On desktop, click the project name to open its overview.
 - Click **Near limit** to inspect allocations at or above 90% usage. The tile counts allocations. Choose a row to see the workspace balances. **Workspaces** includes projects with no active jobs.
 - Use the sidebar workspace picker to set the context for Overview, Jobs, Allocations, Members and Start app. The launch form and confirmation show the target. Review does not submit a job.
-- Job details show connections, rank controls for multi-node runs and available telemetry. Expand Recent output for logs. Open web interface requests a fresh web session.
+- Job details show connections, rank controls for multi-node runs and available telemetry. Select CPU, Memory, GPU usage or GPU memory above the charts. Combine filters to see multiple groups, or select All to restore every chart. GPU options appear when the provider supplies data. Changing the filter keeps the live stream and sample history intact. Expand Recent output for logs. Open web interface requests a fresh web session.
 
 On Mac, use ⌘1 for Dashboard, ⌘2 for workspace Jobs, ⌘F to search and ⌘R to refresh. Narrow layouts use the navigation drawer.
 
@@ -24,7 +24,7 @@ Open a job and choose **Stop job** or **Cancel queued job**. Check the workspace
 
 Select the service status row for ongoing and upcoming [SDU events](https://status.cloud.sdu.dk/). The dashboard uses the public page’s own sections and time labels. It checks every five minutes while visible. Use **Refresh** in the event dialog for a new check.
 
-Enable **System alerts** in the sidebar or navigation drawer and allow operating system notifications. This device remembers the choice per account. The client reads your existing UCloud email preferences for each incoming notification batch. Change the subscriptions in UCloud. Alerts use generic labels and omit job names and messages. The stream needs a connected client and may pause when the operating system suspends the app. It has no history replay. UCloud may suppress events or send some categories only by email.
+Enable **System alerts** in the sidebar or navigation drawer and allow operating system notifications. On iOS, if access was denied, tap **Open notification settings**, allow notifications and turn on **System alerts** again. This device remembers the choice per account. The client reads your existing UCloud email preferences for each incoming notification batch. Change the subscriptions in UCloud. Alerts use generic labels and omit job names and messages. The stream needs a connected client and may pause when the operating system suspends the app. It has no history replay. UCloud may suppress events or send some categories only by email.
 
 ## SSH and tmux
 

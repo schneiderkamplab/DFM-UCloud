@@ -2,6 +2,8 @@
 
 ## 2026-12-22
 
+* Fixed Apple alert authorization on opt-in and added iOS Settings recovery and [telemetry filters](dashboard.md) for CPU, memory, GPU usage and GPU memory.
+
 * Published [1.0.0 Preview 1](state.md) with seven packages and verified SHA-256 digests for every uploaded file.
 
 * Verified loopback SSH and tmux reattachment with AsyncSSH 2.10.1 and 2.21.1 on macOS after using the resize event’s width and height directly.

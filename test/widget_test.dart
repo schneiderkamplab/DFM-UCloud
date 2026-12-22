@@ -476,7 +476,7 @@ void main() {
     expect(find.text('ADMIN'), findsOneWidget);
     await tap(find.text('Jobs'));
     await tap(find.text('Corpus analysis'));
-    expect(find.text('CPU'), findsOneWidget);
+    expect(find.byKey(const ValueKey('chart-1')), findsOneWidget);
     await t.pump(const Duration(seconds: 2));
     await t.pageBack();
     await t.pumpAndSettle();
