@@ -2,6 +2,8 @@
 
 ## 2026-12-22
 
+* Completed export compliance for [2612.22.1](state.md), verified both internal groups and submitted the build for external review for both invitation and public testers.
+
 * Uploaded [iOS 1.0.1 (2612.22.1)](state.md) after SDU distribution signing and IPA verification. Apple acknowledged processing.
 
 * Published [1.0.1](https://github.com/schneiderkamplab/DFM-UCloud/releases/tag/v1.0.1) for five platforms and verified the package and manifest digests.

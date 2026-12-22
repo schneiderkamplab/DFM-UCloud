@@ -7,7 +7,9 @@ description: Ordered work and acceptance checks.
 
 ## P0 • Prove the Mac read path
 
-- [ ] Verify TestFlight processing and tester availability for the uploaded build 2612.22.1.
+- [ ] Verify external approval and availability of 2612.22.1 through the public link and email invitations.
+
+- [x] Verify processing, export compliance and Testing status in both internal groups for 2612.22.1.
 
 - [ ] Verify Edge workspace setup and notification delivery on a managed iPhone after granting and denying permission.
 
