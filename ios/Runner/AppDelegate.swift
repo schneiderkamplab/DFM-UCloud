@@ -1,3 +1,5 @@
+import UserNotifications
+import AppleTransport
 import Flutter
 import UIKit
 import WebKit
@@ -6,6 +8,7 @@ import AuthenticationServices
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
+  private var appleChannel: FlutterMethodChannel?
   private let login = MobileLogin()
   func receiveEdgeCallback(_ url: URL) {
     login.receiveEdgeCallback(url)
@@ -15,12 +18,22 @@ import AuthenticationServices
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
+    UNUserNotificationCenter.current().delegate = self as UNUserNotificationCenterDelegate
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
     if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "UCloudLogin") {
+      let native = FlutterMethodChannel(name: "ucloud/apple", binaryMessenger: registrar.messenger())
+      let transport = Transport { [weak native] id, event, value in
+        let payload: Any? = (value as? Data).map { FlutterStandardTypedData(bytes: $0) } ?? value
+        native?.invokeMethod(event, arguments: [id, payload ?? NSNull()])
+      }
+      native.setMethodCallHandler { call, result in
+        transport.handle(call.method, call.arguments, reply: result)
+      }
+      self.appleChannel = native
       let channel = FlutterMethodChannel(name: "ucloud/login", binaryMessenger: registrar.messenger())
       channel.setMethodCallHandler(login.handle)
     }

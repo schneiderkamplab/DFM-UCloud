@@ -17,6 +17,12 @@ Source baseline is `../ucloud-api/ucloud` at `1126a433bd`. Verify production sep
 | Charts | `provider-integration/im2/pkg/ucmetrics/cli.go` uses milliseconds, CPU percent, memory bytes, two network pairs and GPU utilization/memory pairs. The exported CSV adds limit fields absent in live rows. Separate ranks and cap retained history. |
 | Browser | POST jobs/interactiveSession with id, rank and WEB. Validate the returned job and open the HTTPS redirectClientTo without logging the link. |
 
+## Stops, system alerts and service events
+
+- Check `jobs/retrieve` in the intended workspace and verify owner project, job ID and active state. After approval, repeat the checks. The Core2 JobsTerminate operation accepts POST `/api/jobs/terminate` with a single ID in items. Require a single empty result in responses. An ambiguous outcome must not trigger a replay.
+- Follow `core2/pkg/foundation/task_stream.go` and `Services/TaskAndNotificationStream.ts`. After the core2 handshake on `/api/tasks`, send READY and accept only NOTIFICATION messages. Read `/api/mail/retrieveEmailSettings` for account preferences. Ignore unknown types, duplicate IDs and missing flags. The notification service has its own upstream filters. No settings or read receipts are written.
+- Darwin exposes the HTTP upgrade scheme on WebSocket tasks. Accept the matching secure upgrade only at the original destination. Redirects remain disabled. The public status page uses a separate request to the exact HTTPS root of status.cloud.sdu.dk with no credentials. Display only Ongoing and Upcoming sections under the events container.
+
 ## Job networking and reuse
 
 - Read jobs with includeApplication and includeUpdates. Use resolvedApplication.invocation.web.port and vnc.port plus rank-specific Target updates. Parse the provider SSH status and legacy SSH Access messages as text. Never execute them. An SSH command without a port shows 22 as a default. Accept one host, an optional username via user@host or -l and an optional -p port in the range 1–65535. Reject other options and remote commands. Build a fresh OpenSSH invocation from validated fields with agent and X11 forwarding disabled. The launcher receives no UCloud credentials. Embedded SSH uses a separate connection and pins the verified host key by host and port. The control client decodes tmux output separately from command replies, selects numeric pane IDs from the attached session and encodes keyboard input as hex bytes. No provider text is interpreted as a shell command.

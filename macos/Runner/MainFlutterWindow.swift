@@ -1,9 +1,11 @@
+import AppleTransport
 import Cocoa
 import FlutterMacOS
 import WebKit
 import Security
 
 class MainFlutterWindow: NSWindow {
+  private var appleChannel: FlutterMethodChannel?
   private var login: CloudLogin?
   private var channel: FlutterMethodChannel?
   private var terminal: FlutterMethodChannel?
@@ -19,6 +21,15 @@ class MainFlutterWindow: NSWindow {
     contentMinSize = NSSize(width: 420, height: 500)
     center()
     RegisterGeneratedPlugins(registry: controller)
+    let native = FlutterMethodChannel(name: "ucloud/apple", binaryMessenger: controller.engine.binaryMessenger)
+    let transport = Transport { [weak native] id, event, value in
+      let payload: Any? = (value as? Data).map { FlutterStandardTypedData(bytes: $0) } ?? value
+      native?.invokeMethod(event, arguments: [id, payload ?? NSNull()])
+    }
+    native.setMethodCallHandler { call, result in
+      transport.handle(call.method, call.arguments, reply: result)
+    }
+    self.appleChannel = native
     terminal = FlutterMethodChannel(name: "ucloud/terminal", binaryMessenger: controller.engine.binaryMessenger)
     terminal?.setMethodCallHandler { call, reply in
       switch call.method {

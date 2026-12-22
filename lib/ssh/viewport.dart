@@ -16,11 +16,15 @@ bool get isDesktopShell =>
 class TerminalViewport extends StatefulWidget {
   const TerminalViewport(
     this.terminal, {
+    this.initialZoom = 1,
+    this.onZoom,
     required this.minCols,
     required this.minRows,
     required this.resize,
     super.key,
   });
+  final double initialZoom;
+  final ValueChanged<double>? onZoom;
   final Terminal terminal;
   final int minCols, minRows;
   final void Function(int, int) resize;
@@ -33,7 +37,8 @@ class _TerminalViewportState extends State<TerminalViewport> {
   final focus = FocusNode();
   final history = ScrollController();
   static const style = TerminalStyle(fontSize: 15);
-  double zoom = 1, initial = 1;
+  late double zoom = widget.initialZoom.clamp(.65, 4.0);
+  double initial = 1;
   Offset offset = Offset.zero;
   Size? requested;
   late final Size cell = _measure();
@@ -102,6 +107,7 @@ class _TerminalViewportState extends State<TerminalViewport> {
     final point = event.localFocalPoint;
     final delta = event.focalPointDelta;
     final desired = point - (point - delta - offset) * (next / zoom);
+    if (next != zoom) widget.onZoom?.call(next);
     setState(() {
       zoom = next;
       offset = clamp(desired, viewport, grid);
@@ -162,6 +168,7 @@ class _TerminalViewportState extends State<TerminalViewport> {
           },
           onLongPress: () => revealCursor(viewport, grid),
           onDoubleTap: () => setState(() {
+            widget.onZoom?.call(1);
             zoom = 1;
             offset = Offset.zero;
           }),

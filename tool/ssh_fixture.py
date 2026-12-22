@@ -2,6 +2,9 @@
 
 import asyncio
 import base64
+import fcntl
+import struct
+import termios
 import os
 from pathlib import Path
 import pty
@@ -24,12 +27,24 @@ async def _run(home: str) -> None:
         subprocess.run(base + list(args), env=env, cwd=home, check=True)
 
     async def attach(stream):
-        if stream.command != "tmux -CC new-session -A -s fixture":
+        # No client-provided text is evaluated as a command.
+        if stream.command is None:
+            command = ["/bin/cat"]
+        elif stream.command == "tmux new-session -A -s fixture":
+            command = base + ["attach-session", "-t", "standard"]
+        elif stream.command == "tmux -CC new-session -A -s fixture":
+            command = base + ["-CC", "attach-session", "-t", "fixture"]
+        else:
             stream.exit(1)
             return
         master, slave = pty.openpty()
+        def resize(size):
+            cols, rows, _, _ = size
+            fcntl.ioctl(master, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
+
+        resize(stream.term_size)
         process = subprocess.Popen(
-            base + ["-CC", "attach-session", "-t", "fixture"],
+            command,
             env=env, cwd=home, stdin=slave, stdout=slave, stderr=slave,
         )
         os.close(slave)
@@ -47,7 +62,14 @@ async def _run(home: str) -> None:
 
         loop.add_reader(master, forward)
         try:
-            while data := await stream.stdin.read(4096):
+            while True:
+                try:
+                    data = await stream.stdin.read(4096)
+                except asyncssh.TerminalSizeChanged as change:
+                    resize(change.term_size)
+                    continue
+                if not data:
+                    break
                 os.write(master, data)
         finally:
             loop.remove_reader(master)
@@ -69,6 +91,7 @@ async def _run(home: str) -> None:
     tmux("new-session", "-ds", "fixture", "/bin/cat")
     try:
         tmux("new-window", "-t", "fixture", "/bin/cat")
+        tmux("new-session", "-ds", "standard", "/bin/cat")
         async with await asyncssh.create_server(
             FixtureServer, "127.0.0.1", 0, server_host_keys=[host],
             process_factory=attach, encoding=None, line_editor=False,

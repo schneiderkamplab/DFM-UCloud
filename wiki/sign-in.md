@@ -63,6 +63,6 @@ The browser option appears only in builds supplying the public Dart defines `UCL
 - Desktop uses `http://127.0.0.1:<ephemeral port>/callback`. The listener is closed after the callback, cancellation or timeout.
 - Mobile currently proposes `dk.sdu.ucloudapp:/oauth2redirect`. Confirm authority to register that scheme with SDU. Prefer verified HTTPS links when an approved domain and app signing identities are available.
 - Token responses must provide a UCloud API bearer JWT with sub and exp. A refresh token is optional. The token exchange uses standard form encoding and rejects redirects. Browser sessions are memory-only.
-- Run `flutter test` and `dart tool/browser_smoke.dart` for fixture and loopback checks. On real devices test login, wrong-account cancellation, back, MFA app switching, process interruption, renewal and sign-out. Verify read access to a known project without submitting any jobs.
+- Run `flutter test` for fixture and loopback checks. On real devices test login, wrong-account cancellation, back, MFA app switching, process interruption, renewal and sign-out. Verify read access to a known project without submitting any jobs.
 
 See [integration notes](contracts.md#institutional-login-across-platforms) for the development-only CLI gate.

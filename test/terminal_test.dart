@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import 'package:flutter/material.dart';
@@ -7,6 +8,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ucloud_app/connections.dart';
 import 'package:ucloud_app/ssh_target.dart';
 import 'package:ucloud_app/terminal.dart';
+import 'package:ucloud_app/ssh/preferences.dart';
+import 'package:ucloud_app/ssh/external.dart';
 
 void main() {
   final target = SshTarget.parse('ssh ucloud@gateway.example -p 22441')!;
@@ -80,6 +83,7 @@ void main() {
                 builder: (_) => TerminalDialog(
                   target: target,
                   jobId: '42',
+                  account: 'fixture',
                   demo: demo,
                   current: current ?? () => true,
                 ),
@@ -149,25 +153,37 @@ void main() {
 
   const channel = MethodChannel('ucloud/terminal');
   final requests = <MethodCall>[];
+  String? clipboard;
+  String opened = 'Terminal';
   setUp(() {
+    SharedPreferences.setMockInitialValues({});
     requests.clear();
+    clipboard = null;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+          if (call.method == 'Clipboard.setData') {
+            clipboard = call.arguments['text'];
+          }
+          return null;
+        });
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(channel, (call) async {
           if (call.method == 'preferences') {
             return {'available': true, 'preferITerm': false};
           }
           requests.add(call);
-          return 'Terminal';
+          return opened;
         });
   });
-  tearDown(
-    () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(channel, null),
-  );
+  tearDown(() {
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, null);
+    messenger.setMockMethodCallHandler(SystemChannels.platform, null);
+  });
 
-  testWidgets(
-    'iTerm2 native integration falls back to regular tmux on Terminal',
-    (t) async {
+  for (final result in ['iTerm2', 'Terminal']) {
+    testWidgets('iTerm2 control mode handoff via $result', (t) async {
       await dialog(t);
       Future<void> tap(String text) async {
         final item = find.text(text).last;
@@ -177,10 +193,12 @@ void main() {
         await t.pumpAndSettle();
       }
 
+      opened = result;
       await tap('Terminal');
       await tap('iTerm2');
       await tap('Plain SSH');
-      await tap('tmux · iTerm2 windows');
+      await tap('tmux -CC · Tabs in a new window');
+      expect(find.textContaining('Run in New Window'), findsOneWidget);
       expect(find.text('ucloud-42'), findsOneWidget);
       await t.enterText(find.byType(TextFormField), 'x;bad');
       await t.pumpAndSettle();
@@ -192,15 +210,111 @@ void main() {
       await t.pumpAndSettle();
       await tap('Open iTerm2');
       expect(requests.single.arguments, {
-        'command': 'ssh -a -x -t -p 22441 -l ucloud -- gateway.example tmux -CC new-session -A -s work',
-        'fallback': 'ssh -a -x -t -p 22441 -l ucloud -- gateway.example tmux new-session -A -s work',
+        'host': 'gateway.example',
+        'port': 22441,
+        'user': 'ucloud',
         'iTerm': true,
+        'tmuxSession': 'work',
       });
-      expect(find.textContaining('Opened Terminal'), findsOneWidget);
-    },
-    variant: mac,
-  );
+      if (result == 'Terminal') {
+        expect(clipboard, 'tmux new-session -A -s work');
+        expect(find.textContaining('Opened Terminal'), findsOneWidget);
+      } else {
+        expect(clipboard, isNull);
+        await tap('SSH');
+        expect(find.text('Open iTerm2'), findsOneWidget);
+        expect(find.text('tmux -CC · Tabs in a new window'), findsOneWidget);
+        expect(find.text('work'), findsOneWidget);
+        expect(requests, hasLength(1));
+      }
+    }, variant: mac);
+  }
 
+  test(
+    'Last app and mode survive reload, session names stay job-specific',
+    () async {
+      const options = [SshApp.terminal, SshApp.iTerm];
+      final first = TerminalPreferences('a', '42');
+      await first.save(SshApp.iTerm, ShellMode.integrated, 'work');
+      await (await SharedPreferences.getInstance()).reload();
+      final second = await TerminalPreferences(
+        'a',
+        '43',
+      ).load(available: options, fallback: SshApp.terminal);
+      expect(second, (
+        app: SshApp.iTerm,
+        mode: ShellMode.integrated,
+        session: 'ucloud-43',
+      ));
+      final different = await TerminalPreferences(
+        'b',
+        '42',
+      ).load(available: options, fallback: SshApp.terminal);
+      expect(different, (
+        app: SshApp.terminal,
+        mode: ShellMode.plain,
+        session: 'ucloud-42',
+      ));
+      final unavailable = await first.load(
+        available: [SshApp.terminal],
+        fallback: SshApp.terminal,
+      );
+      expect(unavailable, (
+        app: SshApp.terminal,
+        mode: ShellMode.tmux,
+        session: 'work',
+      ));
+      await first.save(null, ShellMode.plain, '');
+      expect(await first.load(available: options, fallback: SshApp.iTerm), (
+        app: null,
+        mode: ShellMode.plain,
+        session: 'work',
+      ));
+      await first.save(null, ShellMode.integrated, 'ucloud-42');
+      expect(
+        (await first.load(
+          available: options,
+          fallback: SshApp.terminal,
+        )).session,
+        'ucloud-42',
+      );
+    },
+  );
+  testWidgets('Copy remembers session, Close discards later edits', (t) async {
+    await dialog(t);
+    await t.tap(find.text('Plain SSH'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('tmux').last);
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextFormField), 'custom');
+    await t.pumpAndSettle();
+    await t.tap(find.text('Copy command'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('SSH'));
+    await t.pumpAndSettle();
+    expect(find.text('custom'), findsOneWidget);
+    await t.enterText(find.byType(TextFormField), 'unused');
+    await t.tap(find.text('Close'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('SSH'));
+    await t.pumpAndSettle();
+    expect(find.text('custom'), findsOneWidget);
+    expect(requests, isEmpty);
+  }, variant: mac);
+  testWidgets('Plain SSH sends only the address and leaves clipboard alone', (
+    t,
+  ) async {
+    await dialog(t);
+    await t.tap(find.text('Open Terminal'));
+    await t.pumpAndSettle();
+    expect(requests.single.arguments, {
+      'host': 'gateway.example',
+      'port': 22441,
+      'user': 'ucloud',
+      'iTerm': false,
+    });
+    expect(clipboard, isNull);
+  }, variant: mac);
   testWidgets('Changed job blocks handoff', (t) async {
     await dialog(t, current: () => false);
     await t.tap(find.text('Open Terminal'));

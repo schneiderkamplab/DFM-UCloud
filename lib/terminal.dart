@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 
 import 'package:flutter/material.dart';
@@ -7,17 +9,19 @@ import 'ssh_target.dart';
 import 'ssh/shell.dart';
 import 'ssh/viewport.dart';
 import 'ssh/external.dart';
+import 'ssh/preferences.dart';
 
 const _channel = MethodChannel('ucloud/terminal');
 
 class TerminalDialog extends StatefulWidget {
   final SshTarget target;
-  final String jobId;
+  final String jobId, account;
   final bool demo;
   final bool Function() current;
   const TerminalDialog({
     required this.target,
     required this.jobId,
+    required this.account,
     required this.demo,
     required this.current,
     super.key,
@@ -33,7 +37,22 @@ class _TerminalDialogState extends State<TerminalDialog> {
   bool get mac => defaultTargetPlatform == TargetPlatform.macOS;
   bool get iTerm => external == SshApp.iTerm;
   bool get macLauncher => mac && external != null;
-  bool picked = false;
+  late final preferences = TerminalPreferences(widget.account, widget.jobId);
+  List<SshApp> get available => [
+    if (mobile) SshApp.termius,
+    if (defaultTargetPlatform == TargetPlatform.iOS) ...[
+      SshApp.blink,
+      SshApp.handler,
+    ] else if (mac) ...[
+      SshApp.terminal,
+      if (hasITerm) SshApp.iTerm,
+    ] else if (mobile)
+      SshApp.connectBot
+    else if (defaultTargetPlatform == TargetPlatform.windows)
+      SshApp.windows
+    else if (defaultTargetPlatform == TargetPlatform.linux)
+      SshApp.linux,
+  ];
   SshApp? external;
 
   Future<void> openTerminal() async {
@@ -45,9 +64,12 @@ class _TerminalDialogState extends State<TerminalDialog> {
       return;
     }
     if (external == null) {
+      unawaited(preferences.save(null, mode, session));
       await Navigator.of(context).push(
         MaterialPageRoute<void>(
           builder: (_) => EmbeddedShell(
+            account: widget.account,
+            jobId: widget.jobId,
             target: widget.target,
             mode: mode,
             session: session,
@@ -67,6 +89,7 @@ class _TerminalDialogState extends State<TerminalDialog> {
         mode,
         session,
       ).open(external!, ios: defaultTargetPlatform == TargetPlatform.iOS);
+      if (ok) await preferences.save(external, mode, session);
       if (!ok && mounted) {
         setState(
           () => error = 'Could not hand off this address. Use Copy command and connect manually.',
@@ -92,29 +115,40 @@ class _TerminalDialogState extends State<TerminalDialog> {
   @override
   void initState() {
     super.initState();
-    final suggested = 'ucloud-${widget.jobId}';
-    session = SshTarget.validSession(suggested) ? suggested : '';
-    if (mac && !widget.demo) {
-      external = SshApp.terminal;
+    session = preferences.suggested;
+    if (!widget.demo) {
+      busy = true;
       loadPreference();
     }
   }
 
   Future<void> loadPreference() async {
-    try {
-      final prefs = await _channel.invokeMapMethod<String, bool>('preferences');
-      if (!mounted) return;
-      setState(() {
+    SshApp? fallback;
+    if (mac) {
+      fallback = SshApp.terminal;
+      try {
+        final prefs = await _channel.invokeMapMethod<String, bool>(
+          'preferences',
+        );
         hasITerm = prefs?['available'] == true;
-        if (!picked && hasITerm && prefs?['preferITerm'] == true) {
-          external = SshApp.iTerm;
-        }
-      });
-    } on PlatformException {
-      // Terminal and copying still work without an iTerm2 preference.
-    } on MissingPluginException {
-      // Copying is available in builds without the native launcher.
+        if (hasITerm && prefs?['preferITerm'] == true) fallback = SshApp.iTerm;
+      } on PlatformException {
+        // Terminal remains available without iTerm2 detection.
+      } on MissingPluginException {
+        // Tests and unsupported builds can still copy the command.
+      }
     }
+    final saved = await preferences.load(
+      available: available,
+      fallback: fallback,
+    );
+    if (!mounted) return;
+    setState(() {
+      external = saved.app;
+      mode = saved.mode;
+      session = saved.session;
+      busy = false;
+    });
   }
 
   Future<void> perform({required bool copy}) async {
@@ -133,14 +167,24 @@ class _TerminalDialogState extends State<TerminalDialog> {
       final command = widget.target.command(mode, session);
       if (copy) {
         await Clipboard.setData(ClipboardData(text: command));
+        await preferences.save(external, mode, session);
       } else {
-        final fallback = mode == ShellMode.integrated ? ShellMode.tmux : mode;
         final opened = await _channel.invokeMethod<String>('open', {
           'iTerm': iTerm,
-          'command': command,
-          'fallback': widget.target.command(fallback, session),
+          if (iTerm && mode == ShellMode.integrated) 'tmuxSession': session,
+          'host': widget.target.host,
+          'port': widget.target.port,
+          'user': ?widget.target.user,
         });
         if (opened == null) throw StateError('No terminal');
+        await preferences.save(external, mode, session);
+        if (mode != ShellMode.plain &&
+            !(opened == 'iTerm2' && mode == ShellMode.integrated)) {
+          final remoteMode = opened == 'Terminal' ? ShellMode.tmux : mode;
+          await Clipboard.setData(
+            ClipboardData(text: SshTarget.remote(remoteMode, session)),
+          );
+        }
         if (mounted && iTerm && opened == 'Terminal') {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
@@ -190,27 +234,12 @@ class _TerminalDialogState extends State<TerminalDialog> {
                     value: 'embedded',
                     child: Text('Embedded terminal'),
                   ),
-                  for (final app in [
-                    if (mobile) SshApp.termius,
-                    if (defaultTargetPlatform == TargetPlatform.iOS) ...[
-                      SshApp.blink,
-                      SshApp.handler,
-                    ] else if (mac) ...[
-                      SshApp.terminal,
-                      if (hasITerm) SshApp.iTerm,
-                    ] else if (mobile)
-                      SshApp.connectBot
-                    else if (defaultTargetPlatform == TargetPlatform.windows)
-                      SshApp.windows
-                    else
-                      SshApp.linux,
-                  ])
+                  for (final app in available)
                     DropdownMenuItem(value: app.name, child: Text(app.label)),
                 ],
                 onChanged: busy
                     ? null
                     : (v) => setState(() {
-                        picked = true;
                         external = SshApp.values
                             .where((e) => e.name == v)
                             .firstOrNull;
@@ -225,7 +254,7 @@ class _TerminalDialogState extends State<TerminalDialog> {
               const SizedBox(height: 12),
             ],
             DropdownButtonFormField<ShellMode>(
-              key: ValueKey((iTerm, external)),
+              key: ValueKey((mode, external)),
               initialValue: mode,
               isExpanded: true,
               decoration: const InputDecoration(labelText: 'Connection'),
@@ -246,7 +275,7 @@ class _TerminalDialogState extends State<TerminalDialog> {
                 if (iTerm)
                   const DropdownMenuItem(
                     value: ShellMode.integrated,
-                    child: Text('tmux · iTerm2 windows'),
+                    child: Text('tmux -CC · Tabs in a new window'),
                   ),
               ],
               onChanged: busy ? null : (value) => setState(() => mode = value!),
@@ -280,6 +309,14 @@ class _TerminalDialogState extends State<TerminalDialog> {
               ),
             if (widget.demo)
               const Text('Offline preview only. Connections are disabled.')
+            else if (iTerm && mode == ShellMode.integrated)
+              const Text(
+                'In iTerm2, choose “Run in New Window” to start SSH and attach tmux. Each tmux window opens as a tab with the attaching-window preference.',
+              )
+            else if (mac && external != null)
+              Text(
+                'Opens an SSH link using the terminal app’s SSH settings. The command above is for manual use.${mode == ShellMode.plain ? "" : " Copies the tmux command to paste after login."}',
+              )
             else if (mobile && external == SshApp.blink)
               const Text(
                 'Copies the Blink SSH command. Paste it in Blink Shell after opening.',

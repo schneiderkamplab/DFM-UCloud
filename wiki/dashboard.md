@@ -18,11 +18,29 @@ On Mac, use ⌘1 for Dashboard, ⌘2 for workspace Jobs, ⌘F to search and ⌘R
 
 The dashboard loads up to three workspaces concurrently. It checks for refresh every 45 seconds when visible and reloads after at least two minutes. Workspace views refresh every 45 seconds. During refresh, data from previous successful reads may still be visible. A plus indicates incomplete totals and a dash indicates no confirmed count. Open the incomplete indicator for affected workspaces. Queue counts only cover jobs visible to your account.
 
+## Job controls and alerts
+
+Open a job and choose **Stop job** or **Cancel queued job**. Check the workspace and numeric ID, especially if several jobs have the same name. The app checks again after confirmation. A submitted stop can take time to appear. Refresh before considering another request.
+
+Select the service status row for ongoing and upcoming [SDU events](https://status.cloud.sdu.dk/). The dashboard uses the public page’s own sections and time labels. It checks every five minutes while visible. Use **Refresh** in the event dialog for a new check.
+
+Enable **System alerts** in the sidebar or navigation drawer and allow operating system notifications. This device remembers the choice per account. The client reads your existing UCloud email preferences for each incoming notification batch. Change the subscriptions in UCloud. Alerts use generic labels and omit job names and messages. The stream needs a connected client and may pause when the operating system suspends the app. It has no history replay. UCloud may suppress events or send some categories only by email.
+
 ## SSH and tmux
 
-Open a running job with a recognized SSH address and select **SSH terminal**. Review the destination and generated command. On macOS, choose Terminal (the default) or iTerm2 if installed. The app remembers your terminal choice after a successful handoff. If iTerm2 cannot open, the launcher retries in Terminal with standard tmux for integrated sessions. All platforms offer **Copy command** for use with OpenSSH. OpenSSH handles authentication and host verification.
+Open a running job with a recognized SSH address and select **SSH terminal**. Review the destination and generated command. On macOS, choose Terminal (the default) or iTerm2 if installed. Plain SSH and standard tmux use an SSH link with the chosen app’s settings. This passes only the address, user and port. For standard tmux, paste the automatically copied tmux command after login. If iTerm2 cannot open, the launcher retries in Terminal and copies a standard tmux command for integrated sessions. Use the embedded client to start tmux directly. All platforms offer **Copy command** for use with OpenSSH. OpenSSH handles authentication and host verification.
 
-Choose **Plain SSH** for a shell without tmux. If the job has tmux installed, choose **tmux** to create or rejoin a session. The suggested name is `ucloud-<job-id>`. To detach with standard tmux bindings, press Ctrl+B, then D. Reconnect with the same name while the job and session are still running. On trusted hosts, **tmux · iTerm2 windows** uses [iTerm2 control mode](https://iterm2.com/documentation-tmux-integration.html) to display remote tmux windows and panes natively.
+Choose **Plain SSH** for a shell without tmux. If the job has tmux installed, choose **tmux** to create or rejoin a session. The suggested name is `ucloud-<job-id>`. To detach with standard tmux bindings, press Ctrl+B, then D. Reconnect with the same name while the job and session are still running. For a trusted host, select **iTerm2** and **tmux -CC · Tabs in a new window**. Choose **Open iTerm2**, review the SSH command in iTerm2’s [command URL dialog](https://iterm2.com/documentation-one-page.html) and click **Run in New Window**. Other choices may reuse an existing session. The command starts SSH and attaches [tmux control mode](https://iterm2.com/documentation-tmux-integration.html) directly. No clipboard paste is needed.
+
+With [Open tmux windows as tabs in the attaching window](https://iterm2.com/documentation-preferences-general.html) enabled in iTerm2, new tmux windows appear as tabs in that dedicated window. iTerm2 may restore saved layouts for previously attached windows. UCloud leaves global iTerm2 preferences unchanged.
+
+### Remembered settings
+
+On this device, UCloud restores the last terminal app and connection mode used by your account. **Continue** into the embedded client, a successful external handoff or **Copy command** saves the selection. **Close** discards unused edits. Selecting a job never connects automatically. If iTerm2 is unavailable, the dialog offers standard tmux in Terminal.
+
+Each job has its own tmux name. UCloud remembers up to 64 custom names per account. Returning to the suggested name removes that override. Preview sessions ignore these settings.
+
+The embedded terminal remembers device zoom and the minimum grid. After connecting it saves the SSH username and authentication method in secure storage for the same account, job and endpoint. **Forget host and saved key** also resets that login choice. Saving a private key still requires explicit opt-in.
 
 ### Desktop terminals
 

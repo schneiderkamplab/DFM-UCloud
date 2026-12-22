@@ -2,7 +2,9 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
-import 'package:dartssh2/dartssh2.dart';
+
+import '../apple_transport.dart';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -22,10 +24,12 @@ const _store = FlutterSecureStorage(
 class EmbeddedShell extends StatefulWidget {
   final SshTarget target;
   final ShellMode mode;
-  final String session;
+  final String session, account, jobId;
   final bool Function() current;
   const EmbeddedShell({
     required this.target,
+    required this.account,
+    required this.jobId,
     required this.mode,
     required this.session,
     required this.current,
@@ -52,11 +56,15 @@ class _EmbeddedShellState extends State<EmbeddedShell>
   bool lost = false, retried = false;
   String? error;
   SshConnection? link;
-  List<SSHKeyPair> keys = [];
+  ShellIdentity? keys;
   Timer? retry, watch;
   late final hostId = sha256.convert(
     utf8.encode('${widget.target.host}:${widget.target.port}'),
   );
+  late final loginPreference =
+      'ssh.login.${sha256.convert(utf8.encode(jsonEncode([widget.account, widget.jobId, widget.target.host, widget.target.port, widget.target.user])))}';
+  double zoom = 1;
+  Timer? zoomTimer;
   String get host => 'ssh.pin.$hostId';
   String get identity => 'ssh.identity.$hostId';
 
@@ -71,8 +79,26 @@ class _EmbeddedShellState extends State<EmbeddedShell>
     try {
       final saved = await _store.containsKey(key: identity);
       final grid = await _store.read(key: 'ssh.grid');
+      final login = await _store.read(key: loginPreference);
+      final scale = double.tryParse(await _store.read(key: 'ssh.zoom') ?? '');
       if (!mounted) return;
       stored = saved;
+      if (scale != null && scale >= .65 && scale <= 4) zoom = scale;
+      if (login != null) {
+        try {
+          if (jsonDecode(login) case {
+            'user': String name,
+            'useKey': bool key,
+          }) {
+            if (name.trim().isNotEmpty) {
+              user.text = name;
+              useKey = key;
+            }
+          }
+        } on FormatException {
+          /* Keep provider defaults. */
+        }
+      }
       if (grid != null && RegExp(r'^\d{2,3}x\d{2,3}$').hasMatch(grid)) {
         width.text = grid.split('x').first;
         height.text = grid.split('x').last;
@@ -83,6 +109,26 @@ class _EmbeddedShellState extends State<EmbeddedShell>
       if (mounted) setState(() => loading = false);
     }
   }
+
+  Future<void> saveSetting(String key, String value) async {
+    try {
+      await _store.write(key: key, value: value);
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not save terminal settings.')),
+        );
+      }
+    }
+  }
+
+  void zoomChanged(double scale) {
+    zoom = scale;
+    zoomTimer?.cancel();
+    zoomTimer = Timer(const Duration(milliseconds: 350), saveZoom);
+  }
+
+  void saveZoom() => unawaited(saveSetting('ssh.zoom', zoom.toString()));
 
   Future<bool> verify(String fingerprint) async {
     final pin = await _store.read(key: host);
@@ -127,7 +173,7 @@ class _EmbeddedShellState extends State<EmbeddedShell>
       builder: (context) => AlertDialog(
         title: const Text('Forget this host?'),
         content: const Text(
-          'Delete the saved fingerprint and any saved SSH key for this address on this device.',
+          'Delete the saved fingerprint and SSH key for this address and reset this job’s login preferences on this device.',
         ),
         actions: [
           TextButton(
@@ -144,11 +190,17 @@ class _EmbeddedShellState extends State<EmbeddedShell>
     if (yes != true || !mounted) return;
     try {
       await _store.delete(key: identity);
+      await _store.delete(key: loginPreference);
       await _store.delete(key: host);
       if (mounted) {
         setState(() {
           stored = false;
-          keys = [];
+          user.text = widget.target.user ?? '';
+          useKey = true;
+          remember = false;
+          secret.clear();
+          keyText.clear();
+          keys = null;
           error = null;
         });
       }
@@ -171,7 +223,7 @@ class _EmbeddedShellState extends State<EmbeddedShell>
         background ||
         retried ||
         busy ||
-        keys.isEmpty ||
+        keys == null ||
         widget.mode == ShellMode.plain ||
         !widget.current()) {
       return;
@@ -217,7 +269,7 @@ class _EmbeddedShellState extends State<EmbeddedShell>
     String? pem;
     try {
       if (!rejoin) {
-        keys = [];
+        keys = null;
         if (useKey) {
           pem = stored ? await _store.read(key: identity) : keyText.text.trim();
           if (!mounted) return;
@@ -225,11 +277,7 @@ class _EmbeddedShellState extends State<EmbeddedShell>
             return finish('Enter a private key.', false);
           }
           try {
-            keys = SSHKeyPair.fromPem(
-              pem,
-              secret.text.isEmpty ? null : secret.text,
-            );
-            if (keys.isEmpty) throw const FormatException();
+            keys = ShellIdentity(pem, secret.text.isEmpty ? null : secret.text);
           } catch (_) {
             return finish(
               'Cannot read this SSH key. Check its format and passphrase.',
@@ -239,7 +287,6 @@ class _EmbeddedShellState extends State<EmbeddedShell>
         } else if (secret.text.isEmpty) {
           return finish('Enter an SSH password.', false);
         }
-        await _store.write(key: 'ssh.grid', value: '${cols}x$rows');
       }
       if (!mounted) return;
       final connection = link = SshConnection(
@@ -254,6 +301,15 @@ class _EmbeddedShellState extends State<EmbeddedShell>
         changed: () {
           if (!mounted) return;
           if (busy) {
+            if (!rejoin) {
+              unawaited(saveSetting('ssh.grid', '${cols}x$rows'));
+              unawaited(
+                saveSetting(
+                  loginPreference,
+                  jsonEncode({'user': user.text.trim(), 'useKey': useKey}),
+                ),
+              );
+            }
             secret.clear();
             keyText.clear();
             if (remember && !stored && pem != null && useKey) {
@@ -296,6 +352,10 @@ class _EmbeddedShellState extends State<EmbeddedShell>
 
   @override
   void dispose() {
+    if (zoomTimer?.isActive == true) {
+      zoomTimer!.cancel();
+      saveZoom();
+    }
     WidgetsBinding.instance.removeObserver(this);
     retry?.cancel();
     watch?.cancel();
@@ -354,15 +414,22 @@ class _EmbeddedShellState extends State<EmbeddedShell>
         ),
       ],
       if (useKey && stored) const Text('Using the saved key for this address.'),
-      TextField(
-        controller: secret,
-        obscureText: true,
-        autocorrect: false,
-        enableSuggestions: false,
-        decoration: InputDecoration(
-          labelText: useKey ? 'Key passphrase (if encrypted)' : 'SSH password',
+      if (useKey && appleTransport)
+        const Text(
+          'Use an unencrypted OpenSSH Ed25519 or ECDSA PEM key. For encrypted or RSA keys, choose an external SSH app.',
+        )
+      else
+        TextField(
+          controller: secret,
+          obscureText: true,
+          autocorrect: false,
+          enableSuggestions: false,
+          decoration: InputDecoration(
+            labelText: useKey
+                ? 'Key passphrase (if encrypted)'
+                : 'SSH password',
+          ),
         ),
-      ),
       const SizedBox(height: 18),
       Text(
         'Minimum terminal size',
@@ -472,6 +539,8 @@ class _EmbeddedShellState extends State<EmbeddedShell>
                   Expanded(
                     child: TerminalViewport(
                       c.terminal,
+                      initialZoom: zoom,
+                      onZoom: zoomChanged,
                       minCols: cols,
                       minRows: rows,
                       resize: (w, h) {

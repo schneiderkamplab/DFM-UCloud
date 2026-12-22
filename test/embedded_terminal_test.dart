@@ -1,4 +1,7 @@
 import 'dart:io';
+import 'dart:convert';
+
+import 'package:crypto/crypto.dart';
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -59,6 +62,7 @@ void main() {
 
   testWidgets('Desktop keyboard input and wheel zoom preserve grid', (t) async {
     final out = StringBuffer();
+    double? changedZoom;
     final term = Terminal()..onOutput = out.write;
     await t.pumpWidget(
       MaterialApp(
@@ -68,6 +72,8 @@ void main() {
             height: 180,
             child: TerminalViewport(
               term,
+              initialZoom: 1.5,
+              onZoom: (v) => changedZoom = v,
               minCols: 80,
               minRows: 24,
               resize: (_, _) {},
@@ -95,6 +101,7 @@ void main() {
     await wheel();
     await t.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
     expect(t.getRect(view).width, greaterThan(before.width));
+    expect(changedZoom, closeTo(1.65, .001));
     expect(term.viewWidth, 80);
     expect(term.viewHeight, 24);
   }, variant: TargetPlatformVariant.desktop());
@@ -154,7 +161,7 @@ void main() {
       cols: 80,
       rows: 24,
     );
-    await link.connect('fixture', [], null);
+    await link.connect('fixture', null, null);
     expect(errors.single, contains('changed'));
   });
   test('external links carry only endpoint fields and use standard tmux', () {
@@ -198,55 +205,7 @@ void main() {
       });
     }
   });
-  testWidgets('pinch, diagonal pan and reset leave the PTY minimum intact', (
-    t,
-  ) async {
-    final terminal = Terminal()..resize(100, 30);
-    final sizes = <(int, int)>[];
-    await t.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: SizedBox(
-            width: 330,
-            height: 240,
-            child: TerminalViewport(
-              terminal,
-              minCols: 100,
-              minRows: 30,
-              resize: (w, h) => sizes.add((w, h)),
-            ),
-          ),
-        ),
-      ),
-    );
-    await t.pump();
-    final view = find.byType(TerminalView);
-    final before = t.getRect(view);
-    final a = await t.startGesture(const Offset(120, 110), pointer: 1);
-    final b = await t.startGesture(const Offset(200, 110), pointer: 2);
-    for (var i = 1; i <= 5; i++) {
-      await a.moveBy(const Offset(-12, 0));
-      await b.moveBy(const Offset(12, 0));
-      await t.pump();
-    }
-    await a.up();
-    await b.up();
-    await t.pumpAndSettle();
-    final after = t.getRect(view);
-    expect(after.width, greaterThan(before.width));
-    await t.dragFrom(const Offset(215, 160), const Offset(-95, -90));
-    await t.pumpAndSettle();
-    expect(t.getTopLeft(view).dx, lessThan(after.left));
-    expect(t.getTopLeft(view).dy, lessThan(after.top));
-    await t.tapAt(const Offset(100, 90));
-    await t.pump(const Duration(milliseconds: 80));
-    await t.tapAt(const Offset(100, 90));
-    await t.pumpAndSettle();
-    expect(t.getRect(view), before);
-    expect(sizes, [(100, 30)]);
-    expect(terminal.viewWidth, 100);
-    expect(terminal.viewHeight, 30);
-  });
+  terminalGestureTest();
   testWidgets('touch keyboard and control keys send input to the terminal', (
     t,
   ) async {
@@ -281,6 +240,56 @@ void main() {
     await t.pump();
     expect(output.toString(), endsWith('x\x03'));
   });
+  testWidgets(
+    'Embedded login restores method and username only for this account, job and endpoint',
+    (t) async {
+      final id = sha256.convert(
+        utf8.encode(
+          jsonEncode(['account', '42', target.host, target.port, target.user]),
+        ),
+      );
+      FlutterSecureStorage.setMockInitialValues({
+        'ssh.login.$id': jsonEncode({'user': 'custom', 'useKey': false}),
+      });
+      Future<void> open(String job) async {
+        await t.pumpWidget(
+          MaterialApp(
+            home: EmbeddedShell(
+              key: ValueKey(job),
+              account: 'account',
+              jobId: job,
+              target: target,
+              mode: ShellMode.plain,
+              session: '',
+              current: () => false,
+            ),
+          ),
+        );
+        await t.pumpAndSettle();
+      }
+
+      await open('42');
+      expect(find.text('custom'), findsOneWidget);
+      expect(
+        t
+            .widget<SegmentedButton<bool>>(find.byType(SegmentedButton<bool>))
+            .selected,
+        {false},
+      );
+      expect(
+        t
+            .widgetList<TextField>(find.byType(TextField))
+            .where((f) => f.obscureText)
+            .single
+            .controller!
+            .text,
+        isEmpty,
+      );
+      await open('43');
+      expect(find.text('custom'), findsNothing);
+      expect(find.text('me'), findsOneWidget);
+    },
+  );
   testWidgets('stored grid and minimum validation without connecting', (
     t,
   ) async {
@@ -288,6 +297,8 @@ void main() {
     await t.pumpWidget(
       MaterialApp(
         home: EmbeddedShell(
+          account: 'fixture',
+          jobId: '42',
           target: target,
           mode: ShellMode.integrated,
           session: 'fixture',

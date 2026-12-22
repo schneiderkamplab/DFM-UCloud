@@ -45,7 +45,7 @@ typedef OpenJobReview = Future<String?>? Function(JobRequest request);
 class AgentJobs {
   final bool details;
   final bool catalogVisible;
-  final OpenJobReview? open;
+  final OpenJobReview? open, stopReview;
   List<ObjectMap>? machines;
   void publishMachines(List<ObjectMap> products) {
     machines = [
@@ -64,12 +64,18 @@ class AgentJobs {
   }
 
   final _requests = <String, JobRequest>{};
-  AgentJobs({this.details = false, this.open, this.catalogVisible = false});
+  AgentJobs({
+    this.details = false,
+    this.open,
+    this.stopReview,
+    this.catalogVisible = false,
+  });
 
   static const detail = 'ucloud_job_details',
       catalog = 'ucloud_machines',
       start = 'ucloud_start_job',
       clone = 'ucloud_clone_job',
+      stop = 'ucloud_stop_job',
       status = 'ucloud_request_status';
   Map<String, String> get tools => {
     if (details) detail: 'Read active job metadata, machine, timing, application ports, SSH endpoint, assigned IPs and firewall rules by jobId.',
@@ -77,16 +83,18 @@ class AgentJobs {
     if (open != null) ...{
       start: 'Open an editable launch in the Mac app. Requires local confirmation before submission. Specify an exact app ID. Poll ucloud_request_status.',
       clone: 'Open an editable clone of a visible job. Omitted settings inherit from the source except exclusive resources. Requires local confirmation. Poll ucloud_request_status.',
-      status: 'Read a launch or clone request by requestId. Only submitted with a jobId indicates success.',
     },
+    if (stopReview != null) stop: 'Request local confirmation to terminate a running or queued job by exact jobId. Poll ucloud_request_status. Never retry an unknown outcome.',
+    if (open != null || stopReview != null) status: 'Read a job request by requestId. Submitted means accepted. Check job state separately.',
   };
   ObjectMap schema(String tool) {
-    final write = tool == start || tool == clone;
+    final launch = tool == start || tool == clone;
+    final write = launch || tool == stop;
     final properties = {
-      if (write) ..._launchFields,
-      if (tool == detail || tool == clone) 'jobId': _string,
+      if (launch) ..._launchFields,
+      if (tool == detail || tool == clone || tool == stop) 'jobId': _string,
       if (tool == start) ...{'application': _string, 'version': _string},
-      if (tool == status) 'requestId': _string,
+      if (tool == status || tool == stop) 'requestId': _string,
     };
     return {
       'name': tool,
@@ -97,14 +105,14 @@ class AgentJobs {
         'required': [
           if (tool != detail && tool != catalog) 'requestId',
           if (tool == start) 'application',
-          if (tool == detail || tool == clone) 'jobId',
+          if (tool == detail || tool == clone || tool == stop) 'jobId',
         ],
         'additionalProperties': false,
       },
       'annotations': {
         'readOnlyHint': !write,
         'openWorldHint': write,
-        'destructiveHint': false,
+        'destructiveHint': tool == stop,
         'idempotentHint': true,
       },
     };
@@ -198,7 +206,15 @@ class AgentJobs {
       throw StateError('Another review is in progress.');
     }
     final request = JobRequest(tool, args);
-    final future = open!(request);
+    if (tool == stop &&
+        !view.jobs.any(
+          (job) =>
+              job['id'] == id &&
+              const ['RUNNING', 'IN_QUEUE'].contains(job['status']?['state']),
+        )) {
+      throw StateError('Job is no longer active.');
+    }
+    final future = (tool == stop ? stopReview : open)!(request);
     if (future == null) {
       throw StateError('Return to the workspace dashboard and try again.');
     }
@@ -210,6 +226,7 @@ class AgentJobs {
   Future<void> _finish(JobRequest request, Future<String?> future) async {
     try {
       final id = await future;
+      if (request.state == 'failed') return;
       request.jobId = id;
       request.state = id != null
           ? 'submitted'

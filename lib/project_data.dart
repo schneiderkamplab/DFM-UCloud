@@ -51,7 +51,10 @@ class ProjectData {
       );
     }
     final extra = details && tool == AgentJobs.detail;
-    if (tool == 'ucloud_jobs' || extra || tool == AgentJobs.clone) {
+    if (tool == 'ucloud_jobs' ||
+        extra ||
+        tool == AgentJobs.clone ||
+        tool == AgentJobs.stop) {
       final pages = await Future.wait([
         for (final state in ['RUNNING', 'IN_QUEUE'])
           jobs(id, state, extra: extra),

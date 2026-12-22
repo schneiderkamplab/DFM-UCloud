@@ -11,6 +11,7 @@ Future<void> main() async {
     [
       {
         'id': '41',
+        'status': {'state': 'RUNNING'},
         'specification': {'name': 'Fixture job'},
       },
     ],
@@ -23,6 +24,10 @@ Future<void> main() async {
   int opened = 0;
   final access = AgentJobs(
     details: true,
+    stopReview: (r) async {
+      opened++;
+      return r.arguments['jobId'];
+    },
     open: (r) async {
       opened++;
       return 'fixture-only';
@@ -70,7 +75,7 @@ Future<void> main() async {
       args: {'jobId': '41'},
       marker: '2201',
     );
-    for (final tool in [AgentJobs.start, AgentJobs.clone]) {
+    for (final tool in [AgentJobs.start, AgentJobs.clone, AgentJobs.stop]) {
       final args = {
         'requestId': tool,
         if (tool == AgentJobs.start)
@@ -80,7 +85,12 @@ Future<void> main() async {
       };
       await check(401, name: tool, args: args, authorized: false);
       await check(200, name: tool, args: args, marker: 'pending_review');
-      await check(200, name: tool, args: args, marker: 'fixture-only');
+      await check(
+        200,
+        name: tool,
+        args: args,
+        marker: tool == AgentJobs.stop ? 'submitted' : 'fixture-only',
+      );
       await check(
         200,
         name: AgentJobs.status,
@@ -88,7 +98,7 @@ Future<void> main() async {
         marker: 'submitted',
       );
     }
-    if (opened != 2) throw StateError('Unexpected review count');
+    if (opened != 3) throw StateError('Unexpected review count');
     if (agent.expires == null) throw StateError('Expected default expiry');
     agent.stop();
     final ended = Completer<void>();
@@ -130,7 +140,9 @@ Future<void> main() async {
     );
     if (agent.port != grant.port ||
         agent.token != grant.key ||
-        agent.access!.open != null) {
+        agent.access!.open != null ||
+        grant.stops ||
+        agent.access!.stopReview != null) {
       throw StateError('Changed sharing scope');
     }
     await check(

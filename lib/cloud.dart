@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'browser_login.dart';
+import 'apple_transport.dart';
 
 import 'dart:convert';
 import 'dart:io';
@@ -68,8 +69,7 @@ class ExpiredSession extends Problem {
 class _Unauthorized extends ExpiredSession {}
 
 class Cloud {
-  final HttpClient _client = HttpClient()
-    ..connectionTimeout = const Duration(seconds: 12);
+  final _client = RequestClient();
   final String origin;
   String _refresh;
   String _access = '';
@@ -105,7 +105,7 @@ class Cloud {
   bool get demo => false;
   void close() {
     closed = true;
-    _client.close(force: true);
+    _client.close();
     _access = _refresh = '';
   }
 
@@ -118,17 +118,11 @@ class Cloud {
   ) async {
     final uri = Uri.parse('$origin$path')
         .replace(queryParameters: query.isEmpty ? null : query);
-    final req = await _client.openUrl(body == null ? 'GET' : 'POST', uri);
-    req.followRedirects = false;
-    req.headers.set('Authorization', 'Bearer $token');
-    if (project != null) req.headers.set('Project', project);
-    if (body != null) {
-      req.headers.contentType = ContentType.json;
-      req.add(utf8.encode(jsonEncode(body)));
-    }
-    final response = await req.close();
-    final text = await utf8.decodeStream(response);
-    final code = response.statusCode;
+    final (code, text) = await _client.request(uri, {
+      'Authorization': 'Bearer $token',
+      'Project': ?project,
+      if (body != null) 'Content-Type': ContentType.json.toString(),
+    }, body == null ? null : jsonEncode(body));
     if (this is PlatformCloud && (code == 401 || code == 403)) {
       throw Problem(
         'UCloud denied access. Check token expiry, revocation and project permissions.',
@@ -275,21 +269,29 @@ class Cloud {
     return data['responses']?.first ?? {};
   }
 
-  Future<WebSocket> follow(String? project, String id) async {
+  Future<JobFeed> notifications() async {
+    await authorize();
+    return _notifications(_access);
+  }
+
+  Future<JobFeed> _notifications(String bearer) => openFeed(
+    "${origin.replaceFirst('http', 'ws')}/api/tasks",
+    jsonEncode({
+      'call': 'core2',
+      'streamId': '0',
+      'payload': {},
+      'bearer': bearer,
+    }),
+    handshake: true,
+  );
+  Future<JobFeed> follow(String? project, String id) async {
     await authorize();
     return _connect(project, id, _access);
   }
 
-  Future<WebSocket> _connect(String? project, String id, String bearer) async {
-    final socket = await WebSocket.connect(
+  Future<JobFeed> _connect(String? project, String id, String bearer) async {
+    final socket = await openFeed(
       '${origin.replaceFirst('http', 'ws')}/api/jobs',
-    ).timeout(const Duration(seconds: 15));
-    if (closed) {
-      await socket.close();
-      throw ExpiredSession();
-    }
-    socket.pingInterval = const Duration(seconds: 20);
-    socket.add(
       jsonEncode({
         'call': 'jobs.follow',
         'streamId': '0',
@@ -307,13 +309,16 @@ class Metrics {
   final logs = <String>[];
   String? state;
   void receive(Json data, int rank) {
-    state =
-        data['newStatus']?['state'] ??
-        data['initialJob']?['status']?['state'] ??
-        state;
-    for (final line in rows(data['log'])) {
+    final initial = data['initialJob'];
+    final status =
+        data['newStatus'] ?? (initial is Json ? initial['status'] : null);
+    if (status is Json && status['state'] is String) state = status['state'];
+    final log = data['log'];
+    if (log is! List) return;
+    for (final line in log.whereType<Json>()) {
       if ((line['rank'] ?? 0) != rank) continue;
-      final content = (line['stdout'] ?? line['stderr'] ?? '') as String;
+      final content = line['stdout'] ?? line['stderr'] ?? '';
+      if (content is! String) continue;
       switch (line['channel']) {
         case 'utilization-data-reset':
           samples.clear();
@@ -352,6 +357,7 @@ class Preview extends Cloud {
     {'username': 'Nora Jensen', 'role': 'USER'},
   ];
   final jobs = <Json>[];
+  final stopped = <(String?, String)>{};
   static Json job(String id, String name, String app, String state) => {
     'id': id,
     'owner': {'createdBy': id == '23' ? 'Nora' : 'alex'},
@@ -468,21 +474,29 @@ class Preview extends Cloud {
             'version': query['appVersion'] ?? 'Aug2025-1',
           },
         };
+      case 'jobs/terminate':
+        stopped.add((project, item['id'] as String));
+        return {
+          'responses': [null],
+        };
       case 'jobs/browse':
         return {
-          'items': [
-            ...jobs.where((j) => j['workspace'] == project),
-            if (project == 'nlp')
-              job('23', 'Corpus analysis', 'RStudio', 'RUNNING')
-            else
-              job(
-                '41',
-                project == null ? 'Model training' : 'Segmentation',
-                'JupyterLab',
-                'RUNNING',
-              ),
-            job('42', 'Data preparation', 'Ubuntu', 'IN_QUEUE'),
-          ],
+          'items':
+              <Json>[
+                    ...jobs.where((j) => j['workspace'] == project),
+                    if (project == 'nlp')
+                      job('23', 'Corpus analysis', 'RStudio', 'RUNNING')
+                    else
+                      job(
+                        '41',
+                        project == null ? 'Model training' : 'Segmentation',
+                        'JupyterLab',
+                        'RUNNING',
+                      ),
+                    job('42', 'Data preparation', 'Ubuntu', 'IN_QUEUE'),
+                  ]
+                  .where((j) => !stopped.contains((project, j['id'] as String)))
+                  .toList(),
         };
       case 'accounting/v2/browseWallets':
         return {

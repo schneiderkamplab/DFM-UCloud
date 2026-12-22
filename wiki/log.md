@@ -1,5 +1,29 @@
 # Directory Update Log
 
+## 2026-12-22
+
+* Consolidated the platform and clone fixtures for the [1.0.0 preview](state.md). Kept the temporary VM probe out of the app and made CI use the reviewed iOS artwork.
+
+* Distributed [2612.21.4](state.md) to all three groups using 2612.21.3 and confirmed the restored icon in Apple’s public beta build list.
+
+* Verified [public beta access](state.md), restored the iOS cloud artwork and added [icon verification](release.md) before signing and during archive and IPA audits.
+
+## 2026-12-21
+
+* Uploaded [iOS 1.0.0 (2612.21.3)](state.md) to TestFlight and set up an external group for email invitations.
+
+* Expanded SSH fixtures to cover plain SSH and standard tmux alongside control mode. Verified [iOS gestures and relaunch persistence](state.md) on a disposable simulator.
+
+* Restored [last-used terminal settings](dashboard.md) per account, kept custom tmux names separate by job and retained embedded zoom and login choices.
+
+* Added the [iTerm2 new-window handoff](dashboard.md) for tmux control mode and checked the native command builder and Flutter fallback with fixtures.
+
+* Added [locally reviewed job stops](agents.md), repaired Apple telemetry and replaced executable terminal documents with SSH links. Added [live alerts and SDU events](dashboard.md) and recorded [build and fixture evidence](state.md).
+
+* Enabled internal TestFlight testing, created the public beta link and submitted the [audited external candidate](state.md) for Beta App Review.
+
+* Ported [Apple release packaging](release.md) from Mimir, added shared URLSession and SwiftNIO SSH transports and verified [native SSH fixtures and signed binary audits](state.md).
+
 ## 2026-12-20
 
 * Verified [five native fixture suites](state.md), uploaded the internal iOS TestFlight build and isolated the [iOS CI simulator](release.md) from runner data.

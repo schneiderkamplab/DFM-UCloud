@@ -1,3 +1,5 @@
+import 'apple_transport.dart';
+
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -50,25 +52,17 @@ class BrowserRegistration {
   }
 
   Future<Map<String, dynamic>> exchange(Map<String, String> params) async {
-    final http = HttpClient();
+    final http = RequestClient();
     try {
       Future<Map<String, dynamic>> send() async {
-        final req = await http.postUrl(token);
-        req.followRedirects = false;
-        req.headers.contentType = ContentType(
-          'application',
-          'x-www-form-urlencoded',
-          charset: 'utf-8',
-        );
-        req.headers.set('Accept', 'application/json');
-        req.write(
-          Uri(queryParameters: {...params, 'client_id': clientId}).query,
-        );
-        final response = await req.close();
-        if (response.statusCode != 200) {
+        final (code, text) = await http.request(token, {
+          'Content-Type': 'application/x-www-form-urlencoded; charset=utf-8',
+          'Accept': 'application/json',
+        }, Uri(queryParameters: {...params, 'client_id': clientId}).query);
+        if (code != 200) {
           throw const FormatException('Token request failed');
         }
-        final data = jsonDecode(await utf8.decodeStream(response));
+        final data = jsonDecode(text);
         if (data is! Map<String, dynamic> ||
             data['access_token'] is! String ||
             data['access_token'].isEmpty ||
@@ -82,7 +76,7 @@ class BrowserRegistration {
 
       return await send().timeout(const Duration(seconds: 20));
     } finally {
-      http.close(force: true);
+      http.close();
     }
   }
 }

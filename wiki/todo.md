@@ -7,6 +7,21 @@ description: Ordered work and acceptance checks.
 
 ## P0 • Prove the Mac read path
 
+- [x] Use the reviewed iOS catalog in the GitHub preview workflow so the asset download cannot replace it.
+
+- [x] After Apple approved 2612.21.2, assign 2612.21.3 to the email and public beta groups and verify the three invitations and public landing page.
+
+- [x] Cover terminal selection and mode restoration, account isolation, job-specific tmux names, embedded login defaults and zoom changes with fixtures.
+- [x] Verify embedded mode and custom tmux session restoration across launches in the iOS simulator.
+- [ ] Verify saved terminal choices on physical iOS and Android devices and the three desktop platforms with isolated SSH endpoints.
+
+- [x] Reproduce the Apple job stream upgrade failure locally. Cover reconnects, stop review and revocation, preference filtering and current SDU events with fixtures.
+- [ ] Verify device alerts on all five systems with a synthetic Core2 publisher, including denied permissions and sleep recovery. Rebuild Windows and Linux. Closed-app push is deferred.
+- [ ] Confirm the signed client can follow a live job during a read-only session. Keep all stop tests synthetic.
+
+- [x] Audit the Apple OS-only engine and test embedded Swift SSH and tmux on macOS and the iOS simulator with loopback fixtures.
+- [ ] Verify signed Apple builds on physical devices, including URLSession login, job monitoring, password authentication and SSH reconnection after backgrounding.
+
 - [x] Add [embedded SSH](dashboard.md) to all five platforms and verify desktop keyboard, zoom and launch arguments with fixtures.
 - [ ] Verify desktop terminal launch and key storage with an isolated SSH fixture on clean Linux, Windows and macOS systems.
 
@@ -14,7 +29,8 @@ description: Ordered work and acceptance checks.
 - [ ] Verify keyboard, device secure storage, background interruption, external app routing and screen rotation on physical iOS and Android devices using an isolated fixture host.
 
 - [x] Check [SSH terminal](dashboard.md) parsing, stale endpoints, simulated macOS fallback and local tmux reconnection offline.
-- [ ] Verify the signed macOS app opens Terminal and iTerm2 with an isolated SSH fixture. With explicit authorization, check host verification and reattachment on a running job.
+- [x] Verify iTerm2 command URL construction, input rejection, clipboard behavior and standard Terminal fallback with fixtures.
+- [ ] Verify the signed macOS app opens Terminal and iTerm2 with an isolated SSH fixture. In iTerm2 choose Run in New Window and check two tmux windows appear as tabs together without changing existing windows. With explicit authorization, check host verification and reattachment on a running job.
 
 - [x] Verify dashboard aggregation, one-click job and project navigation, telemetry and saved MCP resumption on Mac.
 - [ ] Diagnose intermittent session restoration failures. Manual retry succeeded on the dashboard release.

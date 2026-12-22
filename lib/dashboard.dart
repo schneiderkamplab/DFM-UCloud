@@ -391,6 +391,7 @@ extension _Global on _HomeState {
                 ),
             ],
           ),
+          if (!api.demo) const ServiceStatus(),
           for (final e in errors) Text(e, style: const TextStyle(color: amber)),
           const SizedBox(height: 10),
           Row(

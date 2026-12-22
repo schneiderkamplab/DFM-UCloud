@@ -59,3 +59,55 @@ void terminalSurfaceTest() {
     await t.pumpWidget(const SizedBox());
   });
 }
+
+void terminalGestureTest() {
+  testWidgets('pinch, diagonal pan and reset leave the PTY minimum intact', (
+    t,
+  ) async {
+    final terminal = Terminal()..resize(100, 30);
+    final sizes = <(int, int)>[];
+    await t.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            width: 330,
+            height: 240,
+            child: TerminalViewport(
+              terminal,
+              minCols: 100,
+              minRows: 30,
+              resize: (w, h) => sizes.add((w, h)),
+            ),
+          ),
+        ),
+      ),
+    );
+    await t.pump();
+    final view = find.byType(TerminalView);
+    final before = t.getRect(view);
+    final a = await t.startGesture(const Offset(120, 110), pointer: 1);
+    final b = await t.startGesture(const Offset(200, 110), pointer: 2);
+    for (var i = 1; i <= 5; i++) {
+      await a.moveBy(const Offset(-12, 0));
+      await b.moveBy(const Offset(12, 0));
+      await t.pump();
+    }
+    await a.up();
+    await b.up();
+    await t.pump(const Duration(milliseconds: 350));
+    final after = t.getRect(view);
+    expect(after.width, greaterThan(before.width));
+    await t.dragFrom(const Offset(215, 160), const Offset(-95, -90));
+    await t.pump(const Duration(milliseconds: 350));
+    expect(t.getTopLeft(view).dx, lessThan(after.left));
+    expect(t.getTopLeft(view).dy, lessThan(after.top));
+    await t.tapAt(const Offset(100, 90));
+    await t.pump(const Duration(milliseconds: 80));
+    await t.tapAt(const Offset(100, 90));
+    await t.pump(const Duration(milliseconds: 350));
+    expect(t.getRect(view), before);
+    expect(sizes, [(100, 30)]);
+    expect(terminal.viewWidth, 100);
+    expect(terminal.viewHeight, 30);
+  });
+}

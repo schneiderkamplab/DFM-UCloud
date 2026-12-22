@@ -1,3 +1,6 @@
+import 'apple_transport.dart';
+import 'status.dart';
+import 'alerts.dart';
 import 'project_data.dart';
 import 'browser_login.dart';
 
@@ -23,6 +26,7 @@ import 'package:flutter/services.dart';
 
 part 'token_login.dart';
 part 'job.dart';
+part 'stop_job.dart';
 part 'dashboard.dart';
 part 'configuration.dart';
 part 'sharing.dart';
@@ -483,6 +487,7 @@ class Home extends StatefulWidget {
 
 class _HomeState extends State<Home> {
   Cloud get api => widget.api;
+  late final alerts = DeviceAlerts(api);
   String? project;
   String title = 'My workspace';
   List<Json> projects = [], jobs = [], wallets = [];
@@ -569,6 +574,7 @@ class _HomeState extends State<Home> {
         null,
         selected,
         resume: grant,
+        stops: grant.stops,
       );
     }
   }
@@ -578,6 +584,7 @@ class _HomeState extends State<Home> {
     bool launches,
     Duration? lifetime,
     Map<String, String> selected, {
+    required bool stops,
     SavedSharing? resume,
   }) async {
     final initial = selected.keys.first;
@@ -604,22 +611,39 @@ class _HomeState extends State<Home> {
                 ModalRoute.of(context)?.isCurrent != true) {
               return null;
             }
-            return Navigator.push<String>(
-              context,
-              MaterialPageRoute(
-                builder: (_) => Launch(
-                  api,
-                  scope,
-                  '${selected[id]} · $id',
-                  sourceId: request.arguments['jobId'],
-                  proposal: request,
-                  authorized: active,
-                ),
-              ),
-            ).then((jobId) {
+            final stopping = request.tool == AgentJobs.stop;
+            final review = stopping
+                ? reviewStop(
+                    context,
+                    api,
+                    scope,
+                    '${selected[id]} · $id',
+                    request.arguments['jobId'],
+                    authorized: active,
+                    request: request,
+                  )
+                : Navigator.push<String>(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => Launch(
+                        api,
+                        scope,
+                        '${selected[id]} · $id',
+                        sourceId: request.arguments['jobId'],
+                        proposal: request,
+                        authorized: active,
+                      ),
+                    ),
+                  );
+            return review.then((jobId) {
               if (mounted && jobId != null) {
                 board.checked = null;
-                notice(context, 'Submitted job $jobId in ${selected[id]}');
+                notice(
+                  context,
+                  stopping
+                      ? 'Stop submitted for job $jobId in ${selected[id]}'
+                      : 'Submitted job $jobId in ${selected[id]}',
+                );
                 if (project == scope || tab == 3) load();
               }
               return jobId;
@@ -629,6 +653,7 @@ class _HomeState extends State<Home> {
           return AgentJobs(
             details: details,
             open: launches ? open : null,
+            stopReview: stops ? open : null,
             catalogVisible: true,
           );
         },
@@ -655,6 +680,7 @@ class _HomeState extends State<Home> {
           details,
           launches,
           workspaces: selected,
+          stops: stops,
         );
         try {
           if (canSave) await sharingStore('remember', grant);
@@ -747,6 +773,7 @@ class _HomeState extends State<Home> {
         choice.launches,
         choice.lifetime,
         choice.workspaces,
+        stops: choice.stops,
       );
     }
     if (!mounted || agent == null) return;
@@ -758,7 +785,7 @@ class _HomeState extends State<Home> {
       context: context,
       builder: (c) => AlertDialog(
         title: Text(
-          server.access?.open == null
+          server.access?.open == null && server.access?.stopReview == null
               ? 'Local MCP • Read only'
               : 'Local MCP • Job review',
         ),
@@ -775,6 +802,8 @@ class _HomeState extends State<Home> {
               const SizedBox(height: 12),
               if (server.access?.details == true)
                 const Text('Job details and connections shared'),
+              if (server.access?.stopReview != null)
+                const Text('Stop requests require your confirmation'),
               if (server.access?.open != null)
                 const Text(
                   'Start and clone requests require your confirmation',
@@ -824,6 +853,7 @@ class _HomeState extends State<Home> {
   @override
   void initState() {
     super.initState();
+    if (!api.demo) unawaited(alerts.restore());
     project = api.initialProject;
     projects = api.tokenProjects ?? [];
     if (project != null) title = projects.first['specification']['title'];
@@ -841,6 +871,7 @@ class _HomeState extends State<Home> {
 
   @override
   void dispose() {
+    if (!api.demo) alerts.dispose();
     board.dispose();
     localSearch.dispose();
     localFocus.dispose();
@@ -1640,6 +1671,7 @@ class _HomeState extends State<Home> {
                   agentSettings();
                 },
               ),
+            if (!api.demo) alerts.tile(),
             if (!api.demo && widget.connectTokens != null)
               ListTile(
                 contentPadding: const EdgeInsets.symmetric(horizontal: 10),

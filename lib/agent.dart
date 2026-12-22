@@ -323,7 +323,7 @@ class SavedSharing {
   final String? project;
   final String title, key;
   final int port;
-  final bool details, launches;
+  final bool details, launches, stops;
   SavedSharing(
     this.project,
     this.title,
@@ -331,6 +331,7 @@ class SavedSharing {
     this.key,
     this.details,
     this.launches, {
+    this.stops = false,
     this.workspaces,
   });
   String encode() => jsonEncode({
@@ -341,6 +342,7 @@ class SavedSharing {
     'key': key,
     'details': details,
     'launches': launches,
+    'stops': stops,
   });
   factory SavedSharing.decode(String text) {
     final data = jsonDecode(text) as ObjectMap;
@@ -360,6 +362,7 @@ class SavedSharing {
       key,
       data['details'],
       data['launches'],
+      stops: data['stops'] == true,
       workspaces: data['workspaces'] == null
           ? null
           : Map<String, String>.from(data['workspaces']),

@@ -1,7 +1,6 @@
 import Cocoa
 
-/// Open a short-lived .command document without Apple Events or changing
-/// the user's default terminal. No identity file, key or token is included.
+/// Use application URLs without scripting other apps or changing their defaults.
 enum TerminalLauncher {
   private static let preference = "sshPreferITerm"
   static var iTerm: URL? {
@@ -12,42 +11,61 @@ enum TerminalLauncher {
     ["available": iTerm != nil, "preferITerm": UserDefaults.standard.bool(forKey: preference)]
   }
 
-  static func script(_ command: String) -> String? {
-    // Limit this bridge to the fixed SSH/tmux grammar emitted by SshTarget.
-    let pattern = #"\Assh -a -x (?:-t )?-p [0-9]{1,5} (?:-l [A-Za-z0-9_][A-Za-z0-9_.-]* )?-- [A-Za-z0-9_:][A-Za-z0-9_:.-]*(?: tmux (?:-CC )?new-session -A -s [A-Za-z0-9_][A-Za-z0-9_-]{0,63})?\z"#
-    guard command.range(of: pattern, options: .regularExpression) != nil else { return nil }
-    return "#!/bin/sh\ncase \"$0\" in /*/UCloud-*.command) /bin/unlink \"$0\" ;; esac\nexec /usr/bin/\(command)\n"
+  static func address(_ args: [String: Any]) -> URL? {
+    guard let host = args["host"] as? String, host.count <= 253,
+          let port = args["port"] as? Int, (1...65535).contains(port) else { return nil }
+    var parts = URLComponents()
+    parts.scheme = "ssh"
+    parts.port = port
+    if let value = args["user"] {
+      guard let user = value as? String else { return nil }
+      guard user.range(of: #"\A[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}\z"#, options: .regularExpression) != nil else { return nil }
+      parts.user = user
+    }
+    if host.contains(":") {
+      var ip = in6_addr()
+      guard !host.utf8.contains(0), inet_pton(AF_INET6, host, &ip) == 1 else { return nil }
+      parts.host = "[\(host)]"
+    } else {
+      guard host.range(of: #"\A[A-Za-z0-9_][A-Za-z0-9_.-]*\z"#, options: .regularExpression) != nil else { return nil }
+      parts.host = host
+    }
+    return parts.url
+  }
+
+  // iTerm2 places new tmux tabs in the attaching window. Its command URL
+  // lets the user create that window and run SSH + control mode in one step.
+  static func destination(_ args: [String: Any], iTerm: Bool) -> URL? {
+    guard let ssh = address(args) else { return nil }
+    guard iTerm, let value = args["tmuxSession"] else { return ssh }
+    guard let session = value as? String,
+          session.range(of: #"\A[A-Za-z0-9_][A-Za-z0-9_-]{0,63}\z"#, options: .regularExpression) != nil,
+          let host = args["host"] as? String, let port = ssh.port else { return nil }
+
+    // Only use values checked above. Never accept arbitrary command text.
+    var words = ["/usr/bin/ssh", "-a", "-x", "-t", "-p", String(port)]
+    if let user = ssh.user { words += ["-l", user] }
+    words += ["--", host, "tmux", "-CC", "new-session", "-A", "-s", session]
+    var components = URLComponents()
+    components.scheme = "iterm2"
+    components.path = "/command"
+    components.queryItems = [URLQueryItem(name: "c", value: words.joined(separator: " "))]
+    return components.url
   }
 
   static func open(_ args: [String: Any], completion: @escaping (String?) -> Void) {
     guard let prefer = args["iTerm"] as? Bool,
-          let command = args["command"] as? String,
-          let fallback = args["fallback"] as? String,
-          fallback == command.replacingOccurrences(of: "tmux -CC ", with: "tmux "),
           let terminal = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Terminal")
     else { completion(nil); return }
 
     func launch(_ app: URL, integrated: Bool) {
-      guard let text = script(integrated ? command : fallback) else { completion(nil); return }
-      let files = FileManager.default
-      let file = files.temporaryDirectory.appendingPathComponent("UCloud-\(UUID().uuidString).command")
-      do {
-        try Data(text.utf8).write(to: file, options: .withoutOverwriting)
-        try files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: file.path)
-      } catch {
-        try? files.removeItem(at: file)
-        completion(nil)
-        return
-      }
-      NSWorkspace.shared.open([file], withApplicationAt: app, configuration: .init()) { running, error in
+      guard let url = destination(args, iTerm: integrated) else { completion(nil); return }
+      NSWorkspace.shared.open([url], withApplicationAt: app, configuration: .init()) { running, error in
         DispatchQueue.main.async {
           guard running != nil && error == nil else {
-            try? files.removeItem(at: file)
             if integrated { launch(terminal, integrated: false) } else { completion(nil) }
             return
           }
-          // Also clean up if the user declines a system prompt.
-          DispatchQueue.main.asyncAfter(deadline: .now() + 120) { try? files.removeItem(at: file) }
           UserDefaults.standard.set(prefer, forKey: preference)
           completion(integrated ? "iTerm2" : "Terminal")
         }

@@ -56,7 +56,8 @@ class JobConnections {
     }
   }
   void updates(dynamic entries) {
-    for (final update in rows(entries)) {
+    if (entries is! List) return;
+    for (final update in entries.whereType<Json>()) {
       final text = update['status'];
       if (text is! String) continue;
       for (final raw in const LineSplitter().convert(text)) {

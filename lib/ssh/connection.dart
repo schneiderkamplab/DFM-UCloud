@@ -7,6 +7,18 @@ import 'package:xterm/xterm.dart';
 
 import '../ssh_target.dart';
 import 'tmux.dart';
+import '../apple_transport.dart';
+import 'native_session.dart';
+
+class ShellIdentity {
+  final String? pem;
+  final List<SSHKeyPair>? keys;
+  ShellIdentity(String text, String? passphrase)
+    : pem = appleTransport ? text : null,
+      keys = appleTransport ? null : SSHKeyPair.fromPem(text, passphrase) {
+    if (keys?.isEmpty == true) throw const FormatException();
+  }
+}
 
 String hostFingerprint(List<int> blob) =>
     'SHA256:${base64.encode(sha256.convert(blob).bytes).replaceAll('=', '')}';
@@ -20,6 +32,7 @@ class SshConnection {
   final void Function() changed;
   final void Function(String message, bool lost) ended;
   final terminal = Terminal(maxLines: 5000);
+  NativeSession? _native;
   SSHClient? _client;
   SSHSession? _channel;
   TmuxControl? control;
@@ -43,6 +56,7 @@ class SshConnection {
     _closed = true;
     connected = false;
     terminal.onOutput = null;
+    _native?.close();
     _channel?.close();
     _client?.close();
   }
@@ -56,6 +70,7 @@ class SshConnection {
   void _write(String text) {
     if (_closed) return;
     if (!current()) return _end('Job or SSH address changed.');
+    _native?.write(text);
     _channel?.write(utf8.encode(text));
   }
 
@@ -76,58 +91,75 @@ class SshConnection {
       control!.resize(cols, rows);
     } else {
       terminal.resize(cols, rows);
+      _native?.resize(cols, rows);
       _channel?.resizeTerminal(cols, rows);
     }
   }
 
   Future<void> connect(
     String user,
-    List<SSHKeyPair> keys,
+    ShellIdentity? identity,
     String? password,
   ) async {
     final remote = SshTarget.remote(mode, session);
     try {
       if (!current()) return _end('Job or SSH address changed.');
-      final socket = await SSHSocket.connect(
-        target.host,
-        target.port,
-        timeout: const Duration(seconds: 15),
-      );
-      if (_closed || !current()) {
-        socket.destroy();
-        return _end('Job or SSH address changed.');
+      Future<bool> check(String pin) async =>
+          !_closed && current() && await verify(pin) && !_closed && current();
+      final Stream<List<int>> output;
+      if (appleTransport) {
+        final native = _native = NativeSession(check);
+        await native.start(
+          target,
+          user,
+          identity?.pem,
+          password,
+          remote,
+          cols,
+          rows,
+        );
+        if (_closed || !current()) return _end('Job or SSH address changed.');
+        output = native.stdout;
+      } else {
+        final socket = await SSHSocket.connect(
+          target.host,
+          target.port,
+          timeout: const Duration(seconds: 15),
+        );
+        if (_closed || !current()) {
+          socket.destroy();
+          return _end('Job or SSH address changed.');
+        }
+        final client = _client = SSHClient(
+          socket,
+          username: user,
+          identities: identity?.keys ?? [],
+          onPasswordRequest: password == null ? null : () => password,
+          authTimeout: const Duration(seconds: 90),
+          onVerifyHostKeyBlob: (type, _, blob) => check(hostFingerprint(blob)),
+        );
+        await client.authenticated;
+        if (_closed || !current()) return _end('Job or SSH address changed.');
+        final pty = SSHPtyConfig(width: cols, height: rows);
+        final channel = _channel =
+            await (remote.isEmpty
+                    ? client.shell(pty: pty)
+                    : client.execute(remote, pty: pty))
+                .timeout(const Duration(seconds: 15));
+        if (_closed) {
+          channel.close();
+          return;
+        }
+
+        channel.stderr.listen(
+          (_) {},
+          onError: (_) => _end('SSH interrupted.', true),
+        );
+        output = channel.stdout.cast<List<int>>();
       }
-      final client = _client = SSHClient(
-        socket,
-        username: user,
-        identities: keys,
-        onPasswordRequest: password == null ? null : () => password,
-        authTimeout: const Duration(seconds: 90),
-        onVerifyHostKeyBlob: (type, _, blob) async =>
-            !_closed &&
-            await verify(hostFingerprint(blob)) &&
-            !_closed &&
-            current(),
-      );
-      await client.authenticated;
-      if (_closed || !current()) return _end('Job or SSH address changed.');
       terminal.resize(cols, rows);
-      final pty = SSHPtyConfig(width: cols, height: rows);
-      final channel = _channel =
-          await (remote.isEmpty
-                  ? client.shell(pty: pty)
-                  : client.execute(remote, pty: pty))
-              .timeout(const Duration(seconds: 15));
-      if (_closed) {
-        channel.close();
-        return;
-      }
       terminal.onOutput = input;
       connected = true;
-      channel.stderr.listen(
-        (_) {},
-        onError: (_) => _end('SSH interrupted.', true),
-      );
       if (mode == ShellMode.integrated) {
         bool sized = false;
         final controller = control = TmuxControl(_write, terminal.write, () {
@@ -146,8 +178,7 @@ class SshConnection {
         }, _end);
         changed();
         await for (final line
-            in channel.stdout
-                .cast<List<int>>()
+            in output
                 .transform(latin1.decoder)
                 .transform(const LineSplitter())) {
           if (_closed) return;
@@ -155,20 +186,19 @@ class SshConnection {
         }
       } else {
         changed();
-        await for (final text in channel.stdout.cast<List<int>>().transform(
+        await for (final text in output.transform(
           const Utf8Decoder(allowMalformed: true),
         )) {
           if (_closed) return;
           terminal.write(text);
         }
       }
-      if (channel.exitCode != null &&
-              channel.exitCode != 0 &&
-              remote.isNotEmpty ||
+      final status = _native?.status ?? _channel?.exitCode;
+      if (status is int && status != 0 && remote.isNotEmpty ||
           control?.ready == false) {
         _end('Could not start tmux. Try plain SSH.');
       } else {
-        final lost = channel.exitCode == null && channel.exitSignal == null;
+        final lost = status is! int && _channel?.exitSignal == null;
         _end(lost ? 'SSH interrupted.' : 'Session ended.', lost);
       }
     } on SSHAuthError {
@@ -180,7 +210,14 @@ class SshConnection {
         'Host key verification failed. Check the fingerprint with the provider.',
       );
     } catch (_) {
-      _end('Could not maintain the SSH connection.', connected);
+      _end(switch (_native?.status) {
+        'host' => 'Host key verification failed. Check the fingerprint with the provider.',
+        'key' => 'Use an unencrypted OpenSSH Ed25519 or ECDSA PEM key, or an external client.',
+        'auth' =>
+          'SSH authentication failed. Check your username and key or password.',
+        'exec' => 'Could not start the remote terminal. Try plain SSH.',
+        _ => 'Could not maintain the SSH connection.',
+      }, connected);
     }
   }
 }

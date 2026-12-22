@@ -18,4 +18,6 @@ To repeat on a clean test device, run `flutter test -d DEVICE_ID integration_tes
 
 All five runners include [institutional sign-in](wiki/sign-in.md). Live WAYF sign-in and optional saved sessions have only been verified on macOS. System-browser authorization requires SDU registration and is disabled by default. The Linux and Windows packages, unsigned Android App Bundle and unsigned iOS bundle are for development. An unsigned iOS bundle requires signing before installation on a device.
 
+Job details offer confirmed stops and queued cancellations. Enable **System alerts** for live events matching UCloud email preferences. MCP stop requests require a separate opt-in and local confirmation.
+
 See the [dashboard guide](wiki/dashboard.md) and [local MCP setup](wiki/agents.md). Keep MCP keys, login credentials and job output out of source control and Actions logs.

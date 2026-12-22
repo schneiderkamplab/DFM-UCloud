@@ -1,0 +1,188 @@
+import Foundation
+
+// URLSession exposes the HTTP upgrade request on Darwin.
+func matchesUpgrade(_ actual: URL?, expected: URL) -> Bool {
+    guard let actual, var parts = URLComponents(url: expected, resolvingAgainstBaseURL: false),
+          parts.scheme == "wss" || parts.scheme == "ws" else { return false }
+    if expected == actual { return true }
+    parts.scheme = parts.scheme == "wss" ? "https" : "http"
+    return parts.url == actual
+}
+
+private final class NoRedirect: NSObject, URLSessionWebSocketDelegate, @unchecked Sendable {
+    var opened: ((URLSessionWebSocketTask) -> Void)?
+    var completed: ((URLSessionWebSocketTask) -> Void)?
+    func urlSession(_ session: URLSession, webSocketTask: URLSessionWebSocketTask,
+                    didOpenWithProtocol protocol: String?) { opened?(webSocketTask) }
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        if let ws = task as? URLSessionWebSocketTask { completed?(ws) }
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask,
+                    willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest,
+                    completionHandler: @escaping (URLRequest?) -> Void) {
+        completionHandler(nil)
+    }
+}
+
+/// One instance per Flutter engine. Entry points and events run on the main queue.
+public final class Transport {
+    private let send: (Int, String, Any?) -> Void
+    private var sessions = [Int: SSH]()
+    private var tasks = [Int: URLSessionTask]()
+    private var pings = [Int: Timer]()
+    private var pending = [Int: (URL, String)]()
+    private var awaitingPong = Set<Int>()
+    private let session: URLSession
+
+    public init(send: @escaping (Int, String, Any?) -> Void) {
+        self.send = send
+        let config = URLSessionConfiguration.ephemeral
+        config.httpShouldSetCookies = false
+        config.httpCookieStorage = nil
+        config.urlCredentialStorage = nil
+        config.urlCache = nil
+        config.requestCachePolicy = .reloadIgnoringLocalCacheData
+        config.timeoutIntervalForRequest = 25
+        let delegate = NoRedirect()
+        session = URLSession(configuration: config, delegate: delegate, delegateQueue: .main)
+        delegate.opened = { [weak self] ws in self?.opened(ws) }
+        delegate.completed = { [weak self] ws in
+            if let id = self?.tasks.first(where: { $0.value === ws })?.key { self?.finish(id) }
+        }
+    }
+
+    deinit {
+        for ssh in sessions.values { ssh.close() }
+        for timer in pings.values { timer.invalidate() }
+        session.invalidateAndCancel()
+    }
+
+    private func close(_ id: Int) {
+        sessions.removeValue(forKey: id)?.close()
+        pending[id] = nil
+        awaitingPong.remove(id)
+        pings.removeValue(forKey: id)?.invalidate()
+        tasks.removeValue(forKey: id)?.cancel()
+    }
+
+    private func finish(_ id: Int) {
+        guard tasks[id] != nil else { return }
+        close(id)
+        send(id, "end", nil)
+    }
+
+    public func handle(_ method: String, _ arguments: Any?, reply: @escaping (Any?) -> Void) {
+        guard let args = arguments as? [String: Any], let id = args["id"] as? Int else { reply(nil); return }
+        let cols = args["cols"] as? Int ?? 0
+        let rows = args["rows"] as? Int ?? 0
+        let sizeOK = (1...1000).contains(cols) && (1...500).contains(rows)
+        switch method {
+        case "close": close(id)
+        case "verify": sessions[id]?.confirm(args["ok"] as? Bool == true)
+        case "write":
+            if let text = args["text"] as? String { sessions[id]?.write(Data(text.utf8)) }
+        case "resize":
+            if sizeOK { sessions[id]?.resize(cols: cols, rows: rows) }
+        case "ssh":
+            guard sizeOK, let host = args["host"] as? String, let port = args["port"] as? Int,
+                  (1...65535).contains(port), let user = args["user"] as? String,
+                  let command = args["command"] as? String, sessions[id] == nil else { reply(nil); return }
+            do {
+                let ssh = try SSH(user: user, pem: args["pem"] as? String, password: args["password"] as? String,
+                                  command: command, cols: cols, rows: rows) { [weak self] event, value in
+                    DispatchQueue.main.async {
+                        guard let self, self.sessions[id] != nil else { return }
+                        if event == "end" { self.sessions[id] = nil }
+                        self.send(id, event, value)
+                    }
+                }
+                sessions[id] = ssh
+                ssh.start(host: host, port: port)
+            } catch { reply("key"); return }
+        case "ready":
+            guard let ws = tasks[id] as? URLSessionWebSocketTask,
+                  ws.originalRequest?.url?.path == "/api/tasks", pending[id] == nil else { reply(nil); return }
+            transmit("READY", id, ws)
+        case "http", "follow":
+            guard let text = args["url"] as? String, let url = URL(string: text),
+                  url.scheme == (method == "http" ? "https" : "wss"),
+                  (url.host == "cloud.sdu.dk" || (method == "http" && text == "https://status.cloud.sdu.dk/" &&
+                    args["body"] as? String == nil && (args["headers"] as? [String:String])?.isEmpty == true)), (url.port ?? 443) == 443, url.user == nil,
+                  url.password == nil, tasks[id] == nil else { reply(nil); return }
+            if method == "http" {
+                var request = URLRequest(url: url)
+                for (key, value) in args["headers"] as? [String: String] ?? [:] {
+                    guard value.rangeOfCharacter(from: .newlines) == nil else { reply(nil); return }
+                    request.setValue(value, forHTTPHeaderField: key)
+                }
+                if let body = args["body"] as? String {
+                    request.httpMethod = "POST"
+                    request.httpBody = Data(body.utf8)
+                }
+                let task = session.dataTask(with: request) { [weak self] bytes, response, error in
+                    guard self?.tasks.removeValue(forKey: id) != nil, error == nil,
+                          let http = response as? HTTPURLResponse, http.url == url,
+                          let body = String(data: bytes ?? Data(), encoding: .utf8) else { reply(nil); return }
+                    reply([http.statusCode, body])
+                }
+                tasks[id] = task
+                task.resume()
+                return
+            }
+            guard ["wss://cloud.sdu.dk/api/jobs", "wss://cloud.sdu.dk/api/tasks"].contains(text),
+                  let message = args["text"] as? String else { reply(nil); return }
+            startFeed(id, url, message)
+        default: reply(nil); return
+        }
+        reply(true)
+    }
+
+    func startFeed(_ id: Int, _ url: URL, _ message: String) {
+        let ws = session.webSocketTask(with: url)
+        ws.maximumMessageSize = 16 * 1024 * 1024
+        tasks[id] = ws
+        pending[id] = (url, message)
+        ws.resume()
+    }
+
+    private func opened(_ ws: URLSessionWebSocketTask) {
+        guard let id = tasks.first(where: { $0.value === ws })?.key,
+              let (url, message) = pending.removeValue(forKey: id) else { return }
+        guard matchesUpgrade(ws.currentRequest?.url, expected: url) else { finish(id); return }
+        transmit(message, id, ws)
+        pings[id] = Timer.scheduledTimer(withTimeInterval: 20, repeats: true) { [weak self] _ in
+            guard let self, self.tasks[id] === ws else { return }
+            guard self.awaitingPong.insert(id).inserted else { self.finish(id); return }
+            ws.sendPing { [weak self] error in
+                DispatchQueue.main.async {
+                    guard let self, self.tasks[id] === ws else { return }
+                    self.awaitingPong.remove(id)
+                    if error != nil { self.finish(id) }
+                }
+            }
+        }
+        receive(id, ws)
+    }
+
+    private func transmit(_ message: String, _ id: Int, _ ws: URLSessionWebSocketTask) {
+        ws.send(.string(message)) { [weak self] error in
+            if error != nil {
+                DispatchQueue.main.async { if self?.tasks[id] === ws { self?.finish(id) } }
+            }
+        }
+    }
+
+    private func receive(_ id: Int, _ ws: URLSessionWebSocketTask) {
+        ws.receive { [weak self] result in
+            guard let self, self.tasks[id] === ws else { return }
+            switch result {
+            case .success(.string(let text)): self.send(id, "data", text)
+            case .success(.data(let bytes)): self.send(id, "data", bytes)
+            default: self.finish(id); return
+            }
+            self.receive(id, ws)
+        }
+    }
+}

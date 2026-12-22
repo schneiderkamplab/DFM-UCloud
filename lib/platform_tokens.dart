@@ -192,7 +192,10 @@ class PlatformCloud extends Cloud {
   }
 
   @override
-  Future<WebSocket> follow(String? project, String id) async {
+  Future<JobFeed> notifications() async =>
+      _notifications(_credential(initialProject));
+  @override
+  Future<JobFeed> follow(String? project, String id) async {
     final secret = _credential(project);
     return _connect(null, id, secret);
   }

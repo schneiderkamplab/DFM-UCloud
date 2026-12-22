@@ -20,6 +20,7 @@ typedef SharingChoice = ({
   Duration? lifetime,
   bool details,
   bool launches,
+  bool stops,
   Map<String, String> workspaces,
 });
 
@@ -31,7 +32,7 @@ class _SharingOptionsState extends State<SharingOptions> {
   };
   int choice = 30;
   String custom = '90', filter = '';
-  bool details = false, launches = false;
+  bool details = false, launches = false, stops = false;
   static const choices = {
     15: '15 minutes',
     30: '30 minutes',
@@ -171,6 +172,15 @@ class _SharingOptionsState extends State<SharingOptions> {
                 value: launches,
                 onChanged: (v) => setState(() => launches = v!),
               ),
+              CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Allow stop requests'),
+                subtitle: const Text(
+                  'Confirm each job ID here before ending a run or cancelling a queued job.',
+                ),
+                value: stops,
+                onChanged: (v) => setState(() => stops = v!),
+              ),
             ],
           ),
         ),
@@ -186,6 +196,7 @@ class _SharingOptionsState extends State<SharingOptions> {
                   lifetime: choice == 0 ? null : Duration(minutes: minutes!),
                   details: details,
                   launches: launches,
+                  stops: stops,
                   workspaces: {
                     for (final e in options.entries)
                       if (permitted.contains(e.key)) e.key: e.value,

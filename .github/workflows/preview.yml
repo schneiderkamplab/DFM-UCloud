@@ -26,7 +26,6 @@ jobs:
       - run: flutter analyze
       - run: flutter test
       - run: dart tool/mcp_projects_smoke.dart
-      - run: dart tool/browser_smoke.dart
 
   icons:
     if: ${{ !inputs.android_test_only }}
@@ -38,7 +37,7 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y librsvg2-bin imagemagick
       - run: |
           bash tool/icons.sh
-          tar czf icons.tar.gz ios/Runner/Assets.xcassets/AppIcon.appiconset/*.png \
+          tar czf icons.tar.gz \
             macos/Runner/Assets.xcassets/AppIcon.appiconset/*.png \
             android/app/src/main/res/mipmap-*/ic_launcher.png \
             windows/runner/resources/app_icon.ico linux/runner/ucloud.png
@@ -72,7 +71,7 @@ jobs:
               Copy-Item build/UCloud-Setup.exe release.exe
           - os: macos-latest
             target: macos
-            command: flutter build macos --release
+            command: UCLOUD_UNSIGNED_PREVIEW=1 flutter build macos --release
             archive: |
               app=build/macos/Build/Products/Release/UCloud.app
               # Flutter can replace nested frameworks after the ad hoc seal.
@@ -84,7 +83,7 @@ jobs:
               ditto -c -k --keepParent "$app" release.zip
           - os: macos-latest
             target: ios-unsigned
-            command: flutter build ios --release --no-codesign
+            command: UCLOUD_UNSIGNED_PREVIEW=1 flutter build ios --release --no-codesign
             archive: ditto -c -k --keepParent build/ios/iphoneos/Runner.app release.zip
           - os: ubuntu-24.04
             target: android-unsigned

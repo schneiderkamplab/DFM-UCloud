@@ -5,10 +5,10 @@ description: Connect a local MCP client to approved workspaces with optional job
 ---
 # Local agent access
 
-The desktop app offers a local [Streamable HTTP](https://github.com/modelcontextprotocol/modelcontextprotocol/blob/main/docs/specification/2025-11-25/basic/transports.mdx) endpoint. Access defaults to off. This feature is in the separate build under `build/mac-client/Release`. Opening the app alone never grants access.
+The desktop app offers a local [Streamable HTTP](https://github.com/modelcontextprotocol/modelcontextprotocol/blob/main/docs/specification/2025-11-25/basic/transports.mdx) endpoint. Access defaults to off. Opening the app alone never grants access.
 
 1. Choose a workspace. For evaluation use **Explore offline demo** and synthetic data.
-2. Select **Agent access** and check **Shared workspaces**. Only the current workspace starts checked. Add others or deselect the current one. At least one must remain. Choose **Sharing duration**. Pick a preset from 15 minutes to 24 hours, custom minutes (1–525600), or **Until I turn it off**. The default is 30 minutes. The assigned port appears in the sidebar when active. By default the seven tools below are enabled. Select **Share job details** and **Allow start and clone requests** independently. Confirm only when ready to share with a trusted local client.
+2. Select **Agent access** and check **Shared workspaces**. Only the current workspace starts checked. Add others or deselect the current one. At least one must remain. Choose **Sharing duration**. Pick a preset from 15 minutes to 24 hours, custom minutes (1–525600), or **Until I turn it off**. The default is 30 minutes. The assigned port appears in the sidebar when active. By default the seven tools below are enabled. Select **Share job details**, **Allow start and clone requests** and **Allow stop requests** independently. Confirm only when ready to share with a trusted local client.
 3. Set the client's Streamable HTTP URL to the displayed loopback address. Use **Copy MCP key** to enter a bearer secret in the client's protected credential field. The key goes on the system clipboard. Avoid clipboard history, chat, logs and plaintext config. Replace the clipboard contents after use.
 4. Ask the client to list tools and call `ucloud_workspace` with an empty object. Check the workspace name, demo flag and timestamp before relying on results.
 5. Select **MCP active** and **Stop access** to revoke. Timed sharing also ends on sign-out or process exit. Re-enabling generates a fresh key.
@@ -39,6 +39,8 @@ Optionally filter by provider or set mig to true to count slices. See [queue sem
 
 **Share job details** adds job names to ucloud_jobs. Call ucloud_job_details with jobId for an active job's version, times, product, nodes, hardware, SSH endpoint and port, application ports, assigned IPs and firewall rules. A failed IP lookup is reported separately. Data reads use fresh requests in the targeted workspace independent of dashboard refresh. No raw job parameters, logs, project roster, session links or credentials are returned.
 
+**Allow stop requests** enables `ucloud_stop_job` and `ucloud_request_status`. Existing grants default to stops disabled. To change one, stop access and create a new grant. Pass an exact active jobId and a fresh requestId. Include projectId to target a specific shared workspace. The app displays the workspace, ID, name, creator and state. **Keep job** cancels. Confirmation rechecks the target and access before a single termination request. A changed state requires a fresh review. A submitted stop indicates acceptance, so check the job list for completion. Never automatically repeat an uncertain request.
+
 **Allow start and clone requests** enables three tools. Return to the app dashboard and close the access dialog before requesting a review.
 
 - ucloud_start_job requires requestId and application. Use an exact app ID and optionally version.
@@ -51,7 +53,7 @@ Both launch tools accept optional name, product, nodes, hours, minutes, ssh and 
 {"requestId":"demo-1","application":"terminal-ubuntu","nodes":1,"hours":2,"product":{"provider":"ucloud","category":"uc","id":"uc-4"}}
 ```
 
-The client opens one editable review at a time. Back cancels the draft. Confirming a job can spend allocation and write to shared files. Review scripts, mounts and parameters. The client checks access again before submission. Poll for completion with the original requestId. Repeating an identical request in this session returns its ticket. Reusing the ID with different arguments fails. No tool can bypass the confirmation dialog, stop workloads or administer members. A client may send returned metadata to its model provider.
+The client opens one editable review at a time. Back cancels the draft. Confirming a job can spend allocation and write to shared files. Review scripts, mounts and parameters. The client checks access again before submission. Poll for completion with the original requestId. Repeating an identical request in this session returns its ticket. Reusing the ID with different arguments fails. No tool can bypass the confirmation dialog or administer members. A client may send returned metadata to its model provider.
 
 This is a local integration for native clients accepting an explicit bearer credential. Browser-origin requests are denied. A remote hosted client cannot ordinarily reach the loopback address. Keep the listener private. A live read-only check of the earlier single-workspace build succeeded on 2026-12-18. No client registration is required.
 

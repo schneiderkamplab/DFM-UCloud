@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ucloud_app/main.dart';
@@ -60,9 +62,24 @@ void main() {
         result!.lifetime?.inMinutes,
         {'30 minutes': 30, '4 hours': 240, 'Custom duration': 73}[label],
       );
-      expect(result!.details || result!.launches, false);
+      expect(result!.details || result!.launches || result!.stops, false);
     });
   }
+  test('Earlier grants never inherit stop permission', () {
+    final grant = SavedSharing(
+      'project',
+      'Lab',
+      4096,
+      base64Url.encode(List.filled(32, 0)),
+      true,
+      true,
+      stops: true,
+    );
+    expect(SavedSharing.decode(grant.encode()).stops, isTrue);
+    final old = jsonDecode(grant.encode()) as Map;
+    old.remove('stops');
+    expect(SavedSharing.decode(jsonEncode(old)).stops, isFalse);
+  });
   test('Invalid saved sharing cannot silently bind a random port', () {
     expect(
       () => SavedSharing.decode('{"port":0,"project":null}'),

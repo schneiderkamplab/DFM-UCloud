@@ -658,7 +658,7 @@ class JobView extends StatefulWidget {
 }
 
 class _JobViewState extends State<JobView> {
-  WebSocket? socket;
+  JobFeed? socket;
   Timer? timer;
   Metrics metrics = Metrics();
   String get id => widget.job['id'];
@@ -720,21 +720,22 @@ class _JobViewState extends State<JobView> {
       }
       socket = ws;
       final uptime = Stopwatch()..start();
-      await for (final raw in ws) {
+      await for (final raw in ws.messages) {
         if (epoch != current) break;
-        final packet = jsonDecode(raw is String ? raw : utf8.decode(raw));
+        final packet = decodePacket(raw);
+        if (packet == null) continue;
         if (packet['type'] == 'response') {
-          retry = false;
+          final code = packet['status'];
+          retry = code is int && (code >= 500 || code == 408 || code == 429);
           break;
         }
         if (packet['payload'] is Json) {
           final payload = packet['payload'];
-          if (automatic) {
-            metrics = Metrics();
-            automatic = false;
-          }
+
           if (uptime.elapsed >= const Duration(seconds: 30)) retries = 0;
-          widget.connections.updates(payload['initialJob']?['updates']);
+          if (payload['initialJob'] is Json) {
+            widget.connections.updates(payload['initialJob']['updates']);
+          }
           widget.connections.updates(payload['updates']);
           metrics.receive(payload, rank);
           setState(() {});
@@ -873,6 +874,27 @@ class _JobViewState extends State<JobView> {
                   if (state == 'RUNNING' && remaining(widget.job).isNotEmpty)
                     Text(remaining(widget.job), style: strong),
                   SelectableText('Job $id', style: small),
+                  if (state == 'RUNNING' || state == 'IN_QUEUE')
+                    OutlinedButton.icon(
+                      icon: const Icon(Icons.stop_circle_outlined),
+                      label: Text(
+                        state == 'RUNNING' ? 'Stop job' : 'Cancel queued job',
+                      ),
+                      onPressed: () async {
+                        final result = await reviewStop(
+                          context,
+                          widget.api,
+                          widget.project,
+                          widget.title,
+                          id,
+                          authorized: () => mounted && !widget.api.closed,
+                        );
+                        if (context.mounted && result != null) {
+                          notice(context, 'Stop submitted for job $id');
+                          Navigator.pop(context, true);
+                        }
+                      },
+                    ),
                 ],
               ),
               if (state == 'IN_QUEUE') ...[
@@ -905,6 +927,7 @@ class _JobViewState extends State<JobView> {
                         onPressed: () => showDialog<void>(
                           context: context,
                           builder: (_) => TerminalDialog(
+                            account: widget.api.user,
                             target: target,
                             jobId: id,
                             demo: widget.api.demo,
