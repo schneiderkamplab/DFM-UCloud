@@ -2,6 +2,8 @@
 
 ## 2026-12-22
 
+* Uploaded [iOS 1.0.1 (2612.22.1)](state.md) after SDU distribution signing and IPA verification. Apple acknowledged processing.
+
 * Published [1.0.1](https://github.com/schneiderkamplab/DFM-UCloud/releases/tag/v1.0.1) for five platforms and verified the package and manifest digests.
 
 * Added a [Microsoft Edge choice](sign-in.md) for iOS workspace token setup. Verified the native notification prompt on a disposable iPhone 18 Pro Max simulator with iOS 27.0.
