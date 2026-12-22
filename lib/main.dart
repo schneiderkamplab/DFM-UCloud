@@ -18,6 +18,7 @@ import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 
 import 'cloud.dart';
 import 'agent.dart';
@@ -207,7 +208,9 @@ class _EntryState extends State<Entry> {
     if (mounted) setState(() => restoring = false);
   }
 
-  Future<void> connectTokens() async {
+  bool useEdge = false;
+
+  Future<void> connectTokens({bool openEdge = false}) async {
     final previous = cloud;
     final session = await Navigator.push<PlatformCloud>(
       context,
@@ -215,6 +218,7 @@ class _EntryState extends State<Entry> {
         builder: (_) => TokenLogin(
           current: previous is PlatformCloud ? previous : null,
           switching: previous != null,
+          openEdge: openEdge,
         ),
       ),
     );
@@ -428,20 +432,52 @@ class _EntryState extends State<Entry> {
                           ),
                           const Divider(),
                         ],
-                        CheckboxListTile(
-                          contentPadding: EdgeInsets.zero,
-                          controlAffinity: ListTileControlAffinity.leading,
-                          title: const Text('Keep me signed in'),
-                          subtitle: const Text(
-                            'Store the session on this device until sign-out or expiry.',
+                        if (registration == null &&
+                            defaultTargetPlatform == TargetPlatform.iOS)
+                          DropdownButtonFormField<bool>(
+                            initialValue: useEdge,
+                            isExpanded: true,
+                            decoration: const InputDecoration(
+                              labelText: 'Sign-in browser',
+                            ),
+                            items: const [
+                              DropdownMenuItem(
+                                value: false,
+                                child: Text('In-app browser'),
+                              ),
+                              DropdownMenuItem(
+                                value: true,
+                                child: Text('Microsoft Edge'),
+                              ),
+                            ],
+                            onChanged: (v) =>
+                                setState(() => useEdge = v ?? false),
                           ),
-                          value: keep,
-                          onChanged: readFailed
-                              ? null
-                              : (v) => setState(() => keep = v ?? false),
-                        ),
+                        if (useEdge)
+                          const Padding(
+                            padding: EdgeInsets.symmetric(vertical: 12),
+                            child: Text(
+                              'Sign in to UCloud in Edge, create a workspace API token, then return here to enter it. Edge cannot share your browser session with this app.',
+                              style: small,
+                            ),
+                          )
+                        else
+                          CheckboxListTile(
+                            contentPadding: EdgeInsets.zero,
+                            controlAffinity: ListTileControlAffinity.leading,
+                            title: const Text('Keep me signed in'),
+                            subtitle: const Text(
+                              'Store the session on this device until sign-out or expiry.',
+                            ),
+                            value: keep,
+                            onChanged: readFailed
+                                ? null
+                                : (v) => setState(() => keep = v ?? false),
+                          ),
                         FilledButton.icon(
-                          onPressed: () => start(),
+                          onPressed: useEdge
+                              ? () => connectTokens(openEdge: true)
+                              : () => start(),
                           icon: const Icon(Icons.arrow_forward),
                           label: Text(
                             registration == null

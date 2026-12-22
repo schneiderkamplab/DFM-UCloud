@@ -5,6 +5,8 @@ description: Implementation and verification evidence.
 ---
 # Current state
 
+**2026-12-22 · iOS sign-in and alerts.** The system authorization prompt appeared after tapping System alerts on a fresh iPhone 18 Pro Max simulator with iOS 27.0. A mocked Edge launch verified the portal URL, failure guidance and masked field. Managed Edge and institutional SSO remain unverified.
+
 **2026-12-22 · 1.0.1.** On macOS, analysis and 115 Flutter tests passed. Mocked Apple notification channels verified explicit permission requests and silent permission checks on restore. Synthetic two-GPU samples covered combined filters, reset and updates on narrow screens. Physical iOS 27.3.1 verification remains open.
 
 **2026-12-22 · [1.0.0 Preview 1](https://github.com/schneiderkamplab/DFM-UCloud/releases/tag/v1.0.0-preview.1).** [GitHub Actions](https://github.com/schneiderkamplab/DFM-UCloud/actions/runs/51092691081) passed verification, native fixtures and packaging for Android, Linux, Windows and macOS at `9e8b1b1`. GitHub could not allocate the first iOS runner. The published unsigned iOS ZIP came from a clean local build of the tag with Xcode 27. All seven simulator fixtures and packaged icon checks passed locally. Verified the seven release packages and checksum manifest against GitHub’s upload digests. These are development builds. Signed iOS testing remains on TestFlight 2612.21.4.

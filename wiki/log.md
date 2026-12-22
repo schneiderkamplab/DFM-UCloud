@@ -2,6 +2,8 @@
 
 ## 2026-12-22
 
+* Added a [Microsoft Edge choice](sign-in.md) for iOS workspace token setup. Verified the native notification prompt on a disposable iPhone 18 Pro Max simulator with iOS 27.0.
+
 * Fixed Apple alert authorization on opt-in and added iOS Settings recovery and [telemetry filters](dashboard.md) for CPU, memory, GPU usage and GPU memory.
 
 * Published [1.0.0 Preview 1](state.md) with seven packages and verified SHA-256 digests for every uploaded file.

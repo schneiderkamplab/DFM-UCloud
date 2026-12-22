@@ -7,6 +7,8 @@ description: Ordered work and acceptance checks.
 
 ## P0 • Prove the Mac read path
 
+- [ ] Verify Edge workspace setup and notification delivery on a managed iPhone after granting and denying permission.
+
 - [x] Cover Apple permission requests, silent restoration, denied access and live chart filtering with fixtures.
 
 - [x] Rebuild Windows and Linux and publish the [five-platform preview](state.md) with verified checksums.

@@ -61,7 +61,7 @@ private final class MobileLogin: NSObject, ASWebAuthenticationPresentationContex
   func handle(_ call: FlutterMethodCall, _ result: @escaping FlutterResult) {
     if call.method == "notificationSettings" {
       let target: String
-      if #available(iOS 15.4, *) {
+      if #available(iOS 16.0, *) {
         target = UIApplication.openNotificationSettingsURLString
       } else {
         target = UIApplication.openSettingsURLString

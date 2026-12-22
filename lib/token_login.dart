@@ -2,8 +2,13 @@ part of 'main.dart';
 
 class TokenLogin extends StatefulWidget {
   final PlatformCloud? current;
-  final bool switching;
-  const TokenLogin({super.key, this.current, this.switching = false});
+  final bool switching, openEdge;
+  const TokenLogin({
+    super.key,
+    this.current,
+    this.switching = false,
+    this.openEdge = false,
+  });
   @override
   State<TokenLogin> createState() => _TokenLoginState();
 }
@@ -25,7 +30,10 @@ class _TokenLoginState extends State<TokenLogin> {
         if (token.expires.isAfter(DateTime.now())) api.add(token);
       }
     } else {
-      run(restore);
+      run(() async {
+        await restore();
+        if (mounted && widget.openEdge && !saved) await openPortal();
+      });
     }
   }
 
@@ -93,11 +101,15 @@ class _TokenLoginState extends State<TokenLogin> {
   Future<void> openPortal() async {
     final link = Uri.parse('https://cloud.sdu.dk/app/api-tokens/create');
     if (!await launchUrl(
-      Platform.isIOS ? link.replace(scheme: 'microsoft-edge-https') : link,
+      defaultTargetPlatform == TargetPlatform.iOS
+          ? link.replace(scheme: 'microsoft-edge-https')
+          : link,
       mode: LaunchMode.externalApplication,
     )) {
       throw Problem(
-        'Open cloud.sdu.dk in Edge and select Resources → API tokens.',
+        defaultTargetPlatform == TargetPlatform.iOS
+            ? 'Could not open Microsoft Edge. Check that Edge is installed and allowed by your institution.'
+            : 'Open cloud.sdu.dk and select Resources → API tokens.',
       );
     }
   }
@@ -142,7 +154,7 @@ class _TokenLoginState extends State<TokenLogin> {
                   onPressed: busy ? null : () => run(openPortal),
                   icon: const Icon(Icons.open_in_new),
                   label: Text(
-                    Platform.isIOS
+                    defaultTargetPlatform == TargetPlatform.iOS
                         ? 'Open token setup in Edge'
                         : 'Open UCloud token setup',
                   ),
