@@ -2,6 +2,8 @@
 
 ## 2026-12-22
 
+* Published [1.0.0 Preview 1](state.md) with seven packages and verified SHA-256 digests for every uploaded file.
+
 * Verified loopback SSH and tmux reattachment with AsyncSSH 2.10.1 and 2.21.1 on macOS after using the resize event’s width and height directly.
 
 * Isolated secure storage in widget fixtures after six Ubuntu timeouts. Run the three native login channel checks on the macOS release runner.

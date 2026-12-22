@@ -7,6 +7,8 @@ description: Ordered work and acceptance checks.
 
 ## P0 • Prove the Mac read path
 
+- [x] Rebuild Windows and Linux and publish the [five-platform preview](state.md) with verified checksums.
+
 - [x] Use the reviewed iOS catalog in the GitHub preview workflow so the asset download cannot replace it.
 
 - [x] After Apple approved 2612.21.2, assign 2612.21.3 to the email and public beta groups and verify the three invitations and public landing page.
@@ -16,7 +18,7 @@ description: Ordered work and acceptance checks.
 - [ ] Verify saved terminal choices on physical iOS and Android devices and the three desktop platforms with isolated SSH endpoints.
 
 - [x] Reproduce the Apple job stream upgrade failure locally. Cover reconnects, stop review and revocation, preference filtering and current SDU events with fixtures.
-- [ ] Verify device alerts on all five systems with a synthetic Core2 publisher, including denied permissions and sleep recovery. Rebuild Windows and Linux. Closed-app push is deferred.
+- [ ] Verify device alerts on all five systems with a synthetic Core2 publisher, including denied permissions and sleep recovery. Closed-app push is deferred.
 - [ ] Confirm the signed client can follow a live job during a read-only session. Keep all stop tests synthetic.
 
 - [x] Audit the Apple OS-only engine and test embedded Swift SSH and tmux on macOS and the iOS simulator with loopback fixtures.
