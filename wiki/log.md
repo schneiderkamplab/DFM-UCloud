@@ -2,6 +2,8 @@
 
 ## 2026-12-22
 
+* Verified loopback SSH and tmux reattachment with AsyncSSH 2.10.1 and 2.21.1 on macOS after using the resize event’s width and height directly.
+
 * Isolated secure storage in widget fixtures after six Ubuntu timeouts. Run the three native login channel checks on the macOS release runner.
 
 * Moved shared Flutter verification to Ubuntu to keep the Apple runner queue from blocking Linux, Windows and Android packaging. Both Apple targets still run native fixtures on macOS.

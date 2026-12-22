@@ -38,11 +38,11 @@ async def _run(home: str) -> None:
             stream.exit(1)
             return
         master, slave = pty.openpty()
-        def resize(size):
-            cols, rows, _, _ = size
+
+        def resize(cols, rows):
             fcntl.ioctl(master, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
 
-        resize(stream.term_size)
+        resize(*stream.term_size[:2])
         process = subprocess.Popen(
             command,
             env=env, cwd=home, stdin=slave, stdout=slave, stderr=slave,
@@ -66,7 +66,7 @@ async def _run(home: str) -> None:
                 try:
                     data = await stream.stdin.read(4096)
                 except asyncssh.TerminalSizeChanged as change:
-                    resize(change.term_size)
+                    resize(change.width, change.height)
                     continue
                 if not data:
                     break
