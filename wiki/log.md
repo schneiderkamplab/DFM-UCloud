@@ -2,6 +2,8 @@
 
 ## 2026-12-22
 
+* Published [1.0.1](https://github.com/schneiderkamplab/DFM-UCloud/releases/tag/v1.0.1) for five platforms and verified the package and manifest digests.
+
 * Added a [Microsoft Edge choice](sign-in.md) for iOS workspace token setup. Verified the native notification prompt on a disposable iPhone 18 Pro Max simulator with iOS 27.0.
 
 * Fixed Apple alert authorization on opt-in and added iOS Settings recovery and [telemetry filters](dashboard.md) for CPU, memory, GPU usage and GPU memory.

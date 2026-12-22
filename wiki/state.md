@@ -5,6 +5,8 @@ description: Implementation and verification evidence.
 ---
 # Current state
 
+**2026-12-22 · 1.0.1 release.** At `26c8e6e`, 116 local Flutter tests, analysis, seven iOS simulator integration tests and the local macOS binary audit after ad hoc resealing passed. [GitHub Actions](https://github.com/schneiderkamplab/DFM-UCloud/actions/runs/51119874339) passed shared verification and Linux, Windows and Android tests and packaging. Both published Apple ZIPs came from clean local builds. The separate iOS archive 2612.22.1 passed signature, symbol, icon and binary checks. Distribution export initially failed because Xcode could not access the SDU account.
+
 **2026-12-22 · iOS sign-in and alerts.** The system authorization prompt appeared after tapping System alerts on a fresh iPhone 18 Pro Max simulator with iOS 27.0. A mocked Edge launch verified the portal URL, failure guidance and masked field. Managed Edge and institutional SSO remain unverified.
 
 **2026-12-22 · 1.0.1.** On macOS, analysis and 115 Flutter tests passed. Mocked Apple notification channels verified explicit permission requests and silent permission checks on restore. Synthetic two-GPU samples covered combined filters, reset and updates on narrow screens. Physical iOS 27.3.1 verification remains open.
