@@ -131,6 +131,9 @@ jobs:
       - name: Test Windows application
         if: matrix.target == 'windows'
         run: flutter test -d windows --dart-define=UCLOUD_DISPOSABLE_DEVICE=true integration_test/platform_test.dart -r expanded
+      - name: Verify native Keychain and login window fixtures
+        if: matrix.target == 'macos'
+        run: flutter test test/widget_test.dart -r expanded
       - name: Test macOS storage, navigation and cloning
         if: matrix.target == 'macos'
         run: flutter test -d macos --dart-define=UCLOUD_DISPOSABLE_DEVICE=true integration_test/platform_test.dart -r expanded

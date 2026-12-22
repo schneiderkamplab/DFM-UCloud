@@ -1,3 +1,6 @@
+import 'dart:io';
+
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter/services.dart';
 import 'package:ucloud_app/connections.dart';
 import 'package:ucloud_app/draft.dart';
@@ -31,6 +34,7 @@ class FailingPreview extends Preview {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() {
+    FlutterSecureStorage.setMockInitialValues({});
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(loginChannel, (_) async => null);
   });
@@ -59,7 +63,7 @@ void main() {
     await t.tap(find.text('Sign in to UCloud'));
     await t.pumpAndSettle();
     expect(actions, ['restore', 'start']);
-  });
+  }, skip: !Platform.isMacOS);
   testWidgets('Failed Keychain read allows explicit removal', (t) async {
     final messenger = t.binding.defaultBinaryMessenger;
     final actions = <String>[];
@@ -75,7 +79,7 @@ void main() {
     await t.pumpAndSettle();
     expect(actions, ['restore', 'forget']);
     expect(find.text('Sign in to UCloud'), findsOneWidget);
-  });
+  }, skip: !Platform.isMacOS);
 
   test(
     'Job connections use assigned IPs, live targets and last SSH status',
@@ -429,7 +433,7 @@ void main() {
       'raise',
       'cancel',
     ]);
-  });
+  }, skip: !Platform.isMacOS);
   test('JobViz rank, malformed data, duplicate samples and reset', () {
     final m = Metrics();
     void send(

@@ -2,6 +2,8 @@
 
 ## 2026-12-22
 
+* Isolated secure storage in widget fixtures after six Ubuntu timeouts. Run the three native login channel checks on the macOS release runner.
+
 * Moved shared Flutter verification to Ubuntu to keep the Apple runner queue from blocking Linux, Windows and Android packaging. Both Apple targets still run native fixtures on macOS.
 
 * Consolidated the platform and clone fixtures for the [1.0.0 preview](state.md). Kept the temporary VM probe out of the app and made CI use the reviewed iOS artwork.
