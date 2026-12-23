@@ -2,6 +2,7 @@ import 'apple_transport.dart';
 import 'status.dart';
 import 'alerts.dart';
 import 'token_qr.dart';
+import 'connect_device.dart';
 import 'project_data.dart';
 import 'browser_login.dart';
 
@@ -1710,6 +1711,26 @@ class _HomeState extends State<Home> {
                 },
               ),
             if (!api.demo) alerts.tile(),
+            if (api.canProvision)
+              ListTile(
+                contentPadding: const EdgeInsets.symmetric(horizontal: 10),
+                leading: const Icon(Icons.qr_code_2, size: 18, color: muted),
+                horizontalTitleGap: 8,
+                minLeadingWidth: 20,
+                title: const Text('Connect another device'),
+                onTap: busy || starting
+                    ? null
+                    : () {
+                        closeMenu();
+                        Navigator.push<void>(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) =>
+                                ConnectDevice(api: api, initial: project),
+                          ),
+                        );
+                      },
+              ),
             if (!api.demo && widget.connectTokens != null)
               ListTile(
                 contentPadding: const EdgeInsets.symmetric(horizontal: 10),

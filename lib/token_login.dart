@@ -159,7 +159,7 @@ class _TokenLoginState extends State<TokenLogin> {
                   const Divider(),
                 ],
                 const Text(
-                  'Choose UCloud as the service provider and select a workspace. Generate a short-lived token for each workspace you want to connect.',
+                  'Scan a transfer from Connect another device or enter a workspace API token. For manual setup, choose UCloud as the service provider.',
                 ),
                 const SizedBox(height: 12),
                 OutlinedButton.icon(
@@ -206,13 +206,25 @@ class _TokenLoginState extends State<TokenLogin> {
                 ),
                 TextButton.icon(
                   icon: const Icon(Icons.add),
-                  label: const Text('Verify and add workspace'),
+                  label: ValueListenableBuilder<TextEditingValue>(
+                    valueListenable: field,
+                    builder: (_, value, _) {
+                      final count =
+                          WorkspaceTransfer.decode(value.text.trim())?.length ??
+                          0;
+                      return Text(
+                        count > 1
+                            ? 'Verify and add $count workspaces'
+                            : 'Verify and add workspace',
+                      );
+                    },
+                  ),
                   onPressed: busy
                       ? null
                       : () => run(() async {
                           final value = field.text;
                           field.clear();
-                          api.add(await api.check(value));
+                          await api.importTransfer(value);
                         }),
                 ),
                 if (busy) const LinearProgressIndicator(),

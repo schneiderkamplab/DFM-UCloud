@@ -6,6 +6,8 @@ Use Flutter 3.47.5, Xcode and CocoaPods on Mac. Run `flutter pub get`, `flutter 
 
 ## Token sign-in
 
+After browser sign-in, choose **Connect another device** and review the workspaces and expiry. Confirming creates one revocable API token per selected workspace and lets you [show a single QR](wiki/sign-in.md#connect-another-device). Keep it private. Anyone who captures it can use the tokens.
+
 Choose **Connect with API tokens** or open **API tokens** in the sidebar. Add one [UCloud platform token](wiki/sign-in.md#existing-ucloud-platform-tokens) per workspace and verify the displayed account before continuing. Use **Save in Keychain** on macOS and iOS to opt into local storage. Android, Linux and Windows offer **Save on this device**. Storage is opt-in. Sign-out clears local tokens. Revoke them separately in UCloud.
 
 See the [distribution checklist](wiki/release.md) for signing requirements, native dependencies and test isolation.

@@ -141,18 +141,40 @@ class PlatformCloud extends Cloud {
     }
   }
 
+  Future<void> importTransfer(String input) async {
+    final values = WorkspaceTransfer.decode(input.trim());
+    if (values == null) throw Problem('Enter a UCloud platform API token.');
+    final verified = <WorkspaceToken>[];
+    for (final value in values) {
+      if (closed) throw ExpiredSession();
+      verified.add(await check(value));
+    }
+    // Commit only after every credential has passed verification.
+    final updated = {..._tokens};
+    for (final token in verified) {
+      _insert(updated, token);
+    }
+    _tokens.addAll(updated);
+    user = verified.first.account;
+  }
+
   void add(WorkspaceToken t) {
+    _insert(_tokens, t);
+    user = t.account;
+  }
+
+  void _insert(Map<String?, WorkspaceToken> destination, WorkspaceToken t) {
     if (closed || !t.expires.isAfter(DateTime.now())) throw ExpiredSession();
-    if (_tokens.isNotEmpty && t.account != user) {
+    if (destination.isNotEmpty &&
+        t.account != destination.values.first.account) {
       throw Problem('Use tokens belonging to the same UCloud account.');
     }
-    if (_tokens.containsKey(t.project)) {
+    if (destination.containsKey(t.project)) {
       throw Problem(
         'Workspace already added. Remove it before replacing its token.',
       );
     }
-    _tokens[t.project] = t;
-    user = t.account;
+    destination[t.project] = t;
   }
 
   void remove(String? id) {

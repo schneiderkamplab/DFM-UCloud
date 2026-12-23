@@ -40,6 +40,14 @@ A review of upstream `490faeb63f` on 2026-12-18 found no automatic Edge-to-app s
 
 Send only to the fixed UCloud HTTPS API without following redirects. Use the [token metadata list](https://github.com/SDU-eScience/UCloud/blob/490faeb63faaa2da519df168fa3206895dc00d12/core2/pkg/orchestrator/api_tokens.go#L201-L239) to match the hexadecimal ID in the token prefix to its decimal resource ID, checking owner, workspace, expiry and absence of a provider. Fail closed if identification is ambiguous. Confirm account and workspace before loading data. The [Core authenticator](https://github.com/SDU-eScience/UCloud/blob/490faeb63faaa2da519df168fa3206895dc00d12/core2/pkg/launcher/00_module.go#L211-L213) derives the active context from the token. Sending a different Project header does not switch that context. Keep project selection, dashboard aggregation and agent scopes limited to verified contexts. Never pass this credential through JWT decoding or session refresh. Forgetting a token locally does not revoke it in UCloud.
 
+### Connect another device
+
+After signing in through the browser, open **Connect another device** in the sidebar. Select individual workspaces or **Select all workspaces**. The personal workspace is included. Pick a lifetime of one hour, 24 hours (default) or seven days. **Review transfer** lists the account, workspace names and IDs. Confirming creates a separate UCloud platform token per selection. The browser session stays on the source device.
+
+One QR holds up to 55 workspaces. For larger accounts use smaller batches. Choose **Show transfer QR → Reveal QR code**. On the other device running 1.0.3 or later, use **Connect with API tokens → Scan token QR code** and verify the displayed count. Check the resulting identity, workspaces and expiry before continuing. Windows and Linux can display codes and accept manual entry. Camera scanning is available on macOS, iOS and Android. Existing workspaces must be removed before importing replacements. A verification failure leaves the existing set intact.
+
+Token creation stops on the first failure. The QR includes only confirmed results. Check the indicated workspace for a possible extra token before retrying. Closing the page drops the transfer from memory. It does not revoke tokens. Find the dated DFM UCloud label in UCloud’s API tokens page to revoke unused or exposed credentials. A QR contains the credentials themselves. Never share it, photograph it or show it during screen sharing.
+
 ### Transfer one workspace by QR
 
 On any platform, open **API tokens** and select the QR icon beside a verified workspace. Stop screen sharing before choosing **Reveal QR code**. On iOS, Android or macOS choose **Connect with API tokens → Scan token QR code**. Scan only your own code. Verify the masked token and check the account and workspace before continuing. You can enter tokens manually on any platform.

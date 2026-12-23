@@ -7,6 +7,8 @@ description: Ordered work and acceptance checks.
 
 ## P0 • Prove the Mac read path
 
+- [ ] Verify multi-workspace transfer on physical devices with synthetic QR fixtures. Live provisioning requires separate authorization.
+
 - [ ] Verify external approval of 2612.23.1 for public and invited testers.
 
 - [x] Verify processing, compliance, all four group assignments and internal Testing status for 2612.23.1.

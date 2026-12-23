@@ -2,6 +2,8 @@
 
 ## 2026-12-23
 
+* Added [Connect another device](sign-in.md#connect-another-device), explicit workspace and expiry review, partial creation reporting and atomic import from a single QR.
+
 * Completed [1.0.2 TestFlight compliance](state.md), verified internal availability and submitted the update for external review. Confirmed the public invitation page opens.
 
 * Published [1.0.2](state.md) on GitHub for all five platforms, verified uploaded digests and uploaded the separate audited iOS distribution build to TestFlight.

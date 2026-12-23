@@ -15,6 +15,7 @@ import 'credential_store.dart';
 export 'credential_store.dart';
 
 part 'platform_tokens.dart';
+part 'workspace_transfer.dart';
 
 typedef Json = Map<String, dynamic>;
 List<Json> rows(dynamic value) => (value as List? ?? []).cast<Json>();

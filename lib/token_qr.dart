@@ -7,11 +7,14 @@ import 'package:qr/qr.dart';
 import 'cloud.dart';
 
 Future<void> showTokenQr(BuildContext context, WorkspaceToken token) =>
-    showDialog<void>(context: context, builder: (_) => _Reveal(token));
+    showTransferQr(context, WorkspaceTransfer([token]));
+
+Future<void> showTransferQr(BuildContext context, WorkspaceTransfer transfer) =>
+    showDialog<void>(context: context, builder: (_) => _Reveal(transfer));
 
 class _Reveal extends StatefulWidget {
   const _Reveal(this.token);
-  final WorkspaceToken token;
+  final WorkspaceTransfer token;
   @override
   State<_Reveal> createState() => _RevealState();
 }
@@ -57,7 +60,9 @@ class _RevealState extends State<_Reveal> {
       scrollable: true,
       title: Text(widget.token.title),
       content: SizedBox(
-        width: 320,
+        width: widget.token.tokens.length > 1
+            ? (MediaQuery.sizeOf(context).height - 270).clamp(240.0, 540.0)
+            : 320,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -74,7 +79,7 @@ class _RevealState extends State<_Reveal> {
               ),
             ] else
               const Text(
-                'This QR code contains your API token. Anyone who scans or photographs it can use your workspace permissions. Stop screen sharing and keep the code private.',
+                'This QR code contains reusable API credentials. Anyone who scans or photographs it can use your workspace permissions. Stop screen sharing and keep the code private.',
               ),
           ],
         ),
@@ -136,7 +141,7 @@ String? scannedToken(BarcodeCapture capture) {
   final text = barcode.rawValue;
   if (barcode.format != BarcodeFormat.qrCode ||
       text == null ||
-      WorkspaceToken.resourceId(text) == null) {
+      WorkspaceTransfer.decode(text) == null) {
     return null;
   }
   return text;
@@ -182,7 +187,7 @@ class _ScanState extends State<_Scan> {
           Padding(
             padding: const EdgeInsets.all(20),
             child: Text(
-              invalid ? 'Show one UCloud workspace token QR code at a time.' : 'Scan only a code you revealed on your own device. You can verify the workspace on the next screen.',
+              invalid ? 'Show one valid UCloud transfer QR code at a time.' : 'Scan only a code you revealed on your own device. You can verify the workspace on the next screen.',
             ),
           ),
         ],
