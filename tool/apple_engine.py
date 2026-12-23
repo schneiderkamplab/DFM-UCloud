@@ -124,15 +124,19 @@ def _mac_icons(app=None):
         icons = Path(temp) / 'AppIcon.iconset'
         subprocess.run(['iconutil', '-c', 'iconset', app / 'Contents/Resources/AppIcon.icns',
                         '-o', icons], check=True)
-        for size in (16, 128):
-            # Ignore tiny rounding differences from premultiplied alpha in ICNS.
-            result = subprocess.run(['magick', 'compare', '-metric', 'RMSE',
-                                     catalog / f'app_icon_{size}.png',
-                                     icons / f'icon_{size}x{size}.png', 'null:'],
-                                    capture_output=True, text=True)
-            metric = re.search(r'[(]([0-9.eE+-]+)[)]', result.stderr)
-            if result.returncode > 1 or not metric or float(metric[1]) > 0.01:
-                raise ValueError(f'Unexpected macOS icon at {size}px')
+        # Xcode re-encodes the 16px rendition differently from larger sizes.
+        # Pin the reviewed ICNS pixels for both standard and Retina displays.
+        expected = {
+            '16x16': 'e8c25403bb48e860c63bbb153f1d3e46f424f4626ec6842039deca0f97491c79',
+            '16x16@2x': 'c990edc9cb0d9c6aeab0ece717983faa153b1b313d99b9bd7503b3ef76076d18',
+            '128x128': '11a70a64aa5daa157ceaa94151cf535a1445561c78c65291953cdc4643660118',
+            '128x128@2x': '6854fe1a4f4382a1e1253b1102617ded6022b16058683065d4eca3146d805c12',
+        }
+        for label, digest in expected.items():
+            pixels = subprocess.check_output(['magick', icons / f'icon_{label}.png',
+                                              '-depth', '8', 'rgba:-'])
+            if hashlib.sha256(pixels).hexdigest() != digest:
+                raise ValueError(f'Unexpected macOS icon at {label}')
     print('Verified DFM UCloud macOS catalog and packaged icon')
 
 
