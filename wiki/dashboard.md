@@ -66,6 +66,8 @@ You can paste an OpenSSH or PEM key and optionally save it in device secure stor
 
 ### SSH keys on iPhone and Mac
 
+Update both devices to **1.0.5 or later** before transferring RSA keys. Version 1.0.4 can pair but cannot scan animated frames. If no frame count appears, check the installed version on the phone and start a fresh pairing after updating.
+
 Open **SSH keys** in the sidebar. Choose **Generate device key** for a new P-256 identity. Review the fingerprint and choose **Save key** to store it in this device’s Keychain for this account. **Register public key** asks separately before authorizing that key across the UCloud account. Check the workspace and account before confirming. You can also import an unencrypted OpenSSH RSA-4096, OpenSSH Ed25519 or ECDSA PEM private key. Use an external client for passphrase-protected keys.
 
 For a running job, use an existing key it already accepts. On iPhone choose **Receive from Mac**. On Mac choose **Send key file to iPhone**, select the private key file and scan the phone’s pairing code with the Mac camera. Check the pairing ID against the phone before choosing **Show encrypted QR**. Tap **Scan encrypted key** on the phone and scan the Mac. Compare the SSH fingerprints on both screens before saving. Use 1.0.5 or later on both devices for RSA and animated transfers. Keep the whole code in view while the phone counts frames. Missing frames repeat, and the order does not matter. If you switch to a different transfer, tap **Restart scan**. One transfer carries up to 8 KiB of key text. Each code closes after 90 seconds or on loss of focus. Pair again if interrupted. An already authorized key needs no new registration.
