@@ -136,12 +136,24 @@ class _TokenLoginState extends State<TokenLogin> {
                       subtitle: Text(
                         'Expires ${MaterialLocalizations.of(context).formatMediumDate(t.expires.toLocal())}',
                       ),
-                      trailing: IconButton(
-                        icon: const Icon(Icons.remove_circle_outline),
-                        tooltip: 'Remove ${t.title}',
-                        onPressed: busy
-                            ? null
-                            : () => setState(() => api.remove(t.project)),
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          IconButton(
+                            tooltip: 'Show QR for ${t.title}',
+                            icon: const Icon(Icons.qr_code),
+                            onPressed: busy
+                                ? null
+                                : () => showTokenQr(context, t),
+                          ),
+                          IconButton(
+                            icon: const Icon(Icons.remove_circle_outline),
+                            tooltip: 'Remove ${t.title}',
+                            onPressed: busy
+                                ? null
+                                : () => setState(() => api.remove(t.project)),
+                          ),
+                        ],
                       ),
                     ),
                   const Divider(),
@@ -159,6 +171,21 @@ class _TokenLoginState extends State<TokenLogin> {
                         : 'Open UCloud token setup',
                   ),
                 ),
+                if (Platform.isIOS || Platform.isAndroid || Platform.isMacOS)
+                  OutlinedButton.icon(
+                    onPressed: busy
+                        ? null
+                        : () async {
+                            final token = await scanTokenQr(context);
+                            if (!mounted || token == null) return;
+                            setState(() {
+                              field.text = token;
+                              error = null;
+                            });
+                          },
+                    icon: const Icon(Icons.qr_code_scanner),
+                    label: const Text('Scan token QR code'),
+                  ),
                 const SizedBox(height: 18),
                 TextField(
                   controller: field,

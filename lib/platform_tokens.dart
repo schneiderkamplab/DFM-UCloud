@@ -12,6 +12,20 @@ class WorkspaceToken {
     this.expires,
   );
 
+  QrImage transferQr() {
+    if (!expires.isAfter(DateTime.now())) throw ExpiredSession();
+    return QrImage(
+      QrCode.fromData(data: _secret, errorCorrectLevel: QrErrorCorrectLevel.M),
+    );
+  }
+
+  static int? resourceId(String secret) {
+    final match = RegExp(r'^uc([0-9a-f]{1,16})-[0-9a-f]{64}$')
+        .firstMatch(secret);
+    final id = match == null ? null : int.tryParse(match[1]!, radix: 16);
+    return id != null && id > 0 ? id : null;
+  }
+
   // The token prefix contains a hex resource ID. Browse returns decimal IDs,
   // and may also include unrelated personal and provider resources.
   static Future<WorkspaceToken> verify(
@@ -19,10 +33,8 @@ class WorkspaceToken {
     Future<Json> Function(String path, Map<String, String> query) read,
   ) async {
     final secret = input.trim();
-    final match = RegExp(r'^uc([0-9a-f]{1,16})-[0-9a-f]{64}$')
-        .firstMatch(secret);
-    final id = match == null ? null : int.tryParse(match[1]!, radix: 16);
-    if (id == null || id <= 0) {
+    final id = resourceId(secret);
+    if (id == null) {
       throw Problem('Enter a UCloud platform API token.');
     }
     final invalid = Problem(

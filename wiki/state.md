@@ -5,6 +5,8 @@ description: Implementation and verification evidence.
 ---
 # Current state
 
+**2026-12-23 · Workspace QR transfer.** Analysis and 118 host Flutter tests passed on macOS. Apple Vision independently decoded the rendered synthetic QR exactly. The macOS release and iOS simulator compiled. Physical camera capture and managed-device behavior are unverified.
+
 **2026-12-22 · 1.0.1 release.** At `26c8e6e`, 116 local Flutter tests, analysis, seven iOS simulator integration tests and the local macOS binary audit after ad hoc resealing passed. [GitHub Actions](https://github.com/schneiderkamplab/DFM-UCloud/actions/runs/51119874339) passed shared verification and Linux, Windows and Android tests and packaging. Both published Apple ZIPs came from clean local builds. The separate iOS archive 2612.22.1 passed signature, symbol, icon and binary checks. After account sign-in, the SDU distribution IPA passed signature, binary and compiled icon checks. Apple finished processing 1.0.1 (2612.22.1) and accepted the OS-only encryption answer. Both internal groups show Testing. The public and email invitation groups are assigned with automatic notification enabled. External status is Waiting for Review.
 
 **2026-12-22 · iOS sign-in and alerts.** The system authorization prompt appeared after tapping System alerts on a fresh iPhone 18 Pro Max simulator with iOS 27.0. A mocked Edge launch verified the portal URL, failure guidance and masked field. Managed Edge and institutional SSO remain unverified.

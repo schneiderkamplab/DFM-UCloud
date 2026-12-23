@@ -40,6 +40,12 @@ A review of upstream `490faeb63f` on 2026-12-18 found no automatic Edge-to-app s
 
 Send only to the fixed UCloud HTTPS API without following redirects. Use the [token metadata list](https://github.com/SDU-eScience/UCloud/blob/490faeb63faaa2da519df168fa3206895dc00d12/core2/pkg/orchestrator/api_tokens.go#L201-L239) to match the hexadecimal ID in the token prefix to its decimal resource ID, checking owner, workspace, expiry and absence of a provider. Fail closed if identification is ambiguous. Confirm account and workspace before loading data. The [Core authenticator](https://github.com/SDU-eScience/UCloud/blob/490faeb63faaa2da519df168fa3206895dc00d12/core2/pkg/launcher/00_module.go#L211-L213) derives the active context from the token. Sending a different Project header does not switch that context. Keep project selection, dashboard aggregation and agent scopes limited to verified contexts. Never pass this credential through JWT decoding or session refresh. Forgetting a token locally does not revoke it in UCloud.
 
+### Transfer one workspace by QR
+
+On any platform, open **API tokens** and select the QR icon beside a verified workspace. Stop screen sharing before choosing **Reveal QR code**. On iOS, Android or macOS choose **Connect with API tokens → Scan token QR code**. Scan only your own code. Verify the masked token and check the account and workspace before continuing. You can enter tokens manually on any platform.
+
+The QR contains the complete reusable credential in plain text. Anyone who captures it can use it. It hides after at most 60 seconds or when the app loses focus. Hiding it does not invalidate copies. Revoke exposed tokens in UCloud. Browser sessions cannot be exported this way.
+
 ## Proposed support request
 
 **Subject**  Native UCloud client registration for institutional sign-in on cloud.sdu.dk

@@ -8,6 +8,7 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:flutter/services.dart';
+import 'package:qr/qr.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'credential_store.dart';

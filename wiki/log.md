@@ -1,5 +1,9 @@
 # Directory Update Log
 
+## 2026-12-23
+
+* Added [workspace QR transfer](sign-in.md) for verified platform tokens. Checked reveal, automatic hiding, payload filtering and synthetic QR decoding.
+
 ## 2026-12-22
 
 * Completed export compliance for [2612.22.1](state.md), verified both internal groups and submitted the build for external review for both invitation and public testers.

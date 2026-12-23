@@ -1,0 +1,192 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:mobile_scanner/mobile_scanner.dart';
+import 'package:qr/qr.dart';
+
+import 'cloud.dart';
+
+Future<void> showTokenQr(BuildContext context, WorkspaceToken token) =>
+    showDialog<void>(context: context, builder: (_) => _Reveal(token));
+
+class _Reveal extends StatefulWidget {
+  const _Reveal(this.token);
+  final WorkspaceToken token;
+  @override
+  State<_Reveal> createState() => _RevealState();
+}
+
+class _RevealState extends State<_Reveal> {
+  QrImage? image;
+  Timer? timer;
+  late final AppLifecycleListener lifecycle;
+
+  @override
+  void initState() {
+    super.initState();
+    lifecycle = AppLifecycleListener(onInactive: hide, onHide: hide);
+  }
+
+  void hide() {
+    timer?.cancel();
+    if (image != null) setState(() => image = null);
+  }
+
+  void reveal() {
+    final remaining = widget.token.expires.difference(DateTime.now());
+    if (remaining <= Duration.zero) {
+      setState(() {});
+      return;
+    }
+    setState(() => image = widget.token.transferQr());
+    const limit = Duration(minutes: 1);
+    timer = Timer(remaining < limit ? remaining : limit, hide);
+  }
+
+  @override
+  void dispose() {
+    timer?.cancel();
+    lifecycle.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final expired = !widget.token.expires.isAfter(DateTime.now());
+    return AlertDialog(
+      scrollable: true,
+      title: Text(widget.token.title),
+      content: SizedBox(
+        width: 320,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (expired)
+              const Text('This token has expired.')
+            else if (image case final qr?) ...[
+              AspectRatio(
+                aspectRatio: 1,
+                child: CustomPaint(painter: _Code(qr)),
+              ),
+              const SizedBox(height: 12),
+              const Text(
+                'Scan from Connect with API tokens on your other device. Hides within 60 seconds. Copies remain valid until expiry or revocation.',
+              ),
+            ] else
+              const Text(
+                'This QR code contains your API token. Anyone who scans or photographs it can use your workspace permissions. Stop screen sharing and keep the code private.',
+              ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () {
+            hide();
+            Navigator.pop(context);
+          },
+          child: const Text('Close'),
+        ),
+        if (!expired)
+          FilledButton(
+            onPressed: image == null ? reveal : hide,
+            child: Text(image == null ? 'Reveal QR code' : 'Hide code'),
+          ),
+      ],
+    );
+  }
+}
+
+class _Code extends CustomPainter {
+  const _Code(this.qr);
+  final QrImage qr;
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..isAntiAlias = false
+      ..color = Colors.white;
+    canvas.drawRect(Offset.zero & size, paint);
+    paint.color = Colors.black;
+    // Leave a four-module quiet zone on every side.
+    final unit = size.shortestSide / (qr.moduleCount + 8);
+    for (var y = 0; y < qr.moduleCount; y++) {
+      for (var x = 0; x < qr.moduleCount; x++) {
+        if (qr.isDark(y, x)) {
+          canvas.drawRect(
+            Rect.fromLTWH((x + 4) * unit, (y + 4) * unit, unit, unit),
+            paint,
+          );
+        }
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_Code oldDelegate) => oldDelegate.qr != qr;
+}
+
+Future<String?> scanTokenQr(BuildContext context) => Navigator.push<String>(
+  context,
+  MaterialPageRoute(builder: (_) => const _Scan()),
+);
+
+String? scannedToken(BarcodeCapture capture) {
+  if (capture.barcodes.length != 1) return null;
+  final barcode = capture.barcodes.single;
+  final text = barcode.rawValue;
+  if (barcode.format != BarcodeFormat.qrCode ||
+      text == null ||
+      WorkspaceToken.resourceId(text) == null) {
+    return null;
+  }
+  return text;
+}
+
+class _Scan extends StatefulWidget {
+  const _Scan();
+  @override
+  State<_Scan> createState() => _ScanState();
+}
+
+class _ScanState extends State<_Scan> {
+  bool invalid = false;
+  void detect(BarcodeCapture capture) {
+    if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
+    final token = scannedToken(capture);
+    if (token != null) {
+      Navigator.pop(context, token);
+    } else if (!invalid) {
+      setState(() => invalid = true);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Scan token QR code')),
+    body: SafeArea(
+      child: Column(
+        children: [
+          Expanded(
+            child: MobileScanner(
+              onDetect: detect,
+              errorBuilder: (_, _) => const Center(
+                child: Padding(
+                  padding: EdgeInsets.all(24),
+                  child: Text(
+                    'Camera unavailable. Check camera access in Settings or go back and enter the token manually.',
+                  ),
+                ),
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.all(20),
+            child: Text(
+              invalid ? 'Show one UCloud workspace token QR code at a time.' : 'Scan only a code you revealed on your own device. You can verify the workspace on the next screen.',
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+}

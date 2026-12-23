@@ -7,6 +7,8 @@ description: Ordered work and acceptance checks.
 
 ## P0 • Prove the Mac read path
 
+- [ ] Check physical QR scanning, denied camera permissions and manual fallback on iOS, Android and macOS with a synthetic token.
+
 - [ ] Verify external approval and availability of 2612.22.1 through the public link and email invitations.
 
 - [x] Verify processing, export compliance and Testing status in both internal groups for 2612.22.1.

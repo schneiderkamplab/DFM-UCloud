@@ -1,6 +1,7 @@
 import 'apple_transport.dart';
 import 'status.dart';
 import 'alerts.dart';
+import 'token_qr.dart';
 import 'project_data.dart';
 import 'browser_login.dart';
 
