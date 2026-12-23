@@ -2,6 +2,8 @@
 
 ## 2026-12-23
 
+* Published [1.0.6](state.md) on GitHub for all five platforms and verified the tag and all asset digests.
+
 * Verified [1.0.6](state.md) on macOS and the iOS simulator, installed the audited Mac app and uploaded 2612.23.5 to TestFlight. Added a mocked clipboard test for sender approval and receiver confirmation.
 
 * Added [bidirectional SSH key transfer](dashboard.md#ssh-keys-on-all-devices) for all five clients, camera-free pairing and encrypted text, version checks and QR playback controls. Included Past in 1.0.6.
