@@ -2,6 +2,8 @@
 
 ## 2026-12-23
 
+* Published [1.0.3](state.md) on GitHub, verified all download digests and uploaded the audited SDU distribution build to TestFlight.
+
 * Added [Connect another device](sign-in.md#connect-another-device), explicit workspace and expiry review, partial creation reporting and atomic import from a single QR.
 
 * Completed [1.0.2 TestFlight compliance](state.md), verified internal availability and submitted the update for external review. Confirmed the public invitation page opens.

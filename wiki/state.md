@@ -5,6 +5,8 @@ description: Implementation and verification evidence.
 ---
 # Current state
 
+**2026-12-23 · [1.0.3](https://github.com/schneiderkamplab/DFM-UCloud/releases/tag/v1.0.3).** Verified the tag at `340e68d`, seven downloads and the checksum manifest. [Actions](https://github.com/schneiderkamplab/DFM-UCloud/actions/runs/51315725403) passed shared verification, Linux, Windows, macOS and Android. The hosted iOS test was running at publication. Both Apple ZIPs came from clean local source. The local macOS binary audit, seven standard iOS simulator checks and six transfer fixtures passed. Xcode confirmed upload of 1.0.3 (2612.23.2) after SDU signing, signature, symbol, IPA and compiled icon checks.
+
 **2026-12-23 · Multi-workspace transfer.** On macOS, 124 Flutter tests and analysis passed. Apple Vision decoded synthetic QR images with 2, 10, 43 and 55 credentials exactly. Tests used fake token creation and verification. Physical cameras and live token creation remain unverified.
 
 **2026-12-23 · TestFlight 1.0.2 (2612.23.1).** Apple completed processing and accepted the OS-only encryption answer. Both internal groups show Testing. Both external groups show Waiting for Review with automatic notifications enabled. The public invitation page opens and both external groups still list 1.0.1 as Testing.
