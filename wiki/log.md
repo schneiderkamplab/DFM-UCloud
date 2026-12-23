@@ -2,6 +2,8 @@
 
 ## 2026-12-23
 
+* Completed [TestFlight 1.0.6 export compliance](state.md), verified internal testing, submitted both external groups and checked the public invitation.
+
 * Published [1.0.6](state.md) on GitHub for all five platforms and verified the tag and all asset digests.
 
 * Verified [1.0.6](state.md) on macOS and the iOS simulator, installed the audited Mac app and uploaded 2612.23.5 to TestFlight. Added a mocked clipboard test for sender approval and receiver confirmation.

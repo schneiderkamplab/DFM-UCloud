@@ -5,6 +5,8 @@ description: Implementation and verification evidence.
 ---
 # Current state
 
+**2026-12-23 · TestFlight 1.0.6 (2612.23.5).** Processing and OS-only export compliance completed. Both internal groups show Testing. Both external groups show Waiting for Review with automatic notifications enabled. The public invitation opens and the latest external version marked Testing is still 1.0.1. Apple lists 1.0.2 and 1.0.3 as In Review.
+
 **2026-12-23 · [1.0.6 GitHub release](https://github.com/schneiderkamplab/DFM-UCloud/releases/tag/v1.0.6).** Verified the tag at afafae1, all seven uploaded download digests and the checksum manifest. [Actions](https://github.com/schneiderkamplab/DFM-UCloud/actions/runs/51428261501) passed verification, icons, Android bundle, Android emulator, Windows and Linux. Eight platform fixtures passed on each of Windows, Linux and the Android emulator, including disposable identity transfer and secure storage. Both Apple jobs were queued during staging. Used clean local builds from the tag for both Apple ZIPs. Verified both packaged icon catalogs and the ad hoc Mac signature.
 
 **2026-12-23 · 1.0.6 local verification and upload.** macOS and iOS 27 simulator passed both directions of native and portable Ed25519, RSA-4096 and P-256 transfer with generated keys. The iOS simulator also passed all eight platform checks including secure storage. Installed and verified all 172 entries of 1.0.6 (7) in /Applications. The audited IPA, archive, symbols and packaged icons passed verification and Xcode confirmed upload of 2612.23.5. Added a camera-free widget test using only a mock clipboard after building. Analysis and all 137 tests passed on main. No live workloads or keys were used.
