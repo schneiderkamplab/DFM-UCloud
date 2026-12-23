@@ -5,6 +5,8 @@ description: Implementation and verification evidence.
 ---
 # Current state
 
+**2026-12-23 · 1.0.6 candidate.** Past jobs and SSH key exchange are available in the shared UI. All 136 Flutter tests and analysis passed. On macOS, disposable Ed25519, P-256 and RSA-4096 keys crossed both ways between the native and portable implementations with matching public keys. The local RSA server passed rejection of unknown hosts, plain SSH, tmux and control-mode reattachment. Physical cameras and cross-device clipboard handoff are unverified. No live credentials or workloads were used.
+
 **2026-12-23 · TestFlight 1.0.5 (2612.23.4).** Processing and OS-only export compliance completed. Both internal groups show Testing. Both external groups show Waiting for Review with automatic notifications enabled. The existing public invitation opens and the latest external build marked Testing is still 1.0.1.
 
 **2026-12-23 · [1.0.5](https://github.com/schneiderkamplab/DFM-UCloud/releases/tag/v1.0.5).** Verified the tag at c0ffdfb and all seven downloads plus the checksum manifest. [Actions](https://github.com/schneiderkamplab/DFM-UCloud/actions/runs/51424343171) passed shared, icon, Android emulator, Android bundle, Windows and Linux jobs. Both Apple ZIPs came from the same commit locally while the Apple jobs were pending. Verified the packaged Mac icon, signature and installed application in /Applications. A fresh iOS 27 simulator passed both RSA integration fixtures and seven platform checks. Xcode confirmed upload of the audited 2612.23.4 distribution build. The 1.0.4 scanner accepted pairing but rejected all ten animated fixture frames. The 1.0.5 barcode handler and frame collector reassembled the same ten in reverse order. Physical camera capture is unverified.

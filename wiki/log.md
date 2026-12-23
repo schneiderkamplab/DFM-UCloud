@@ -2,13 +2,15 @@
 
 ## 2026-12-23
 
+* Added [bidirectional SSH key transfer](dashboard.md#ssh-keys-on-all-devices) for all five clients, camera-free pairing and encrypted text, version checks and QR playback controls. Included Past in 1.0.6.
+
 * Completed [TestFlight 1.0.5 compliance](state.md), verified internal testing in both groups and submitted both external groups for review.
 
 * Published [1.0.5](state.md), verified all downloads, installed the audited Mac app and uploaded the SDU iOS build. Reproduced the 1.0.4 scanner incompatibility and verified 1.0.5 reassembly with the same ten synthetic frames.
 
 * Added [Past jobs](dashboard.md#rerun-a-past-job) on main after the 1.0.5 build. Tested pagination, editing, cancellation, confirmation and stale job rejection with fixtures.
 
-* Added [OpenSSH RSA-4096 and animated QR transfer](dashboard.md#ssh-keys-on-iphone-and-mac) for Apple clients, with an isolated RSA SSH fixture and bounded frame reassembly.
+* Added [OpenSSH RSA-4096 and animated QR transfer](dashboard.md#ssh-keys-on-all-devices) for Apple clients, with an isolated RSA SSH fixture and bounded frame reassembly.
 
 * Completed [1.0.4 export compliance](state.md), verified both internal groups, submitted both external groups for review and confirmed the existing public invitation opens.
 
@@ -16,7 +18,7 @@
 
 * Replaced the Flutter placeholder in the macOS catalog with DFM UCloud artwork. Added [source and compiled icon checks](release.md) and aligned GitHub builds with local builds.
 
-* Added [Apple SSH identities and encrypted QR pairing](dashboard.md#ssh-keys-on-iphone-and-mac), a confirmation step for public-key registration and one-shot Ctrl on mobile. Verified local fixture SSH on macOS and iOS, including tmux control mode. Documented [provider behavior](contracts.md#ssh-identities).
+* Added [Apple SSH identities and encrypted QR pairing](dashboard.md#ssh-keys-on-all-devices), a confirmation step for public-key registration and one-shot Ctrl on mobile. Verified local fixture SSH on macOS and iOS, including tmux control mode. Documented [provider behavior](contracts.md#ssh-identities).
 
 * Verified all [1.0.3](state.md) Actions jobs, completed TestFlight compliance and confirmed both internal groups can test. Submitted both external groups for review and verified the local macOS installation.
 

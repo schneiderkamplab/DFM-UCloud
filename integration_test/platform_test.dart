@@ -2,6 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:ucloud_app/main.dart';
+import 'package:ucloud_app/ssh/identities.dart';
+import 'package:ucloud_app/ssh/portable_keys.dart';
+import 'package:ucloud_app/ssh/transfer.dart';
 import 'package:ucloud_app/credential_store.dart';
 
 import '../test/clone_test.dart' as clone;
@@ -12,6 +15,31 @@ void main() {
   clone.cloneSubmissionTests();
   terminalSurfaceTest();
   if (const bool.fromEnvironment('UCLOUD_DISPOSABLE_DEVICE')) {
+    test(
+      'Transfer and save a disposable SSH identity on this platform',
+      () async {
+        final pem = await generatePortableKey();
+        final receiver = await TransferReceiver.create();
+        final ring = KeyRing(
+          'transfer-fixture-${DateTime.now().microsecondsSinceEpoch}',
+        );
+        final key = await DeviceKey.inspect(pem);
+        try {
+          final sealed = await sealTransfer(pem, await receiver.pairing());
+          final opened = await receiver.open(sealed);
+          expect(opened == pem, isTrue);
+          await ring.put(key, opened);
+          expect(
+            (await ring.list()).single.fingerprint == key.fingerprint,
+            isTrue,
+          );
+          expect(await ring.read(key) == pem, isTrue);
+        } finally {
+          receiver.close();
+          await ring.put(key, null);
+        }
+      },
+    );
     testWidgets('Device storage isolates, replaces and removes fixtures', (
       t,
     ) async {

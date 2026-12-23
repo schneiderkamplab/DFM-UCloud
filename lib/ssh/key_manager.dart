@@ -3,7 +3,11 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'package:file_selector/file_selector.dart';
+
+import '../apple_transport.dart';
 import '../cloud.dart';
+import 'portable_keys.dart';
 import 'identities.dart';
 import 'key_qr.dart';
 
@@ -39,10 +43,20 @@ class _KeyManagerState extends State<KeyManager> {
       await task();
       keys = await ring.list();
     } catch (e) {
-      status = e is Problem ? e.text : 'Could not access the SSH key. Check Keychain access and key format.';
+      status = e is Problem ? e.text : 'Could not access the SSH key. Check secure storage access and key format.';
     } finally {
       if (mounted) setState(() => busy = false);
     }
+  }
+
+  Future<String?> chooseFile() async {
+    if (Platform.isMacOS) return keyOperation('chooseKey');
+    final file = await openFile(confirmButtonText: 'Select SSH key');
+    if (file == null) return null;
+    if (await file.length() > 16384) {
+      throw Problem('Choose a private key of at most 16 KiB.');
+    }
+    return file.readAsString();
   }
 
   Future<void> add(Future<String?> source, {bool send = false}) async {
@@ -56,7 +70,7 @@ class _KeyManagerState extends State<KeyManager> {
     }
     if (await reviewKey(
       context,
-      'Save in Keychain?',
+      'Save on this device?',
       'For $account on this device. Compare imported fingerprints with the source. Registration is a separate step.\n\n${key.fingerprint}',
       'Save key',
     )) {
@@ -110,41 +124,46 @@ class _KeyManagerState extends State<KeyManager> {
               Text(account, style: Theme.of(context).textTheme.titleLarge),
               const SizedBox(height: 12),
               const Text(
-                'Generate a device key or import an unencrypted OpenSSH RSA-4096, OpenSSH Ed25519 or ECDSA PEM private key. Keys stay in Keychain after sign-out.',
+                'Generate a device key or import an unencrypted OpenSSH RSA-4096, OpenSSH Ed25519 or ECDSA PEM private key. Keys stay in secure storage after sign-out.',
               ),
               const SizedBox(height: 12),
               FilledButton.icon(
                 icon: const Icon(Icons.key),
                 onPressed: busy
                     ? null
-                    : () => run(() => add(keyOperation('generateKey'))),
+                    : () => run(
+                        () => add(
+                          appleTransport
+                              ? keyOperation('generateKey')
+                              : generatePortableKey(),
+                        ),
+                      ),
                 label: const Text('Generate device key'),
               ),
-              if (Platform.isMacOS) ...[
+              if (Platform.isMacOS ||
+                  Platform.isLinux ||
+                  Platform.isWindows) ...[
                 OutlinedButton(
-                  onPressed: busy
-                      ? null
-                      : () => run(() => add(keyOperation('chooseKey'))),
+                  onPressed: busy ? null : () => run(() => add(chooseFile())),
                   child: const Text('Import key file'),
                 ),
                 OutlinedButton(
                   onPressed: busy
                       ? null
-                      : () => run(
-                          () => add(keyOperation('chooseKey'), send: true),
-                        ),
-                  child: const Text('Send key file to iPhone'),
+                      : () => run(() => add(chooseFile(), send: true)),
+                  child: const Text('Send key file'),
                 ),
-                const Text(
-                  'On iPhone, open SSH keys → Receive from Mac. Select the private key file here, then scan the phone’s pairing code. The app reads the selected file without saving another copy on this Mac.',
-                ),
-              ] else
-                OutlinedButton(
-                  onPressed: busy
-                      ? null
-                      : () => run(() => add(receiveKey(context))),
-                  child: const Text('Receive from Mac'),
-                ),
+              ],
+              OutlinedButton.icon(
+                icon: const Icon(Icons.qr_code_scanner),
+                onPressed: busy
+                    ? null
+                    : () => run(() => add(receiveKey(context))),
+                label: const Text('Receive SSH key'),
+              ),
+              const Text(
+                'Update both devices to 1.0.6 or later. On the other device choose Send SSH key on a saved key or send a file from desktop. Without a camera, exchange the pairing code and encrypted transfer as text.',
+              ),
               TextButton(
                 onPressed: busy
                     ? null
@@ -176,6 +195,14 @@ class _KeyManagerState extends State<KeyManager> {
                         SelectableText(key.fingerprint),
                         Wrap(
                           children: [
+                            TextButton(
+                              onPressed: busy
+                                  ? null
+                                  : () => run(
+                                      () => add(ring.read(key), send: true),
+                                    ),
+                              child: const Text('Send SSH key'),
+                            ),
                             TextButton(
                               onPressed: busy || registered.contains(key.public)
                                   ? null

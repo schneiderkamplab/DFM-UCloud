@@ -64,17 +64,22 @@ You can paste an OpenSSH or PEM key and optionally save it in device secure stor
 - On a touch screen tap to type, pinch to zoom and drag to pan. Continue dragging at the vertical edge to reach scrollback. Hold to find the cursor or double-tap to reset the view. Scroll the key bar sideways for arrows, Escape, Tab and control keys.
 - In [tmux control mode](https://github.com/tmux/tmux/wiki/Control-Mode), use the pane menu to view and type into a window or pane in the named session. Split panes can be smaller than the full session grid. Zooming leaves the remote grid unchanged.
 
-### SSH keys on iPhone and Mac
+### SSH keys on all devices
 
-Update both devices to **1.0.5 or later** before transferring RSA keys. Version 1.0.4 can pair but cannot scan animated frames. If no frame count appears, check the installed version on the phone and start a fresh pairing after updating.
+For transfers update **both devices to 1.0.6 or later**. Start in **SSH keys** in the sidebar. **Generate device key** creates a P-256 identity on Apple devices or Ed25519 elsewhere. You can also use an unencrypted OpenSSH RSA-4096, OpenSSH Ed25519 or ECDSA PEM private key. Use an external client for passphrase-protected keys.
 
-Open **SSH keys** in the sidebar. Choose **Generate device key** for a new P-256 identity. Review the fingerprint and choose **Save key** to store it in this device’s Keychain for this account. **Register public key** asks separately before authorizing that key across the UCloud account. Check the workspace and account before confirming. You can also import an unencrypted OpenSSH RSA-4096, OpenSSH Ed25519 or ECDSA PEM private key. Use an external client for passphrase-protected keys.
+1. Choose **Receive SSH key** on the destination. Keep the public pairing code and pairing ID visible.
+2. On the source choose **Send SSH key** on a saved key. On a desktop you can instead choose **Send key file** and pick the private file without saving a second local copy.
+3. Scan the pairing code with macOS, Android or iOS. For Windows, Linux or a missing camera, choose **Copy pairing code** on the receiver, move that public text between your devices and choose **Paste pairing code** on the sender.
+4. Compare the pairing ID directly on both screens. If it matches, choose **Send encrypted key**. This gives the other device the same SSH access.
+5. On the receiver tap **Receive encrypted key**. Scan the sender’s QR or use **Copy encrypted transfer** on the sender and **Paste encrypted transfer** on the receiver. Only move the app’s encrypted text between devices. The raw private key is never needed for this step.
+6. Compare fingerprints, then choose **Save key**. For a running job use a key it already accepts. **Register public key** asks separately before authorizing a key across the UCloud account.
 
-For a running job, use an existing key it already accepts. On iPhone choose **Receive from Mac**. On Mac choose **Send key file to iPhone**, select the private key file and scan the phone’s pairing code with the Mac camera. Check the pairing ID against the phone before choosing **Show encrypted QR**. Tap **Scan encrypted key** on the phone and scan the Mac. Compare the SSH fingerprints on both screens before saving. Use 1.0.5 or later on both devices for RSA and animated transfers. Keep the whole code in view while the phone counts frames. Missing frames repeat, and the order does not matter. If you switch to a different transfer, tap **Restart scan**. One transfer carries up to 8 KiB of key text. Each code closes after 90 seconds or on loss of focus. Pair again if interrupted. An already authorized key needs no new registration.
+The transfer limit is 8 KiB. Large codes repeat. Watch the frame count and use Slow, Pause or the frame arrows on the sender as needed. Each code closes after 150 seconds. The receiver expires after three minutes and accepts one opening attempt. Pair again if interrupted.
 
 Select **Embedded terminal → Continue → Private key** and check **SSH identity**. A single device key is suggested unless a host key credential is already saved. Check the server’s own fingerprint separately. Tap **Ctrl** once and type a letter for a control chord, or tap **Ctrl** again to cancel. This works in the embedded terminal on iOS and Android. The web interface has its own keyboard.
 
-Saved device identities survive sign-out. **Delete local key** removes that Keychain copy. To revoke access, remove the public key in UCloud and check the affected hosts. Every copy of the same key shares its authorization.
+Saved device identities survive sign-out. **Delete local key** removes that local copy. To revoke access, remove the public key in UCloud and check the affected hosts. Every copy of the same key shares its authorization.
 
 ### External mobile clients
 

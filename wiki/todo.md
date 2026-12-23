@@ -9,7 +9,7 @@ description: Ordered work and acceptance checks.
 
 - [x] Verify past job selection, editing and confirmation with synthetic job history on desktop and phone layouts.
 
-- [ ] Verify animated RSA transfer between physical Mac and iPhone cameras using a disposable key. Test partial scans, duplicate frames and re-pairing.
+- [ ] Verify animated RSA transfer between physical Mac, iPhone and Android cameras using a disposable key. Check camera-free transfer to and from Windows and Linux. Test partial scans, duplicate frames and re-pairing.
 
 - [ ] Check external approval of 2612.23.3 for public and invited testers.
 

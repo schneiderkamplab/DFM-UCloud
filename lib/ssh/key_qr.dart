@@ -5,7 +5,9 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter/material.dart';
 import 'package:qr/qr.dart';
 
-import '../apple_transport.dart';
+import 'package:flutter/services.dart';
+
+import 'transfer.dart';
 import '../cloud.dart';
 import '../token_qr.dart';
 import 'identities.dart';
@@ -41,33 +43,33 @@ Future<bool> reviewKey(
     true;
 
 Future<String?> receiveKey(BuildContext context) async {
-  final call = AppleCall();
+  final receiver = await TransferReceiver.create();
   try {
-    final pair = await call.send('pairKey', {}) as String;
+    final pair = await receiver.pairing();
     if (!context.mounted) return null;
     final next = await showDialog<bool>(
       context: context,
       builder: (_) => _Qr(
         pair,
-        'Pair with your Mac',
-        'On your Mac, scan this code and compare the pairing ID before sending.\n\nPairing ID  ${pairingId(pair)}',
-        'Scan encrypted key',
+        'Pair with another device',
+        'On the sender, scan or paste this public code. Compare the pairing ID on both devices.\n\nPairing ID  ${pairingId(pair)}',
+        'Receive encrypted key',
       ),
     );
     if (next != true || !context.mounted) return null;
     final box = await scanSshQr(
       context,
       SshFrames.box,
-      'Scan encrypted SSH key',
+      'Receive encrypted key',
     );
     if (box == null) return null;
-    final pem = await call.send('openKey', {'box': box}) as String?;
-    if (pem == null) {
+    try {
+      return await receiver.open(box);
+    } catch (_) {
       throw Problem('Transfer expired or code did not match. Pair again.');
     }
-    return pem;
   } finally {
-    call.close();
+    receiver.close();
   }
 }
 
@@ -75,30 +77,35 @@ Future<void> sendKey(BuildContext context, String pem, DeviceKey key) async {
   if (utf8.encode(pem).length > 8192) {
     throw Problem('Key exceeds the 8 KiB encrypted QR size limit.');
   }
-  final pair = await scanSshQr(
-    context,
-    'DFM-SSH-PAIR-1:',
-    'Scan iPhone pairing code',
-  );
+  final pair = await scanSshQr(context, pairingFamily, 'Pair with receiver');
   if (pair == null || !context.mounted) return;
+  try {
+    pairingBytes(pair);
+  } on FormatException {
+    throw Problem('Invalid pairing code. Pair again.');
+  }
   if (!await reviewKey(
         context,
         'Check the pairing ID',
-        '${pairingId(pair)}\n\nOnly continue if this matches your iPhone. The phone will receive a copy of this private key and can use it wherever it is authorized.\n\n${key.fingerprint}',
-        'Show encrypted QR',
+        '${pairingId(pair)}\n\nCheck this ID directly on the receiving device. Only continue if it matches. Sending a copy of the private key grants the receiver the same SSH access.\n\n${key.fingerprint}',
+        'Send encrypted key',
       ) ||
       !context.mounted) {
     return;
   }
-  final box = await keyOperation('sealKey', {'pem': pem, 'pair': pair});
-  if (box == null) throw Problem('Invalid pairing code. Pair again.');
+  final String box;
+  try {
+    box = await sealTransfer(pem, pair);
+  } catch (_) {
+    throw Problem('Invalid pairing or unsupported key. Pair again.');
+  }
   if (context.mounted) {
     await showDialog<bool>(
       context: context,
       builder: (_) => _Qr(
         box,
-        'Scan with your iPhone',
-        'Keep the camera on the code until complete. Compare this fingerprint before saving.\n\n${key.fingerprint}',
+        'Encrypted SSH key',
+        'Scan on the receiving device or paste the encrypted transfer there. Compare this fingerprint before saving.\n\n${key.fingerprint}',
         'Done',
       ),
     );
@@ -121,20 +128,33 @@ class _QrState extends State<_Qr> {
       )
       .toList();
   int frame = 0;
+  bool copied = false;
+  bool get pairing => widget.value.startsWith(pairingPrefix);
+  int delay = 650;
+  void animate(int ms) {
+    animation?.cancel();
+    delay = ms;
+    if (ms > 0) {
+      animation = Timer.periodic(Duration(milliseconds: ms), (_) => step(1));
+    }
+  }
+
+  void step(int by) => setState(() => frame = (frame + by) % images.length);
   Timer? animation;
   late final Timer timer;
   late final AppLifecycleListener life;
   @override
   void initState() {
     super.initState();
-    if (images.length > 1) {
-      animation = Timer.periodic(
-        const Duration(milliseconds: 650),
-        (_) => setState(() => frame = (frame + 1) % images.length),
-      );
-    }
-    timer = Timer(const Duration(seconds: 90), dismiss);
-    life = AppLifecycleListener(onInactive: dismiss, onHide: dismiss);
+    if (images.length > 1) animate(delay);
+    timer = Timer(const Duration(seconds: 150), dismiss);
+    life = AppLifecycleListener(onInactive: hide, onHide: hide);
+  }
+
+  void hide() {
+    // Allow switching apps to pass the public pairing string. No private
+    // material is displayed. The receiving session still expires.
+    if (!pairing) dismiss();
   }
 
   void dismiss() {
@@ -154,6 +174,8 @@ class _QrState extends State<_Qr> {
   @override
   Widget build(BuildContext context) => AlertDialog(
     scrollable: true,
+    insetPadding: const EdgeInsets.all(12),
+    contentPadding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
     title: Text(widget.title),
     content: SizedBox(
       width: 420,
@@ -164,10 +186,55 @@ class _QrState extends State<_Qr> {
             aspectRatio: 1,
             child: CustomPaint(painter: QrPainter(images[frame])),
           ),
-          if (images.length > 1)
-            Text(
-              'Frame ${frame + 1} of ${images.length} · repeats automatically',
+          if (images.length > 1) ...[
+            Text('Frame ${frame + 1} of ${images.length}'),
+            Wrap(
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                IconButton(
+                  tooltip: 'Previous frame',
+                  onPressed: () {
+                    animate(0);
+                    step(-1);
+                  },
+                  icon: const Icon(Icons.skip_previous),
+                ),
+                IconButton(
+                  tooltip: delay == 0 ? 'Play' : 'Pause',
+                  onPressed: () =>
+                      setState(() => animate(delay == 0 ? 650 : 0)),
+                  icon: Icon(delay == 0 ? Icons.play_arrow : Icons.pause),
+                ),
+                IconButton(
+                  tooltip: 'Next frame',
+                  onPressed: () {
+                    animate(0);
+                    step(1);
+                  },
+                  icon: const Icon(Icons.skip_next),
+                ),
+                TextButton(
+                  onPressed: () =>
+                      setState(() => animate(delay == 1300 ? 650 : 1300)),
+                  child: Text(delay == 1300 ? 'Normal' : 'Slow'),
+                ),
+              ],
             ),
+          ],
+          TextButton.icon(
+            icon: const Icon(Icons.copy),
+            onPressed: () async {
+              await Clipboard.setData(ClipboardData(text: widget.value));
+              if (mounted) setState(() => copied = true);
+            },
+            label: Text(
+              copied
+                  ? 'Copied'
+                  : pairing
+                  ? 'Copy pairing code'
+                  : 'Copy encrypted transfer',
+            ),
+          ),
           Text(widget.detail),
         ],
       ),

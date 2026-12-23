@@ -73,7 +73,7 @@ class _EmbeddedShellState extends State<EmbeddedShell>
 
   Future<void> load() async {
     try {
-      if (appleTransport) deviceKeys = await ring.list();
+      deviceKeys = await ring.list();
       final saved = await sshStore.containsKey(key: identity);
       final grid = await sshStore.read(key: 'ssh.grid');
       final login = await sshStore.read(key: loginPreference);
@@ -284,7 +284,10 @@ class _EmbeddedShellState extends State<EmbeddedShell>
             return finish('Enter a private key.', false);
           }
           try {
-            keys = ShellIdentity(pem, secret.text.isEmpty ? null : secret.text);
+            keys = ShellIdentity(
+              pem,
+              selected != null || secret.text.isEmpty ? null : secret.text,
+            );
           } catch (_) {
             return finish(
               'Cannot read this SSH key. Check its format and passphrase.',
@@ -430,8 +433,7 @@ class _EmbeddedShellState extends State<EmbeddedShell>
           }),
         ),
       if (useKey && !stored && selected == null) ...[
-        if (appleTransport)
-          const Text('Generate or import a key from SSH keys in the sidebar.'),
+        const Text('Generate or import a key from SSH keys in the sidebar.'),
         OutlinedButton.icon(
           icon: const Icon(Icons.content_paste),
           label: Text(
@@ -453,7 +455,7 @@ class _EmbeddedShellState extends State<EmbeddedShell>
       ],
       if (useKey && stored && selected == null)
         const Text('Using the saved key for this address.'),
-      if (useKey && appleTransport)
+      if (useKey && (appleTransport || selected != null))
         const Text(
           'Use an unencrypted OpenSSH RSA-4096, OpenSSH Ed25519 or ECDSA PEM key. For passphrase-protected keys, choose an external SSH app.',
         )

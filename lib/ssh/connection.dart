@@ -6,6 +6,7 @@ import 'package:dartssh2/dartssh2.dart';
 
 import '../ssh_target.dart';
 import 'tmux.dart';
+import 'portable_keys.dart';
 import 'keyboard.dart';
 import '../apple_transport.dart';
 import 'native_session.dart';
@@ -15,7 +16,9 @@ class ShellIdentity {
   final List<SSHKeyPair>? keys;
   ShellIdentity(String text, String? passphrase)
     : pem = appleTransport ? text : null,
-      keys = appleTransport ? null : SSHKeyPair.fromPem(text, passphrase) {
+      keys = appleTransport
+          ? null
+          : SSHKeyPair.fromPem(portablePem(text), passphrase) {
     if (keys?.isEmpty == true) throw const FormatException();
   }
 }

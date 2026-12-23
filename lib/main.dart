@@ -1722,7 +1722,7 @@ class _HomeState extends State<Home> {
                 },
               ),
             if (!api.demo) alerts.tile(),
-            if (!api.demo && (Platform.isIOS || Platform.isMacOS))
+            if (!api.demo)
               ListTile(
                 contentPadding: const EdgeInsets.symmetric(horizontal: 10),
                 leading: const Icon(

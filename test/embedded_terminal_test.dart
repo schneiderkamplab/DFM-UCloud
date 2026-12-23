@@ -317,7 +317,16 @@ void main() {
     expect(find.text('113'), findsOneWidget);
     expect(find.text('39'), findsOneWidget);
     await t.enterText(find.widgetWithText(TextField, 'Columns'), '8');
-    await t.ensureVisible(find.text('Connect'));
+    await t.scrollUntilVisible(
+      find.text('Connect'),
+      180,
+      scrollable: find
+          .descendant(
+            of: find.byType(ListView),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
     await t.pumpAndSettle();
     await t.tap(find.text('Connect'));
     await t.pumpAndSettle();

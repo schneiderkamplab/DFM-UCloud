@@ -54,7 +54,7 @@ def audit_binary(binary, *, debug_kernel=False):
     # This exception never applies to a distributed release executable.
     if b'boringssl/src/' in data or (b'BoringSSL' in data and not debug_kernel):
         raise ValueError(f'BoringSSL marker in {binary}')
-    if any(marker in data for marker in (b'package:dartssh2/', b'package:pointycastle/',
+    if any(marker in data for marker in (b'package:cryptography/', b'package:dartssh2/', b'package:pointycastle/',
                                          b'package:pinenacl/', b'CCryptoBoringSSL')):
         raise ValueError(f'Unexpected bundled SSH or crypto library in {binary}')
     symbols = subprocess.check_output(['xcrun', 'nm', '-j', str(binary)],

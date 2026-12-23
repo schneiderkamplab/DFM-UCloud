@@ -1,7 +1,5 @@
-import 'dart:convert';
-
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
+import 'package:ucloud_app/ssh/portable_keys.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ucloud_app/cloud.dart';
@@ -34,29 +32,21 @@ class _Fixture extends Cloud {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  final public = 'ssh-ed25519 ${base64.encode(List.filled(51, 5))}';
-  setUp(() {
+  late String fixture;
+  setUp(() async {
     FlutterSecureStorage.setMockInitialValues({});
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(
-          const MethodChannel('ucloud/apple'),
-          (call) async => switch (call.method) {
-            'generateKey' => 'synthetic',
-            'publicKey' => call.arguments['pem'] == 'synthetic' ? public : null,
-            _ => null,
-          },
-        );
+    fixture = await generatePortableKey();
   });
   test(
     'Keychain is scoped to account and invalid imports are rejected',
     () async {
-      final key = await DeviceKey.inspect('synthetic');
+      final key = await DeviceKey.inspect(fixture);
       final ring = KeyRing('test');
-      await ring.put(key, 'synthetic');
+      await ring.put(key, fixture);
       expect((await ring.list()).single.fingerprint, key.fingerprint);
       expect(await KeyRing('other').list(), isEmpty);
       await expectLater(ring.put(key, 'malformed'), throwsA(isA<Problem>()));
-      expect(await ring.read(key), 'synthetic');
+      expect(await ring.read(key), fixture);
       await ring.put(key, null);
       expect(await ring.list(), isEmpty);
       final api = _Fixture()..user = 'other';
@@ -102,7 +92,7 @@ void main() {
           'items': [
             {
               'title': 'DFM UCloud ${key.fingerprint.substring(7, 19)}',
-              'key': public,
+              'key': key.public,
             },
           ],
         },

@@ -1,4 +1,7 @@
 import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/services.dart';
 
 import 'package:flutter/material.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
@@ -173,6 +176,20 @@ class _Scan extends StatefulWidget {
 
 class _ScanState extends State<_Scan> {
   bool invalid = false;
+  bool get receiving => widget.prefix == SshFrames.box;
+  bool get camera => Platform.isAndroid || Platform.isIOS || Platform.isMacOS;
+  Future<void> paste() async {
+    final value = (await Clipboard.getData(Clipboard.kTextPlain))?.text?.trim();
+    if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
+    if (value != null &&
+        value.length <= (receiving ? 11018 : 100) &&
+        value.startsWith(widget.prefix!)) {
+      Navigator.pop(context, value);
+    } else {
+      setState(() => invalid = true);
+    }
+  }
+
   final frames = SshFrames();
   void detect(BarcodeCapture capture) {
     if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
@@ -204,18 +221,38 @@ class _ScanState extends State<_Scan> {
       child: Column(
         children: [
           Expanded(
-            child: MobileScanner(
-              onDetect: detect,
-              errorBuilder: (_, _) => const Center(
-                child: Padding(
-                  padding: EdgeInsets.all(24),
-                  child: Text(
-                    'Camera unavailable. Check camera access in Settings or return to the previous screen.',
+            child: !camera && widget.prefix != null
+                ? Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Text(
+                        receiving
+                            ? 'Copy the full encrypted transfer on the sender and paste it here.'
+                            : 'Choose Receive SSH key on the other device. Copy its public pairing code and paste it here.',
+                        textAlign: TextAlign.center,
+                      ),
+                    ),
+                  )
+                : MobileScanner(
+                    onDetect: detect,
+                    errorBuilder: (_, _) => const Center(
+                      child: Padding(
+                        padding: EdgeInsets.all(24),
+                        child: Text(
+                          'Camera unavailable. Check camera access in Settings or return to the previous screen.',
+                        ),
+                      ),
+                    ),
                   ),
-                ),
+          ),
+          if (widget.prefix != null)
+            TextButton.icon(
+              icon: const Icon(Icons.content_paste),
+              onPressed: paste,
+              label: Text(
+                receiving ? 'Paste encrypted transfer' : 'Paste pairing code',
               ),
             ),
-          ),
           if (frames.total > 0) ...[
             LinearProgressIndicator(value: frames.received / frames.total),
             Text('Scanned ${frames.received} of ${frames.total} frames'),
@@ -227,18 +264,19 @@ class _ScanState extends State<_Scan> {
               child: const Text('Restart scan'),
             ),
           ],
-          Padding(
-            padding: const EdgeInsets.all(20),
-            child: Text(
-              invalid
-                  ? 'Show one valid UCloud transfer QR code at a time.'
-                  : widget.prefix == SshFrames.box
-                  ? 'Keep the entire code in view. Missing frames repeat automatically.'
-                  : widget.prefix != null
-                  ? 'Scan only the matching SSH code on your own device.'
-                  : 'Scan only a code you revealed on your own device. You can verify the workspace on the next screen.',
+          if (camera || invalid || widget.prefix == null)
+            Padding(
+              padding: const EdgeInsets.all(20),
+              child: Text(
+                invalid
+                    ? 'Invalid code. Check both versions and use one matching transfer code.'
+                    : widget.prefix == SshFrames.box
+                    ? 'Keep the entire code in view. Missing frames repeat automatically.'
+                    : widget.prefix != null
+                    ? 'Scan only the matching SSH code on your own device.'
+                    : 'Scan only a code you revealed on your own device. You can verify the workspace on the next screen.',
+              ),
             ),
-          ),
         ],
       ),
     ),

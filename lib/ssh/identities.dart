@@ -6,6 +6,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import '../apple_transport.dart';
 import '../cloud.dart';
 import 'connection.dart';
+import 'portable_keys.dart';
 
 const sshStore = FlutterSecureStorage(
   mOptions: MacOsOptions(usesDataProtectionKeychain: false),
@@ -35,7 +36,16 @@ class DeviceKey {
   String get label =>
       '${public.split(' ').first} · ${fingerprint.substring(7, 19)}';
   static Future<DeviceKey> inspect(String pem) async {
-    final value = await keyOperation('publicKey', {'pem': pem});
+    String? value;
+    try {
+      if (utf8.encode(pem).length <= 16384) {
+        value = appleTransport
+            ? await keyOperation('publicKey', {'pem': pem})
+            : await portablePublic(pem);
+      }
+    } catch (_) {
+      // Parser errors may contain private key material.
+    }
     if (value == null ||
         !RegExp(
           r'^(ssh-rsa|ssh-ed25519|ecdsa-sha2-nistp(256|384|521)) [A-Za-z0-9+/]+=*$',

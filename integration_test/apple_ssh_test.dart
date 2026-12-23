@@ -7,10 +7,31 @@ import 'package:ucloud_app/apple_transport.dart';
 
 import 'package:ucloud_app/ssh/identities.dart';
 import 'package:ucloud_app/ssh/frames.dart';
+import 'package:ucloud_app/ssh/transfer.dart';
+import 'package:ucloud_app/ssh/portable_keys.dart';
 
 import '../tool/check_ssh.dart';
 
 Future<String> transfer(String pem) async {
+  final native = await TransferReceiver.create();
+  final portable = await PortableReceiver.create();
+  try {
+    final fromApple = await sealTransfer(pem, await portable.pairing());
+    final received = await portable.open(fromApple);
+    expect(received == pem, isTrue);
+    expect(
+      await portablePublic(received) == (await DeviceKey.inspect(pem)).public,
+      isTrue,
+    );
+    final toApple = await sealPortable(
+      received,
+      pairingBytes(await native.pairing()),
+    );
+    expect(await native.open(toApple) == pem, isTrue);
+  } finally {
+    native.close();
+    portable.close();
+  }
   final receiver = AppleCall();
   try {
     final pair = await receiver.send('pairKey', {});
@@ -50,6 +71,7 @@ Future<String> transfer(String pem) async {
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   test('Device key generation and single-use encrypted pairing', () async {
+    await transfer(await generatePortableKey());
     final pem = await keyOperation('generateKey');
     final key = await DeviceKey.inspect(await transfer(pem!));
     expect(key.public.startsWith('ecdsa-sha2-nistp256 '), isTrue);
