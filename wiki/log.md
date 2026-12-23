@@ -2,6 +2,8 @@
 
 ## 2026-12-23
 
+* Verified all [1.0.3](state.md) Actions jobs, completed TestFlight compliance and confirmed both internal groups can test. Submitted both external groups for review and verified the local macOS installation.
+
 * Published [1.0.3](state.md) on GitHub, verified all download digests and uploaded the audited SDU distribution build to TestFlight.
 
 * Added [Connect another device](sign-in.md#connect-another-device), explicit workspace and expiry review, partial creation reporting and atomic import from a single QR.

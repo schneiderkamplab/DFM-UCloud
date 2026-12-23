@@ -7,7 +7,9 @@ description: Ordered work and acceptance checks.
 
 ## P0 • Prove the Mac read path
 
-- [ ] Verify processing, export compliance and distribution to both internal and external groups for 2612.23.2.
+- [ ] Verify external approval of 2612.23.2 for public and invited testers.
+
+- [x] Verify processing, export compliance, both internal groups testing and both external groups submitted for 2612.23.2.
 
 - [ ] Verify multi-workspace transfer on physical devices with synthetic QR fixtures. Live provisioning requires separate authorization.
 
