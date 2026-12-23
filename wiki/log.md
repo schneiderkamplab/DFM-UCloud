@@ -2,6 +2,8 @@
 
 ## 2026-12-23
 
+* Completed [TestFlight 1.0.5 compliance](state.md), verified internal testing in both groups and submitted both external groups for review.
+
 * Published [1.0.5](state.md), verified all downloads, installed the audited Mac app and uploaded the SDU iOS build. Reproduced the 1.0.4 scanner incompatibility and verified 1.0.5 reassembly with the same ten synthetic frames.
 
 * Added [Past jobs](dashboard.md#rerun-a-past-job) on main after the 1.0.5 build. Tested pagination, editing, cancellation, confirmation and stale job rejection with fixtures.
