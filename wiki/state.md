@@ -5,6 +5,8 @@ description: Implementation and verification evidence.
 ---
 # Current state
 
+**2026-12-23 · TestFlight 1.0.2 (2612.23.1).** Apple completed processing and accepted the OS-only encryption answer. Both internal groups show Testing. Both external groups show Waiting for Review with automatic notifications enabled. The public invitation page opens and both external groups still list 1.0.1 as Testing.
+
 **2026-12-23 · [1.0.2](https://github.com/schneiderkamplab/DFM-UCloud/releases/tag/v1.0.2).** All seven package digests and the manifest matched the GitHub release at `428ca18`. [GitHub Actions](https://github.com/schneiderkamplab/DFM-UCloud/actions/runs/51295768935) passed shared, Linux, Windows and Android checks. Apple runners were queued at publication. Both Apple ZIPs were built locally from clean source. The separate macOS custom engine audit and seven iPhone 18 Pro Max iOS 27 simulator fixtures passed. Xcode confirmed upload of 1.0.2 (2612.23.1) after SDU signing, icon, symbol and IPA checks.
 
 **2026-12-23 · Workspace QR transfer.** Analysis and 118 host Flutter tests passed on macOS. Apple Vision independently decoded the rendered synthetic QR exactly. The macOS release and iOS simulator compiled. Physical camera capture and managed-device behavior are unverified.

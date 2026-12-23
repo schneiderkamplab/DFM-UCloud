@@ -7,11 +7,13 @@ description: Ordered work and acceptance checks.
 
 ## P0 • Prove the Mac read path
 
-- [ ] Verify processing, compliance and group availability of 2612.23.1 in TestFlight.
+- [ ] Verify external approval of 2612.23.1 for public and invited testers.
+
+- [x] Verify processing, compliance, all four group assignments and internal Testing status for 2612.23.1.
 
 - [ ] Check physical QR scanning, denied camera permissions and manual fallback on iOS, Android and macOS with a synthetic token.
 
-- [ ] Verify external approval and availability of 2612.22.1 through the public link and email invitations.
+- [x] Verify external approval and availability of 2612.22.1 through the public link and email invitations.
 
 - [x] Verify processing, export compliance and Testing status in both internal groups for 2612.22.1.
 
