@@ -7,6 +7,8 @@ description: Ordered work and acceptance checks.
 
 ## P0 • Prove the Mac read path
 
+- [ ] Verify processing, compliance and group distribution of 2612.23.3.
+
 - [ ] Exercise both SSH QR camera directions with disposable keys on a physical Mac and iPhone. Check first-use permissions, pairing ID, fingerprint and interrupted transfers. Keep registration and provider checks fixture-only until separately authorized.
 
 - [ ] Verify external approval of 2612.23.2 for public and invited testers.

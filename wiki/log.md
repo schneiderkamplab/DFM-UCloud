@@ -2,6 +2,8 @@
 
 ## 2026-12-23
 
+* Published [1.0.4](state.md) on GitHub and verified the download checksums. Installed and audited the Mac app. Confirmed the old Flutter artwork fails the new icon check and both new Mac packages pass. Uploaded the audited iOS distribution build to TestFlight.
+
 * Replaced the Flutter placeholder in the macOS catalog with DFM UCloud artwork. Added [source and compiled icon checks](release.md) and aligned GitHub builds with local builds.
 
 * Added [Apple SSH identities and encrypted QR pairing](dashboard.md#ssh-keys-on-iphone-and-mac), a confirmation step for public-key registration and one-shot Ctrl on mobile. Verified local fixture SSH on macOS and iOS, including tmux control mode. Documented [provider behavior](contracts.md#ssh-identities).
