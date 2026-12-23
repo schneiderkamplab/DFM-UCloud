@@ -1,3 +1,4 @@
+import 'ssh/key_manager.dart';
 import 'apple_transport.dart';
 import 'status.dart';
 import 'alerts.dart';
@@ -1711,6 +1712,29 @@ class _HomeState extends State<Home> {
                 },
               ),
             if (!api.demo) alerts.tile(),
+            if (!api.demo && (Platform.isIOS || Platform.isMacOS))
+              ListTile(
+                contentPadding: const EdgeInsets.symmetric(horizontal: 10),
+                leading: const Icon(
+                  Icons.vpn_key_outlined,
+                  size: 18,
+                  color: muted,
+                ),
+                horizontalTitleGap: 8,
+                minLeadingWidth: 20,
+                title: const Text('SSH keys'),
+                onTap: busy || starting
+                    ? null
+                    : () {
+                        closeMenu();
+                        Navigator.push<void>(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => KeyManager(api, project, title),
+                          ),
+                        );
+                      },
+              ),
             if (api.canProvision)
               ListTile(
                 contentPadding: const EdgeInsets.symmetric(horizontal: 10),

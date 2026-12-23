@@ -27,6 +27,22 @@ class MainFlutterWindow: NSWindow {
       native?.invokeMethod(event, arguments: [id, payload ?? NSNull()])
     }
     native.setMethodCallHandler { call, result in
+      if call.method == "chooseKey" {
+        let picker = NSOpenPanel()
+        picker.message = "Select an unencrypted OpenSSH Ed25519 or ECDSA PEM private key."
+        picker.showsHiddenFiles = true
+        picker.allowsMultipleSelection = false
+        picker.begin { response in
+          guard response == .OK, let url = picker.url else { result(nil); return }
+          guard (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true,
+                let file = try? FileHandle(forReadingFrom: url) else { result(""); return }
+          defer { try? file.close() }
+          guard let bytes = try? file.read(upToCount: 16385), bytes.count <= 16384,
+                let text = String(data: bytes, encoding: .utf8) else { result(""); return }
+          result(text)
+        }
+        return
+      }
       transport.handle(call.method, call.arguments, reply: result)
     }
     self.appleChannel = native

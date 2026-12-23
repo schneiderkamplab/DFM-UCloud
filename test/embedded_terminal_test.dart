@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ucloud_app/ssh/connection.dart';
+import 'package:ucloud_app/ssh/keyboard.dart';
 import 'package:ucloud_app/ssh/external.dart';
 import 'package:ucloud_app/ssh/shell.dart';
 import 'package:ucloud_app/ssh/tmux.dart';
@@ -210,7 +211,7 @@ void main() {
     t,
   ) async {
     final output = StringBuffer();
-    final term = Terminal()..onOutput = output.write;
+    final term = ShellTerminal()..onOutput = output.write;
     await t.pumpWidget(
       MaterialApp(
         home: Scaffold(
@@ -239,6 +240,12 @@ void main() {
     await t.tap(find.text('Ctrl+C'));
     await t.pump();
     expect(output.toString(), endsWith('x\x03'));
+    await t.tap(find.text('Ctrl'));
+    await t.pump();
+    expect(t.testTextInput.isVisible, true);
+    t.testTextInput.enterText('  a');
+    await t.pump();
+    expect(output.toString(), endsWith('\x01'));
   });
   testWidgets(
     'Embedded login restores method and username only for this account, job and endpoint',

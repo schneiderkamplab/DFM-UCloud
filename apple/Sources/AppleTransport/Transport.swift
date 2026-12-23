@@ -1,3 +1,5 @@
+import CryptoKit
+import NIOSSH
 import Foundation
 
 // URLSession exposes the HTTP upgrade request on Darwin.
@@ -29,6 +31,7 @@ private final class NoRedirect: NSObject, URLSessionWebSocketDelegate, @unchecke
 /// One instance per Flutter engine. Entry points and events run on the main queue.
 public final class Transport {
     private let send: (Int, String, Any?) -> Void
+    private var receivers = [Int: KeyReceiver]()
     private var sessions = [Int: SSH]()
     private var tasks = [Int: URLSessionTask]()
     private var pings = [Int: Timer]()
@@ -60,6 +63,7 @@ public final class Transport {
     }
 
     private func close(_ id: Int) {
+        receivers[id] = nil
         sessions.removeValue(forKey: id)?.close()
         pending[id] = nil
         awaitingPong.remove(id)
@@ -79,6 +83,23 @@ public final class Transport {
         let rows = args["rows"] as? Int ?? 0
         let sizeOK = (1...1000).contains(cols) && (1...500).contains(rows)
         switch method {
+        case "generateKey": reply(P256.Signing.PrivateKey().pemRepresentation); return
+        case "publicKey":
+            guard let pem = args["pem"] as? String, pem.utf8.count <= 16384,
+                  let key = try? identity(pem) else { reply(nil); return }
+            reply(String(openSSHPublicKey: key.publicKey)); return
+        case "pairKey":
+            let receiver = KeyReceiver()
+            receivers[id] = receiver
+            reply(receiver.pairing); return
+        case "sealKey":
+            guard let pem = args["pem"] as? String, let pairing = args["pair"] as? String
+            else { reply(nil); return }
+            reply(try? KeyReceiver.seal(pem, for: pairing)); return
+        case "openKey":
+            let receiver = receivers.removeValue(forKey: id)
+            guard let box = args["box"] as? String else { reply(nil); return }
+            reply(try? receiver?.open(box)); return
         case "close": close(id)
         case "verify": sessions[id]?.confirm(args["ok"] as? Bool == true)
         case "write":

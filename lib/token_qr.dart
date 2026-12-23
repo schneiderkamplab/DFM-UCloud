@@ -71,7 +71,7 @@ class _RevealState extends State<_Reveal> {
             else if (image case final qr?) ...[
               AspectRatio(
                 aspectRatio: 1,
-                child: CustomPaint(painter: _Code(qr)),
+                child: CustomPaint(painter: QrPainter(qr)),
               ),
               const SizedBox(height: 12),
               const Text(
@@ -102,8 +102,8 @@ class _RevealState extends State<_Reveal> {
   }
 }
 
-class _Code extends CustomPainter {
-  const _Code(this.qr);
+class QrPainter extends CustomPainter {
+  const QrPainter(this.qr);
   final QrImage qr;
   @override
   void paint(Canvas canvas, Size size) {
@@ -127,7 +127,7 @@ class _Code extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_Code oldDelegate) => oldDelegate.qr != qr;
+  bool shouldRepaint(QrPainter oldDelegate) => oldDelegate.qr != qr;
 }
 
 Future<String?> scanTokenQr(BuildContext context) => Navigator.push<String>(
@@ -135,20 +135,34 @@ Future<String?> scanTokenQr(BuildContext context) => Navigator.push<String>(
   MaterialPageRoute(builder: (_) => const _Scan()),
 );
 
-String? scannedToken(BarcodeCapture capture) {
+String? scannedToken(BarcodeCapture capture) => scannedCode(capture, null);
+
+String? scannedCode(BarcodeCapture capture, String? prefix) {
   if (capture.barcodes.length != 1) return null;
   final barcode = capture.barcodes.single;
   final text = barcode.rawValue;
   if (barcode.format != BarcodeFormat.qrCode ||
       text == null ||
-      WorkspaceTransfer.decode(text) == null) {
+      (prefix == null
+          ? WorkspaceTransfer.decode(text) == null
+          : !text.startsWith(prefix) || text.length > 2000)) {
     return null;
   }
   return text;
 }
 
+Future<String?> scanSshQr(BuildContext context, String prefix, String title) =>
+    Navigator.push<String>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => _Scan(prefix: prefix, title: title),
+      ),
+    );
+
 class _Scan extends StatefulWidget {
-  const _Scan();
+  final String? prefix;
+  final String title;
+  const _Scan({this.prefix, this.title = 'Scan token QR code'});
   @override
   State<_Scan> createState() => _ScanState();
 }
@@ -157,7 +171,7 @@ class _ScanState extends State<_Scan> {
   bool invalid = false;
   void detect(BarcodeCapture capture) {
     if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
-    final token = scannedToken(capture);
+    final token = scannedCode(capture, widget.prefix);
     if (token != null) {
       Navigator.pop(context, token);
     } else if (!invalid) {
@@ -167,7 +181,7 @@ class _ScanState extends State<_Scan> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Scan token QR code')),
+    appBar: AppBar(title: Text(widget.title)),
     body: SafeArea(
       child: Column(
         children: [
@@ -178,7 +192,7 @@ class _ScanState extends State<_Scan> {
                 child: Padding(
                   padding: EdgeInsets.all(24),
                   child: Text(
-                    'Camera unavailable. Check camera access in Settings or go back and enter the token manually.',
+                    'Camera unavailable. Check camera access in Settings or return to the previous screen.',
                   ),
                 ),
               ),
@@ -187,7 +201,11 @@ class _ScanState extends State<_Scan> {
           Padding(
             padding: const EdgeInsets.all(20),
             child: Text(
-              invalid ? 'Show one valid UCloud transfer QR code at a time.' : 'Scan only a code you revealed on your own device. You can verify the workspace on the next screen.',
+              invalid
+                  ? 'Show one valid UCloud transfer QR code at a time.'
+                  : widget.prefix != null
+                  ? 'Scan only the matching SSH code on your own device.'
+                  : 'Scan only a code you revealed on your own device. You can verify the workspace on the next screen.',
             ),
           ),
         ],

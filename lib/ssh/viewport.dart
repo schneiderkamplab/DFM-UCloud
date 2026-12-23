@@ -6,6 +6,8 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:xterm/xterm.dart';
 
+import 'keyboard.dart';
+
 bool get isDesktopShell =>
     defaultTargetPlatform == TargetPlatform.macOS ||
     defaultTargetPlatform == TargetPlatform.linux ||
@@ -216,9 +218,9 @@ class KeyBar extends StatelessWidget {
   final Terminal terminal;
   const KeyBar(this.terminal, {super.key});
   static const keys = {
+    'Ctrl+C': '\x03',
     'Esc': '\x1b',
     'Tab': '\t',
-    'Ctrl+C': '\x03',
     'Ctrl+D': '\x04',
     'Ctrl+B': '\x02',
     '←': '\x1b[D',
@@ -238,6 +240,20 @@ class KeyBar extends StatelessWidget {
           onPressed: () => FocusManager.instance.primaryFocus?.unfocus(),
           icon: const Icon(Icons.keyboard_hide),
         ),
+        if (terminal case final ShellTerminal shell)
+          ValueListenableBuilder<bool>(
+            valueListenable: shell.ctrl,
+            builder: (_, active, _) => TextButton(
+              style: active
+                  ? TextButton.styleFrom(
+                      backgroundColor: Theme.of(context).colorScheme.primary,
+                      foregroundColor: Theme.of(context).colorScheme.onPrimary,
+                    )
+                  : null,
+              onPressed: () => shell.ctrl.value = !shell.ctrl.value,
+              child: const Text('Ctrl'),
+            ),
+          ),
         for (final e in keys.entries)
           TextButton(
             onPressed: () => terminal.textInput(e.value),

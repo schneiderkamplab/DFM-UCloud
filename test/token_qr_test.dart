@@ -8,6 +8,17 @@ import 'package:ucloud_app/token_qr.dart';
 import 'platform_tokens_test.dart' show verify, metadata, fixture;
 
 void main() {
+  test('SSH scanner separates pairing, encrypted keys and token codes', () {
+    const pair = 'DFM-SSH-PAIR-1:', box = 'DFM-SSH-BOX-1:';
+    BarcodeCapture capture(String text) => BarcodeCapture(
+      barcodes: [Barcode(format: BarcodeFormat.qrCode, rawValue: text)],
+    );
+    expect(scannedCode(capture('${pair}fixture'), pair), '${pair}fixture');
+    expect(scannedCode(capture('${box}fixture'), pair), isNull);
+    expect(scannedCode(capture(fixture(42)), box), isNull);
+    expect(scannedToken(capture('${box}fixture')), isNull);
+    expect(scannedCode(capture(box + 'A' * 2000), box), isNull);
+  });
   test('only one plain workspace QR is accepted, without opening links', () {
     final raw = fixture(42);
     Barcode qr(String s) => Barcode(format: BarcodeFormat.qrCode, rawValue: s);

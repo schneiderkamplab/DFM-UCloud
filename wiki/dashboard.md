@@ -58,6 +58,16 @@ You can paste an OpenSSH or PEM key and optionally save it in device secure stor
 - On a touch screen tap to type, pinch to zoom and drag to pan. Continue dragging at the vertical edge to reach scrollback. Hold to find the cursor or double-tap to reset the view. Scroll the key bar sideways for arrows, Escape, Tab and control keys.
 - In [tmux control mode](https://github.com/tmux/tmux/wiki/Control-Mode), use the pane menu to view and type into a window or pane in the named session. Split panes can be smaller than the full session grid. Zooming leaves the remote grid unchanged.
 
+### SSH keys on iPhone and Mac
+
+Open **SSH keys** in the sidebar. Choose **Generate device key** for a new P-256 identity. Review the fingerprint and choose **Save key** to store it in this device’s Keychain for this account. **Register public key** asks separately before authorizing that key across the UCloud account. Check the workspace and account before confirming. You can also import an unencrypted OpenSSH Ed25519 or ECDSA PEM private key. Use an external SSH client for RSA or passphrase-protected keys.
+
+For a running job, use an existing key it already accepts. On iPhone choose **Receive from Mac**. On Mac choose **Send key file to iPhone**, select the private key file and scan the phone’s pairing code with the Mac camera. Check the pairing ID against the phone before choosing **Show encrypted QR**. Tap **Scan encrypted key** on the phone and scan the Mac. Compare the SSH fingerprints on both screens before saving. One transfer carries up to 1,400 UTF-8 bytes of key text. Each code closes after 90 seconds or on loss of focus. Pair again if interrupted. An already authorized key needs no new registration.
+
+Select **Embedded terminal → Continue → Private key** and check **SSH identity**. A single device key is suggested unless a host key credential is already saved. Check the server’s own fingerprint separately. Tap **Ctrl** once and type a letter for a control chord, or tap **Ctrl** again to cancel. This works in the embedded terminal on iOS and Android. The web interface has its own keyboard.
+
+Saved device identities survive sign-out. **Delete local key** removes that Keychain copy. To revoke access, remove the public key in UCloud and check the affected hosts. Every copy of the same key shares its authorization.
+
 ### External mobile clients
 
 On iOS, **Blink Shell** copies the command and opens Blink for pasting. Use a release that supports the [Blink URL scheme](https://apps.apple.com/us/app/id1594898306). To target **Termius**, create a shortcut named **Open Termius** with an **Open App** action pointing to Termius. The client copies the command and [runs the shortcut](https://support.apple.com/en-is/guide/shortcuts/apd624386f42/10.0/ios/27). **Default SSH app** sends an SSH link to the registered iOS handler.

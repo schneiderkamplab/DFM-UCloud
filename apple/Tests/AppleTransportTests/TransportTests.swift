@@ -3,6 +3,18 @@ import XCTest
 @testable import AppleTransport
 
 final class TransportTests: XCTestCase {
+    func testDeviceTransfer() throws {
+        let pem = P256.Signing.PrivateKey().pemRepresentation
+        let receiver = KeyReceiver()
+        let box = try KeyReceiver.seal(pem, for: receiver.pairing)
+        XCTAssertTrue(try receiver.open(box) == pem)
+        XCTAssertThrowsError(try KeyReceiver().open(box))
+        XCTAssertThrowsError(try receiver.open(String(box.dropLast(8)) + "AAAAAAAA"))
+        XCTAssertThrowsError(try KeyReceiver.seal("invalid", for: receiver.pairing))
+        XCTAssertThrowsError(try KeyReceiver.seal(pem, for: "wrong"))
+        XCTAssertThrowsError(try KeyReceiver.seal(pem, for: KeyReceiver.request + Data(count: 32).base64EncodedString()))
+    }
+
     func testInvalidEnvelope() {
         for data in [Data(), Data("openssh-key-v1\0".utf8) + Data(repeating: 255, count: 4)] {
             let pem = "-----BEGIN OPENSSH PRIVATE KEY-----\n\(data.base64EncodedString())\n-----END OPENSSH PRIVATE KEY-----"

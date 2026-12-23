@@ -19,7 +19,7 @@ for file in ios/Runner/Assets.xcassets/AppIcon.appiconset/*.png; do
 done
 for file in macos/Runner/Assets.xcassets/AppIcon.appiconset/*.png android/app/src/main/res/mipmap-*/ic_launcher.png; do
   width=$("${inspect[@]}" -format %w "$file")
-  "${render[@]}" "$tmp/rounded.png" -resize "84%" -gravity center -background none -extent 1024x1024 -resize "$width" "PNG32:$file"
+  "${render[@]}" "$tmp/rounded.png" -resize "84%" -gravity center -background none -extent 1024x1024 -resize "$width" -strip "PNG32:$file"
 done
 "${render[@]}" "$tmp/rounded.png" -define icon:auto-resize=256,128,64,48,32,24,16 windows/runner/resources/app_icon.ico
 "${render[@]}" "$tmp/rounded.png" -resize 256 linux/runner/ucloud.png

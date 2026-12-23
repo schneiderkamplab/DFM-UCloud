@@ -3,10 +3,10 @@ import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
 import 'package:dartssh2/dartssh2.dart';
-import 'package:xterm/xterm.dart';
 
 import '../ssh_target.dart';
 import 'tmux.dart';
+import 'keyboard.dart';
 import '../apple_transport.dart';
 import 'native_session.dart';
 
@@ -31,7 +31,7 @@ class SshConnection {
   final Future<bool> Function(String) verify;
   final void Function() changed;
   final void Function(String message, bool lost) ended;
-  final terminal = Terminal(maxLines: 5000);
+  final terminal = ShellTerminal();
   NativeSession? _native;
   SSHClient? _client;
   SSHSession? _channel;

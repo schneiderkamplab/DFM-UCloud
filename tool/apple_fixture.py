@@ -29,6 +29,8 @@ def main():
                 subprocess.run([
                     "flutter", "test", "-d", sys.argv[1],
                     f"--dart-define=FIXTURE_PORT={port}",
+                    *(["--dart-define=UCLOUD_DISPOSABLE_DEVICE=true"]
+                      if "--disposable" in sys.argv[2:] else []),
                     "integration_test/apple_ssh_test.dart", "-r", "expanded"
                 ], check=True, timeout=900)
             finally:

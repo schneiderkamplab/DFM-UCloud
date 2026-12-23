@@ -7,19 +7,12 @@ import '../apple_transport.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+
+import 'identities.dart';
 
 import '../ssh_target.dart';
 import 'connection.dart';
 import 'viewport.dart';
-
-const _store = FlutterSecureStorage(
-  mOptions: MacOsOptions(usesDataProtectionKeychain: false),
-  aOptions: AndroidOptions(resetOnError: false),
-  iOptions: IOSOptions(
-    accessibility: KeychainAccessibility.unlocked_this_device,
-  ),
-);
 
 class EmbeddedShell extends StatefulWidget {
   final SshTarget target;
@@ -63,6 +56,9 @@ class _EmbeddedShellState extends State<EmbeddedShell>
   );
   late final loginPreference =
       'ssh.login.${sha256.convert(utf8.encode(jsonEncode([widget.account, widget.jobId, widget.target.host, widget.target.port, widget.target.user])))}';
+  late final ring = KeyRing(widget.account);
+  List<DeviceKey> deviceKeys = [];
+  DeviceKey? selected;
   double zoom = 1;
   Timer? zoomTimer;
   String get host => 'ssh.pin.$hostId';
@@ -77,19 +73,25 @@ class _EmbeddedShellState extends State<EmbeddedShell>
 
   Future<void> load() async {
     try {
-      final saved = await _store.containsKey(key: identity);
-      final grid = await _store.read(key: 'ssh.grid');
-      final login = await _store.read(key: loginPreference);
-      final scale = double.tryParse(await _store.read(key: 'ssh.zoom') ?? '');
+      if (appleTransport) deviceKeys = await ring.list();
+      final saved = await sshStore.containsKey(key: identity);
+      final grid = await sshStore.read(key: 'ssh.grid');
+      final login = await sshStore.read(key: loginPreference);
+      final scale = double.tryParse(await sshStore.read(key: 'ssh.zoom') ?? '');
       if (!mounted) return;
       stored = saved;
+      if (!stored && deviceKeys.length == 1) selected = deviceKeys.single;
       if (scale != null && scale >= .65 && scale <= 4) zoom = scale;
       if (login != null) {
         try {
-          if (jsonDecode(login) case {
-            'user': String name,
-            'useKey': bool key,
-          }) {
+          final settings = jsonDecode(login);
+          if (settings case {'user': String name, 'useKey': bool key}) {
+            final previous = settings['device'];
+            if (previous is String) {
+              selected = deviceKeys
+                  .where((k) => k.fingerprint == previous)
+                  .firstOrNull;
+            }
             if (name.trim().isNotEmpty) {
               user.text = name;
               useKey = key;
@@ -112,7 +114,7 @@ class _EmbeddedShellState extends State<EmbeddedShell>
 
   Future<void> saveSetting(String key, String value) async {
     try {
-      await _store.write(key: key, value: value);
+      await sshStore.write(key: key, value: value);
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -131,7 +133,7 @@ class _EmbeddedShellState extends State<EmbeddedShell>
   void saveZoom() => unawaited(saveSetting('ssh.zoom', zoom.toString()));
 
   Future<bool> verify(String fingerprint) async {
-    final pin = await _store.read(key: host);
+    final pin = await sshStore.read(key: host);
     if (!mounted || !widget.current()) return false;
     if (pin != null) {
       if (pin != fingerprint) {
@@ -161,7 +163,7 @@ class _EmbeddedShellState extends State<EmbeddedShell>
       ),
     );
     if (accepted != true || !mounted || !widget.current()) return false;
-    await _store.write(key: host, value: fingerprint);
+    await sshStore.write(key: host, value: fingerprint);
     return true;
   }
 
@@ -189,12 +191,13 @@ class _EmbeddedShellState extends State<EmbeddedShell>
     );
     if (yes != true || !mounted) return;
     try {
-      await _store.delete(key: identity);
-      await _store.delete(key: loginPreference);
-      await _store.delete(key: host);
+      await sshStore.delete(key: identity);
+      await sshStore.delete(key: loginPreference);
+      await sshStore.delete(key: host);
       if (mounted) {
         setState(() {
           stored = false;
+          selected = null;
           user.text = widget.target.user ?? '';
           useKey = true;
           remember = false;
@@ -271,7 +274,11 @@ class _EmbeddedShellState extends State<EmbeddedShell>
       if (!rejoin) {
         keys = null;
         if (useKey) {
-          pem = stored ? await _store.read(key: identity) : keyText.text.trim();
+          pem = selected != null
+              ? await ring.read(selected!)
+              : stored
+              ? await sshStore.read(key: identity)
+              : keyText.text.trim();
           if (!mounted) return;
           if (pem == null || pem.isEmpty) {
             return finish('Enter a private key.', false);
@@ -306,13 +313,21 @@ class _EmbeddedShellState extends State<EmbeddedShell>
               unawaited(
                 saveSetting(
                   loginPreference,
-                  jsonEncode({'user': user.text.trim(), 'useKey': useKey}),
+                  jsonEncode({
+                    'user': user.text.trim(),
+                    'useKey': useKey,
+                    'device': selected?.fingerprint,
+                  }),
                 ),
               );
             }
             secret.clear();
             keyText.clear();
-            if (remember && !stored && pem != null && useKey) {
+            if (selected == null &&
+                remember &&
+                !stored &&
+                pem != null &&
+                useKey) {
               save(pem!);
             }
             pem = null;
@@ -339,7 +354,7 @@ class _EmbeddedShellState extends State<EmbeddedShell>
 
   Future<void> save(String pem) async {
     try {
-      await _store.write(key: identity, value: pem);
+      await sshStore.write(key: identity, value: pem);
       if (mounted) setState(() => stored = true);
     } catch (_) {
       if (mounted) {
@@ -393,7 +408,30 @@ class _EmbeddedShellState extends State<EmbeddedShell>
           secret.clear();
         }),
       ),
-      if (useKey && !stored) ...[
+      if (useKey && deviceKeys.isNotEmpty)
+        DropdownButtonFormField<String>(
+          initialValue: selected?.fingerprint ?? '',
+          isExpanded: true,
+          decoration: const InputDecoration(labelText: 'SSH identity'),
+          items: [
+            DropdownMenuItem(
+              value: '',
+              child: Text(
+                stored ? 'Saved for this address' : 'Paste a private key',
+              ),
+            ),
+            for (final k in deviceKeys)
+              DropdownMenuItem(value: k.fingerprint, child: Text(k.label)),
+          ],
+          onChanged: (v) => setState(() {
+            selected = deviceKeys.where((k) => k.fingerprint == v).firstOrNull;
+            keyText.clear();
+            remember = false;
+          }),
+        ),
+      if (useKey && !stored && selected == null) ...[
+        if (appleTransport)
+          const Text('Generate or import a key from SSH keys in the sidebar.'),
         OutlinedButton.icon(
           icon: const Icon(Icons.content_paste),
           label: Text(
@@ -413,7 +451,8 @@ class _EmbeddedShellState extends State<EmbeddedShell>
           title: const Text('Save key securely for this address'),
         ),
       ],
-      if (useKey && stored) const Text('Using the saved key for this address.'),
+      if (useKey && stored && selected == null)
+        const Text('Using the saved key for this address.'),
       if (useKey && appleTransport)
         const Text(
           'Use an unencrypted OpenSSH Ed25519 or ECDSA PEM key. For encrypted or RSA keys, choose an external SSH app.',

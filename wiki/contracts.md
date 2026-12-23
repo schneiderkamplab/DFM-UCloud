@@ -59,3 +59,11 @@ Follow [RFC 8252](https://www.rfc-editor.org/rfc/rfc8252) if supported. Use the 
 Upstream [token creation](https://github.com/SDU-eScience/UCloud/blob/490faeb63faaa2da519df168fa3206895dc00d12/core2/pkg/orchestrator/api_tokens.go#L76-L199) accepts one specification per POST to `/api/tokens`. Only a browser-authenticated user can initiate creation in this app. Use a project header for project workspaces and omit it for personal. Pass a null provider, empty requested permissions and expiry in Unix milliseconds. Check owner, context, resource ID, label, expiry and provider before including the response. Never replay a failed creation. Verify every received token separately with UCloud before committing the set locally.
 
 Multi-workspace codes use a DFMU1 prefix, colon and padded URL-safe Base64 of a count byte followed by fixed 40-byte records (eight-byte big-endian positive resource ID and 32 credential bytes). Single tokens retain the original text encoding. Encoding offers no confidentiality. Never send these values to analytics or error reports.
+
+## SSH identities
+
+The shared orchestrator’s `ssh.go` defines bulk creation at POST `/api/ssh`. Each item carries a title and an OpenSSH public key. The returned ID is a string. The owner is the signed-in user. `core2/pkg/orchestrator/ssh.go` uses the active project when identifying providers to notify. Cancellation and local Keychain operations do not invoke this endpoint. Registration failures can be ambiguous, so check the portal before retrying.
+
+In the IM2 provider sources, `k8s/containers/ssh_keys.go` writes authorized keys during initialization. KubeVirt has a key-upload listener and Slurm updates authorized keys. Propagation to running systems depends on provider configuration.
+
+Apple pairing uses CryptoKit ephemeral X25519 agreement, HKDF-SHA256 with both public keys and an SSH-specific version label, and AES-GCM. The Mac reads only a user-selected file. The receiver consumes its temporary key on the first opening attempt and rejects expired transfers after three minutes. The pairing ID and source fingerprint require user comparison. No pairing service is involved.

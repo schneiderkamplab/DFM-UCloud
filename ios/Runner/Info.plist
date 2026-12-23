@@ -9,7 +9,7 @@
 	<key>CFBundleDisplayName</key>
 	<string>UCloud</string>
 	<key>NSCameraUsageDescription</key>
-	<string>Scan a workspace API token QR code from your other device.</string>
+	<string>Scan workspace or encrypted SSH transfer QR codes from your other device.</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>

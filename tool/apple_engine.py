@@ -109,6 +109,33 @@ def engine_binary(platform, mode='release'):
     return binary
 
 
+def _mac_icons(app=None):
+    """Check all reviewed source sizes, including unsigned CI previews."""
+    catalog = ROOT / 'macos/Runner/Assets.xcassets/AppIcon.appiconset'
+    digest = hashlib.sha256()
+    for icon in sorted(catalog.glob('*.png')):
+        digest.update(icon.name.encode())
+        digest.update(icon.read_bytes())
+    if digest.hexdigest() != 'eaa2fc5b0d471ce745c03fb24116b09c730bca19d74e46aa9cfc1445f10d4e5f':
+        raise ValueError('Unexpected macOS icon catalog. Review the artwork before release.')
+    if app is None:
+        return
+    with tempfile.TemporaryDirectory() as temp:
+        icons = Path(temp) / 'AppIcon.iconset'
+        subprocess.run(['iconutil', '-c', 'iconset', app / 'Contents/Resources/AppIcon.icns',
+                        '-o', icons], check=True)
+        for size in (16, 128):
+            # Ignore tiny rounding differences from premultiplied alpha in ICNS.
+            result = subprocess.run(['magick', 'compare', '-metric', 'RMSE',
+                                     catalog / f'app_icon_{size}.png',
+                                     icons / f'icon_{size}x{size}.png', 'null:'],
+                                    capture_output=True, text=True)
+            metric = re.search(r'[(]([0-9.eE+-]+)[)]', result.stderr)
+            if result.returncode > 1 or not metric or float(metric[1]) > 0.01:
+                raise ValueError(f'Unexpected macOS icon at {size}px')
+    print('Verified DFM UCloud macOS catalog and packaged icon')
+
+
 def ios_icons(app=None):
     """Pin decoded artwork, ignoring PNG compression and metadata."""
     magick = shutil.which('magick', path=os.environ.get('PATH', '') + ':/opt/homebrew/bin:/usr/local/bin')
@@ -149,6 +176,8 @@ def ios_icons(app=None):
 
 
 def audit_app(app, platform):
+    if platform == 'macos':
+        _mac_icons(app)
     if platform == 'ios':
         ios_icons(app)
     contents = app / 'Contents' if platform == 'macos' else app
@@ -185,6 +214,8 @@ def audit_app(app, platform):
 def install():
     env = os.environ
     release = env.get('CONFIGURATION', '').lower().startswith('release')
+    if release and env.get('PLATFORM_NAME') == 'macosx':
+        _mac_icons()
     if env.get('UCLOUD_UNSIGNED_PREVIEW') == '1' and (
             env.get('CODE_SIGNING_ALLOWED') == 'NO' or
             (env.get('PLATFORM_NAME') == 'macosx' and env.get('EXPANDED_CODE_SIGN_IDENTITY', '') in ('', '-'))):
