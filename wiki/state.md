@@ -5,6 +5,8 @@ description: Implementation and verification evidence.
 ---
 # Current state
 
+**2026-12-23 · Past jobs (main, after 1.0.5).** Flutter analysis and all 134 fixture tests passed on macOS, including history paging, retry, search, a narrow phone layout, state revalidation and editing a startup script before cancelling and then confirming a synthetic launch. Checked original app, product, replicas, duration, hostname, name, SSH, file and mount settings in the fixture request. The Mac release build passed the binary audit and strict verification after refreshing the outer ad hoc signature for Flutter’s updated App.framework. No live job history or workloads were accessed.
+
 **2026-12-23 · RSA and animated key transfer.** On macOS, loopback authentication with a generated RSA-4096 OpenSSH fixture passed plain SSH, tmux and control-mode reattachment after encrypted out-of-order transfer. All 130 Flutter tests, analysis and six Swift tests passed. Apple Vision decoded all ten synthetic frames at 420 pixels. No real identity or UCloud endpoint was used.
 
 **2026-12-23 · TestFlight 1.0.4 (2612.23.3).** Apple finished processing and accepted the OS-only export answer. Both internal groups show Testing. Both external groups show Waiting for Review with automatic notifications enabled. The existing public invitation opens and 1.0.1 is still the newest external build marked Testing.

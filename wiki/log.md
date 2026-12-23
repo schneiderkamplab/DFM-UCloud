@@ -2,6 +2,8 @@
 
 ## 2026-12-23
 
+* Added [Past jobs](dashboard.md#rerun-a-past-job) on main after the 1.0.5 build. Tested pagination, editing, cancellation, confirmation and stale job rejection with fixtures.
+
 * Added [OpenSSH RSA-4096 and animated QR transfer](dashboard.md#ssh-keys-on-iphone-and-mac) for Apple clients, with an isolated RSA SSH fixture and bounded frame reassembly.
 
 * Completed [1.0.4 export compliance](state.md), verified both internal groups, submitted both external groups for review and confirmed the existing public invitation opens.

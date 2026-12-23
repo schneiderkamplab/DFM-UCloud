@@ -16,6 +16,12 @@ Dashboard opens after sign-in. It combines your personal workspace and accessibl
 
 On Mac, use ⌘1 for Dashboard, ⌘2 for workspace Jobs, ⌘F to search and ⌘R to refresh. Narrow layouts use the navigation drawer.
 
+## Rerun a past job
+
+In the target workspace open **Jobs → Past**. Search loaded pages by name, ID, app, machine or outcome. Choose **Load older jobs** for earlier runs. Select a completed, failed or expired job to open **Review & rerun**. Active and suspended jobs stay outside history.
+
+Check the app version, machine, number of nodes, duration, name, hostname, SSH, startup inputs and folders. Use Advanced settings for structured inputs. Recheck writable folders because they still point to the source paths. Exclusive bindings such as public IPs are listed as exclusions. If the machine is unavailable, choose a replacement. **Review launch** shows the target workspace and draft. **Cancel** returns to editing. Only **Confirm** submits a new job. Running processes and filesystem snapshots are not restored.
+
 The dashboard loads up to three workspaces concurrently. It checks for refresh every 45 seconds when visible and reloads after at least two minutes. Workspace views refresh every 45 seconds. During refresh, data from previous successful reads may still be visible. A plus indicates incomplete totals and a dash indicates no confirmed count. Open the incomplete indicator for affected workspaces. Queue counts only cover jobs visible to your account.
 
 ## Job controls and alerts

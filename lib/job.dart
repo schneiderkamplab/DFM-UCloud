@@ -5,12 +5,14 @@ Future<String?> cloneJob(
   Cloud api,
   String? project,
   String title,
-  Json source,
-) async {
+  Json source, {
+  bool rerun = false,
+}) async {
   final result = await Navigator.push<String>(
     context,
     MaterialPageRoute(
-      builder: (_) => Launch(api, project, title, sourceId: source['id']),
+      builder: (_) =>
+          Launch(api, project, title, sourceId: source['id'], rerun: rerun),
     ),
   );
   if (context.mounted && result != null) {
@@ -21,6 +23,7 @@ Future<String?> cloneJob(
 
 class Launch extends StatefulWidget {
   final String? sourceId;
+  final bool rerun;
   final Cloud api;
   final String? project;
   final String title;
@@ -31,6 +34,7 @@ class Launch extends StatefulWidget {
     this.project,
     this.title, {
     this.sourceId,
+    this.rerun = false,
     this.proposal,
     this.authorized,
     super.key,
@@ -45,6 +49,7 @@ class _LaunchState extends State<Launch> {
   String query = '', name = '', hours = '1', error = '';
   bool busy = false;
   bool ssh = false;
+  String host = '', openedFile = '';
   String minutes = '0', seconds = '0', replicas = '1';
   JobOptions options = JobOptions();
   bool get cloning => widget.sourceId != null;
@@ -167,13 +172,17 @@ class _LaunchState extends State<Launch> {
       if (source['id'] != widget.sourceId) {
         throw Problem('Unexpected source job.');
       }
-      if (widget.proposal != null && !widget.api.demo) {
+      if ((widget.rerun || widget.proposal != null) && !widget.api.demo) {
         final owner = source['owner'];
         if (owner is! Json ||
             !owner.containsKey('project') ||
             owner['project'] != widget.project) {
           throw Problem('Source job is outside the authorized workspace.');
         }
+      }
+      if (widget.rerun &&
+          !_pastStates.containsKey(source['status']?['state'])) {
+        throw Problem('Job is no longer in history. Refresh the job list.');
       }
       final d = CloneDraft.from(source);
       final spec = d.spec, time = spec['timeAllocation'];
@@ -188,6 +197,8 @@ class _LaunchState extends State<Launch> {
       minutes = '${time?["minutes"] ?? 0}';
       seconds = '${time?["seconds"] ?? 0}';
       ssh = d.sshEnabled;
+      host = d.hostname ?? '';
+      if (widget.rerun) openedFile = spec['openedFile'] ?? '';
       options = JobOptions(d);
       await options.load(widget.api, widget.project, app!);
       await loadProducts();
@@ -269,6 +280,9 @@ class _LaunchState extends State<Launch> {
     Json values;
     List<Json> attachments;
     try {
+      if (openedFile.isNotEmpty) {
+        JobOptions.checkPath({'path': openedFile}, 'file to open');
+      }
       values = options.validated(product!);
       attachments = options.resources;
     } on Problem catch (e) {
@@ -297,11 +311,12 @@ class _LaunchState extends State<Launch> {
         : name == draft?.name
         ? name
         : name.trim();
-    final hostname = draft?.hostname;
+    final hostname = host.trim().isEmpty ? null : host;
     final hostReview = hostname == null ? '' : 'Hostname · $hostname\n';
-    final review = widget.proposal == null
+    final review = widget.proposal == null && !widget.rerun
         ? ''
         : [
+            if (openedFile.isNotEmpty) 'Open file · $openedFile',
             for (final entry in values.entries)
               if (entry.value['type'] == 'file')
                 '${entry.key} · ${entry.value["path"]} (${entry.value['readOnly'] == true ? 'read only' : 'writable'})'
@@ -336,6 +351,7 @@ class _LaunchState extends State<Launch> {
         },
         'name': label,
         'hostname': ?hostname,
+        if (openedFile.isNotEmpty) 'openedFile': openedFile,
         'replicas': nodes,
         'sshEnabled': ssh,
         'parameters': values,
@@ -381,7 +397,13 @@ class _LaunchState extends State<Launch> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
-      title: Text('${cloning ? 'Clone job' : 'Start app'} • ${widget.title}'),
+      title: Text(
+        '${widget.rerun
+            ? 'Review past job'
+            : cloning
+            ? 'Clone job'
+            : 'Start app'} • ${widget.title}',
+      ),
     ),
     bottomNavigationBar: app == null || invalid || preparing
         ? null
@@ -578,6 +600,27 @@ class _LaunchState extends State<Launch> {
                             labelText: 'Job name (optional)',
                           ),
                         ),
+                        if (widget.rerun) ...[
+                          const SizedBox(height: 14),
+                          TextFormField(
+                            initialValue: host,
+                            onChanged: (v) => host = v,
+                            decoration: const InputDecoration(
+                              labelText: 'Hostname (optional)',
+                            ),
+                          ),
+                          if (draft?.spec['openedFile']?.isNotEmpty ==
+                              true) ...[
+                            const SizedBox(height: 14),
+                            TextFormField(
+                              initialValue: openedFile,
+                              onChanged: (v) => openedFile = v,
+                              decoration: const InputDecoration(
+                                labelText: 'File to open',
+                              ),
+                            ),
+                          ],
+                        ],
                         const SizedBox(height: 14),
                         Row(
                           children: [

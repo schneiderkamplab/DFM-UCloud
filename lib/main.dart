@@ -30,6 +30,7 @@ import 'package:flutter/services.dart';
 
 part 'token_login.dart';
 part 'job.dart';
+part 'past_jobs.dart';
 part 'telemetry.dart';
 part 'stop_job.dart';
 part 'dashboard.dart';
@@ -1278,6 +1279,13 @@ class _HomeState extends State<Home> {
   }
 
   String? jobFilter;
+  int historyRefresh = 0;
+  void refreshWorkspace() {
+    if (loading || busy) return;
+    if (jobFilter == 'Past') historyRefresh++;
+    load(quiet: true);
+  }
+
   final board = _Board();
   final localSearch = TextEditingController();
   final localFocus = FocusNode();
@@ -1382,18 +1390,11 @@ class _HomeState extends State<Home> {
 
   Widget workspacePage(bool wide, bool admin) {
     final q = localSearch.text.trim().toLowerCase();
-    final filtered =
-        [
-              if (jobFilter != 'Queued') ...jobs,
-              if (jobFilter != 'Running') ...queue,
-            ]
-            .where(
-              (j) =>
-                  "${jobName(j)} ${machineLabel(j)} ${j['specification']['application']['name']} ${j['id']} ${j['status']['state']}"
-                      .toLowerCase()
-                      .contains(q),
-            )
-            .toList();
+    final past = tab == 1 && jobFilter == 'Past';
+    final filtered = [
+      if (!past && jobFilter != 'Queued') ...jobs,
+      if (!past && jobFilter != 'Running') ...queue,
+    ].where((job) => _jobMatches(job, q)).toList();
     final people = rows(status['members'])
         .where((p) => "${p['username']} ${p['role']}".toLowerCase().contains(q))
         .toList();
@@ -1429,7 +1430,7 @@ class _HomeState extends State<Home> {
             child: Wrap(
               spacing: 6,
               children: [
-                for (final f in ['All', 'Running', 'Queued'])
+                for (final f in ['All', 'Running', 'Queued', 'Past'])
                   ChoiceChip(
                     label: Text(f),
                     selected: (jobFilter ?? 'All') == f,
@@ -1478,7 +1479,16 @@ class _HomeState extends State<Home> {
               ],
             ),
           ),
-        if (tab == 0 || tab == 1) ...[
+        if (past)
+          panel(
+            _PastJobs(api, project, title, q, () {
+              board.checked = null;
+              jobFilter = null;
+              localSearch.clear();
+              load();
+            }, key: ValueKey((project, historyRefresh))),
+          )
+        else if (tab == 0 || tab == 1) ...[
           if (tab == 0) heading('Active jobs'),
           panel(
             Column(
@@ -1800,7 +1810,7 @@ class _HomeState extends State<Home> {
             meta: shortcut,
             control: !shortcut,
           ): () {
-            if (!loading && !busy) load(quiet: true);
+            refreshWorkspace();
           },
           SingleActivator(
             LogicalKeyboardKey.keyF,
@@ -1905,7 +1915,7 @@ class _HomeState extends State<Home> {
                                   tooltip: shortcut ? 'Refresh  ⌘R' : 'Refresh',
                                   onPressed: loading || busy
                                       ? null
-                                      : () => load(quiet: true),
+                                      : refreshWorkspace,
                                   icon: const Icon(Icons.refresh, size: 20),
                                 ),
                                 if (tab == 2 && admin)

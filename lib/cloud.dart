@@ -496,6 +496,8 @@ class Preview extends Cloud {
                         'RUNNING',
                       ),
                     job('42', 'Data preparation', 'Ubuntu', 'IN_QUEUE'),
+                    if (!query.containsKey('filterState'))
+                      job('43', 'Previous analysis', 'Ubuntu', 'SUCCESS'),
                   ]
                   .where((j) => !stopped.contains((project, j['id'] as String)))
                   .toList(),

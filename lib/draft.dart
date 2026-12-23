@@ -73,7 +73,16 @@ class CloneDraft {
     // explicit setting (especially sshEnabled: false).
     final spec = <String, dynamic>{
       ...original,
-      for (final key in ['name', 'hostname', 'sshEnabled'])
+      for (final key in [
+        'name',
+        'hostname',
+        'sshEnabled',
+        'replicas',
+        'timeAllocation',
+        'application',
+        'product',
+        'openedFile',
+      ])
         if (original[key] == null && exported?[key] != null) key: exported[key],
     };
     final params = spec['parameters'] ?? exported?['parameters'];

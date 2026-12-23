@@ -1,0 +1,183 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:ucloud_app/main.dart';
+import 'package:ucloud_app/cloud.dart';
+
+class History extends Preview {
+  final past = Preview.job('51', 'Experiment', 'Shell', 'SUCCESS');
+  final pages = <String?>[];
+  Json? submitted;
+  bool fail = false;
+  History() {
+    past['specification'].addAll({
+      'hostname': 'compute',
+      'openedFile': '/1/start.sh',
+      'application': {'name': 'Shell', 'version': '2'},
+      'parameters': {
+        'startup': {'type': 'text', 'value': './start.sh'},
+      },
+      'resources': [
+        {
+          'type': 'file',
+          'path': '/1/data',
+          'readOnly': true,
+          'mountPath': '/work',
+        },
+      ],
+    });
+  }
+  @override
+  Future<Json> request(
+    String path, {
+    String? project,
+    Json? body,
+    Map<String, String> query = const {},
+  }) async {
+    if (path == 'jobs/browse' && !query.containsKey('filterState')) {
+      pages.add(query['next']);
+      if (fail) throw Problem('Unavailable');
+      if (query['next'] == 'older') {
+        return {
+          'items': [past, Preview.job('55', 'Timeout', 'Shell', 'EXPIRED')],
+        };
+      }
+      return {
+        'items': [
+          past,
+          Preview.job('52', 'Stopped', 'Shell', 'FAILURE'),
+          for (final state in ['RUNNING', 'IN_QUEUE', 'SUSPENDED', 'CANCELING'])
+            Preview.job(state, 'Active', 'Shell', state),
+        ],
+        'next': 'older',
+      };
+    }
+    if (path == 'jobs/retrieve' && query['id'] == '51') {
+      expect(query['includeParameters'], 'true');
+      return past;
+    }
+    if (path == 'jobs') submitted = body!['items'].single;
+    return super.request(path, project: project, body: body, query: query);
+  }
+}
+
+void main() {
+  setUp(() => FlutterSecureStorage.setMockInitialValues({}));
+  Future<void> tap(WidgetTester t, String label) async {
+    final target = find.text(label);
+    await t.ensureVisible(target);
+    await t.pumpAndSettle();
+    await t.tap(target);
+    await t.pumpAndSettle();
+  }
+
+  Future<void> open(WidgetTester t, History api) async {
+    await t.pumpWidget(MaterialApp(home: Home(api, () {})));
+    await t.pumpAndSettle();
+    if (find.byTooltip('Navigation').evaluate().isNotEmpty) {
+      await t.tap(find.byTooltip('Navigation'));
+      await t.pumpAndSettle();
+    }
+    await tap(t, 'Jobs');
+    expect(api.pages, isEmpty);
+    await tap(t, 'Past');
+  }
+
+  testWidgets(
+    'Phone layout reviews exported duration and warns about exclusive bindings',
+    (t) async {
+      t.view.devicePixelRatio = 1;
+      t.view.physicalSize = const Size(375, 812);
+      addTearDown(t.view.reset);
+      final api = History();
+      final spec = api.past['specification'];
+      api.past['status']['jobParametersJson'] = {
+        'request': {'timeAllocation': spec.remove('timeAllocation')},
+      };
+      spec['resources'].add({'type': 'network_ip', 'id': 'example'});
+      await open(t, api);
+      await tap(t, 'Experiment');
+      expect(
+        find.textContaining('Excluded bindings: network_ip'),
+        findsOneWidget,
+      );
+      await tap(t, 'Review launch');
+      expect(find.textContaining('2h 15m 0s'), findsNWidgets(2));
+      await tap(t, 'Cancel');
+      expect(api.submitted, isNull);
+      await t.pumpWidget(const SizedBox());
+    },
+  );
+  testWidgets('History is on demand, retryable, searchable and paginated', (
+    t,
+  ) async {
+    final api = History()..fail = true;
+    await open(t, api);
+    api.fail = false;
+    await tap(t, 'Retry history');
+    expect(find.text('Active'), findsNothing);
+    expect(find.text('Stopped'), findsOneWidget);
+    await tap(t, 'Load older jobs');
+    expect(api.pages, [null, null, 'older']);
+    expect(find.text('Experiment'), findsOneWidget);
+    expect(find.text('Timeout'), findsOneWidget);
+    await t.enterText(find.byType(TextField).first, 'expired');
+    await t.pumpAndSettle();
+    expect(find.text('Experiment'), findsNothing);
+    expect(find.text('Timeout'), findsOneWidget);
+    expect(api.submitted, isNull);
+    await t.pumpWidget(const SizedBox());
+  });
+  testWidgets('A changed job state blocks rerun before launch', (t) async {
+    final api = History();
+    await open(t, api);
+    api.past['status']['state'] = 'RUNNING';
+    await tap(t, 'Experiment');
+    expect(find.text('Retry source lookup'), findsOneWidget);
+    expect(find.text('Review launch'), findsNothing);
+    expect(api.submitted, isNull);
+    await t.pumpWidget(const SizedBox());
+  });
+  testWidgets(
+    'Past restores the original settings and requires confirmation after edits',
+    (t) async {
+      final api = History();
+      await open(t, api);
+      await tap(t, 'Experiment');
+      expect(find.text('compute'), findsOneWidget);
+      expect(find.text('/1/start.sh'), findsOneWidget);
+      expect(find.text('./start.sh'), findsOneWidget);
+      final script = find.byKey(const ValueKey('option-startup'));
+      await t.ensureVisible(script);
+      await t.enterText(script, './alternate.sh');
+      await tap(t, 'Review launch');
+      expect(find.textContaining('startup · ./alternate.sh'), findsOneWidget);
+      expect(find.textContaining('/1/data (read only)'), findsOneWidget);
+      await tap(t, 'Cancel');
+      expect(api.submitted, isNull);
+      await tap(t, 'Review launch');
+      await tap(t, 'Confirm');
+      final spec = api.past['specification'];
+      for (final key in [
+        'name',
+        'hostname',
+        'openedFile',
+        'resources',
+        'replicas',
+        'product',
+        'timeAllocation',
+        'sshEnabled',
+        'application',
+      ]) {
+        expect(api.submitted![key], spec[key], reason: key);
+      }
+      expect(
+        api.submitted!['parameters']['startup']['value'],
+        './alternate.sh',
+      );
+      expect(spec['parameters']['startup']['value'], './start.sh');
+      expect(api.jobs, hasLength(1));
+      await t.pumpWidget(const SizedBox());
+    },
+  );
+}
