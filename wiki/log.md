@@ -2,6 +2,8 @@
 
 ## 2026-12-23
 
+* Published [1.0.2](state.md) on GitHub for all five platforms, verified uploaded digests and uploaded the separate audited iOS distribution build to TestFlight.
+
 * Added [workspace QR transfer](sign-in.md) for verified platform tokens. Checked reveal, automatic hiding, payload filtering and synthetic QR decoding.
 
 ## 2026-12-22
