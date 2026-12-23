@@ -5,6 +5,8 @@ description: Implementation and verification evidence.
 ---
 # Current state
 
+**2026-12-23 · 1.0.6 local verification and upload.** macOS and iOS 27 simulator passed both directions of native and portable Ed25519, RSA-4096 and P-256 transfer with generated keys. The iOS simulator also passed all eight platform checks including secure storage. Installed and verified all 172 entries of 1.0.6 (7) in /Applications. The audited IPA, archive, symbols and packaged icons passed verification and Xcode confirmed upload of 2612.23.5. Added a camera-free widget test using only a mock clipboard after building. Analysis and all 137 tests passed on main. No live workloads or keys were used.
+
 **2026-12-23 · 1.0.6 candidate.** Past jobs and SSH key exchange are available in the shared UI. All 136 Flutter tests and analysis passed. On macOS, disposable Ed25519, P-256 and RSA-4096 keys crossed both ways between the native and portable implementations with matching public keys. The local RSA server passed rejection of unknown hosts, plain SSH, tmux and control-mode reattachment. Physical cameras and cross-device clipboard handoff are unverified. No live credentials or workloads were used.
 
 **2026-12-23 · TestFlight 1.0.5 (2612.23.4).** Processing and OS-only export compliance completed. Both internal groups show Testing. Both external groups show Waiting for Review with automatic notifications enabled. The existing public invitation opens and the latest external build marked Testing is still 1.0.1.
