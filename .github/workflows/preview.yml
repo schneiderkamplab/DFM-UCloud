@@ -112,6 +112,9 @@ jobs:
           flutter-version: '3.47.5'
           channel: stable
       - run: flutter pub get
+      - name: Prepare pinned Apple SSH client
+        if: runner.os == 'macOS'
+        run: bash tool/prepare_ssh.sh
       - run: ${{ matrix.command }}
       - run: ${{ matrix.archive }}
       - name: Test loopback SSH and tmux reattachment

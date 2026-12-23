@@ -77,7 +77,8 @@ async def _run(home: str) -> None:
             process.terminate()
             process.wait(timeout=3)
 
-    client = asyncssh.generate_private_key("ssh-ed25519")
+    client = (asyncssh.generate_private_key("ssh-rsa", key_size=4096)
+              if "--rsa" in sys.argv else asyncssh.generate_private_key("ssh-ed25519"))
     host = asyncssh.generate_private_key("ssh-ed25519")
 
     class FixtureServer(asyncssh.SSHServer):

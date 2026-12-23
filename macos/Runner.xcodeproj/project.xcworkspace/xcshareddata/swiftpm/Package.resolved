@@ -2,6 +2,15 @@
   "originHash" : "fd0dedf6c448fb333e082d6d9d68b50925eb7b07fb8f6d4d51abd4ff285660b6",
   "pins" : [
     {
+      "identity" : "bigint",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/attaswift/BigInt.git",
+      "state" : {
+        "revision" : "e07e00fa1fd435143a2dcf8b7eec9a7710b2fdfe",
+        "version" : "5.7.0"
+      }
+    },
+    {
       "identity" : "swift-asn1",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/apple/swift-asn1.git",
@@ -44,15 +53,6 @@
       "state" : {
         "revision" : "ba59188d8fe2b3ae302e70d8836c62a0d50fc38d",
         "version" : "2.106.1"
-      }
-    },
-    {
-      "identity" : "swift-nio-ssh",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/apple/swift-nio-ssh.git",
-      "state" : {
-        "revision" : "e5c5ca7f3a57d8a5361e8c773c9ef98d8db3ca7e",
-        "version" : "0.15.5"
       }
     },
     {

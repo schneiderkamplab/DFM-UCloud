@@ -87,7 +87,7 @@ public final class Transport {
         case "publicKey":
             guard let pem = args["pem"] as? String, pem.utf8.count <= 16384,
                   let key = try? identity(pem) else { reply(nil); return }
-            reply(String(openSSHPublicKey: key.publicKey)); return
+            reply(key.publicLine); return
         case "pairKey":
             let receiver = KeyReceiver()
             receivers[id] = receiver

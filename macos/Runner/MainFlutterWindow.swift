@@ -29,7 +29,7 @@ class MainFlutterWindow: NSWindow {
     native.setMethodCallHandler { call, result in
       if call.method == "chooseKey" {
         let picker = NSOpenPanel()
-        picker.message = "Select an unencrypted OpenSSH Ed25519 or ECDSA PEM private key."
+        picker.message = "Select an unencrypted OpenSSH RSA-4096, OpenSSH Ed25519 or ECDSA PEM private key."
         picker.showsHiddenFiles = true
         picker.allowsMultipleSelection = false
         picker.begin { response in

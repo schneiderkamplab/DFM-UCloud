@@ -1,0 +1,74 @@
+diff --git a/Sources/NIOSSH/SSHMessages.swift b/Sources/NIOSSH/SSHMessages.swift
+index a127d33..01abc20 100644
+--- a/Sources/NIOSSH/SSHMessages.swift
++++ b/Sources/NIOSSH/SSHMessages.swift
+@@ -150,6 +150,8 @@ extension SSHMessage {
+
+         enum PublicKeyAuthType: Equatable {
+             case known(key: NIOSSHPublicKey, signature: NIOSSHSignature?)
++            // DFM UCloud: outbound client signature using the platform key store.
++            case signedRSA(key: [UInt8], signature: [UInt8]?)
+             case unknown
+         }
+
+@@ -1384,6 +1386,17 @@ extension ByteBuffer {
+                 }
+             }
+
++        case .publicKey(.signedRSA(let key, let signature)):
++            writtenBytes += self.writeSSHString("publickey".utf8)
++            writtenBytes += self.writeSSHBoolean(true)
++            writtenBytes += self.writeSSHString("rsa-sha2-512".utf8)
++            writtenBytes += self.writeSSHString(key)
++            if let signature {
++                writtenBytes += self.writeCompositeSSHString { buffer in
++                    buffer.writeSSHString("rsa-sha2-512".utf8) + buffer.writeSSHString(signature)
++                }
++            }
++
+         case .publicKey(.unknown):
+             preconditionFailure("We cannot write user auth request messages on unknown keys")
+         }
+diff --git a/Sources/NIOSSH/User Authentication/UserAuthenticationMethod.swift b/Sources/NIOSSH/User Authentication/UserAuthenticationMethod.swift
+index a88e9fd..f34d3fc 100644
+--- a/Sources/NIOSSH/User Authentication/UserAuthenticationMethod.swift
++++ b/Sources/NIOSSH/User Authentication/UserAuthenticationMethod.swift
+@@ -177,6 +177,9 @@ extension NIOSSHUserAuthenticationOffer {
+         /// The client would like to perform private key authentication.
+         case privateKey(PrivateKey)
+
++        // DFM UCloud: client-only RFC 8332 with an external signing provider.
++        case rsaSHA512(publicBlob: [UInt8], sign: @Sendable ([UInt8]) throws -> [UInt8])
++
+         /// The client would like to perform password authentication.
+         case password(Password)
+
+@@ -241,6 +244,15 @@ extension SSHMessage.UserAuthRequestMessage {
+         self.service = "ssh-connection"
+
+         switch request.offer {
++        case .rsaSHA512(let blob, let sign):
++            self.method = .publicKey(.signedRSA(key: blob, signature: nil))
++            var payload = ByteBuffer()
++            var session = sessionID
++            payload.writeSSHString(&session)
++            payload.writeInteger(Self.id)
++            _ = payload.writeUserAuthRequestMessage(self)
++            let signature = try sign(Array(payload.readableBytesView))
++            self.method = .publicKey(.signedRSA(key: blob, signature: signature))
+         case .privateKey(let privateKeyRequest):
+             let dataToSign = UserAuthSignablePayload(
+                 sessionIdentifier: sessionID,
+diff --git a/Sources/NIOSSH/User Authentication/UserAuthenticationStateMachine.swift b/Sources/NIOSSH/User Authentication/UserAuthenticationStateMachine.swift
+index e32ffb4..15bf21a 100644
+--- a/Sources/NIOSSH/User Authentication/UserAuthenticationStateMachine.swift
++++ b/Sources/NIOSSH/User Authentication/UserAuthenticationStateMachine.swift
+@@ -534,7 +534,7 @@ extension UserAuthenticationStateMachine {
+             // For now we do a shortcut: we just say that all keys are acceptable, rather than ask the delegate.
+             return self.loop.makeSucceededFuture(.publicKeyOK(.init(key: key)))
+
+-        case .publicKey(.unknown):
++        case .publicKey(.unknown), .publicKey(.signedRSA): // Reject client-only outbound forms.
+             // We don't known the algorithm, the auth attempt has failed.
+             return self.loop.makeSucceededFuture(
+                 .failure(.init(authentications: delegate.supportedAuthenticationMethods.strings, partialSuccess: false))

@@ -9,6 +9,7 @@ import '../apple_transport.dart';
 import '../cloud.dart';
 import '../token_qr.dart';
 import 'identities.dart';
+import 'frames.dart';
 
 String pairingId(String request) =>
     sha256.convert(utf8.encode(request)).toString().substring(0, 12);
@@ -56,7 +57,7 @@ Future<String?> receiveKey(BuildContext context) async {
     if (next != true || !context.mounted) return null;
     final box = await scanSshQr(
       context,
-      'DFM-SSH-BOX-1:',
+      SshFrames.box,
       'Scan encrypted SSH key',
     );
     if (box == null) return null;
@@ -71,8 +72,8 @@ Future<String?> receiveKey(BuildContext context) async {
 }
 
 Future<void> sendKey(BuildContext context, String pem, DeviceKey key) async {
-  if (utf8.encode(pem).length > 1400) {
-    throw Problem('Key exceeds the encrypted QR size limit.');
+  if (utf8.encode(pem).length > 8192) {
+    throw Problem('Key exceeds the 8 KiB encrypted QR size limit.');
   }
   final pair = await scanSshQr(
     context,
@@ -97,7 +98,7 @@ Future<void> sendKey(BuildContext context, String pem, DeviceKey key) async {
       builder: (_) => _Qr(
         box,
         'Scan with your iPhone',
-        'Tap Scan encrypted key on your phone. Confirm this fingerprint before saving.\n\n${key.fingerprint}',
+        'Keep the camera on the code until complete. Compare this fingerprint before saving.\n\n${key.fingerprint}',
         'Done',
       ),
     );
@@ -112,17 +113,26 @@ class _Qr extends StatefulWidget {
 }
 
 class _QrState extends State<_Qr> {
-  late final image = QrImage(
-    QrCode.fromData(
-      data: widget.value,
-      errorCorrectLevel: QrErrorCorrectLevel.M,
-    ),
-  );
+  late final images = SshFrames.split(widget.value)
+      .map(
+        (text) => QrImage(
+          QrCode.fromData(data: text, errorCorrectLevel: QrErrorCorrectLevel.M),
+        ),
+      )
+      .toList();
+  int frame = 0;
+  Timer? animation;
   late final Timer timer;
   late final AppLifecycleListener life;
   @override
   void initState() {
     super.initState();
+    if (images.length > 1) {
+      animation = Timer.periodic(
+        const Duration(milliseconds: 650),
+        (_) => setState(() => frame = (frame + 1) % images.length),
+      );
+    }
     timer = Timer(const Duration(seconds: 90), dismiss);
     life = AppLifecycleListener(onInactive: dismiss, onHide: dismiss);
   }
@@ -135,6 +145,7 @@ class _QrState extends State<_Qr> {
 
   @override
   void dispose() {
+    animation?.cancel();
     timer.cancel();
     life.dispose();
     super.dispose();
@@ -151,8 +162,12 @@ class _QrState extends State<_Qr> {
         children: [
           AspectRatio(
             aspectRatio: 1,
-            child: CustomPaint(painter: QrPainter(image)),
+            child: CustomPaint(painter: QrPainter(images[frame])),
           ),
+          if (images.length > 1)
+            Text(
+              'Frame ${frame + 1} of ${images.length} · repeats automatically',
+            ),
           Text(widget.detail),
         ],
       ),

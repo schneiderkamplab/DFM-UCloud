@@ -13,7 +13,8 @@ def main():
         listener.listen(1)
         port = listener.getsockname()[1]
         with subprocess.Popen(
-            [sys.executable, Path(__file__).with_name("ssh_fixture.py")],
+            [sys.executable, Path(__file__).with_name("ssh_fixture.py"),
+             *(["--rsa"] if "--rsa" in sys.argv[2:] else [])],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE,
         ) as server:
             try:
@@ -29,6 +30,7 @@ def main():
                 subprocess.run([
                     "flutter", "test", "-d", sys.argv[1],
                     f"--dart-define=FIXTURE_PORT={port}",
+                    *(["--dart-define=FIXTURE_RSA=true"] if "--rsa" in sys.argv[2:] else []),
                     *(["--dart-define=UCLOUD_DISPOSABLE_DEVICE=true"]
                       if "--disposable" in sys.argv[2:] else []),
                     "integration_test/apple_ssh_test.dart", "-r", "expanded"

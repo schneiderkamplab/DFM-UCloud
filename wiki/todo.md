@@ -7,6 +7,8 @@ description: Ordered work and acceptance checks.
 
 ## P0 • Prove the Mac read path
 
+- [ ] Verify animated RSA transfer between physical Mac and iPhone cameras using a disposable key. Test partial scans, duplicate frames and re-pairing.
+
 - [ ] Check external approval of 2612.23.3 for public and invited testers.
 
 - [x] Verify processing, compliance and group distribution of 2612.23.3.

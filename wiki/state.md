@@ -5,6 +5,8 @@ description: Implementation and verification evidence.
 ---
 # Current state
 
+**2026-12-23 · RSA and animated key transfer.** On macOS, loopback authentication with a generated RSA-4096 OpenSSH fixture passed plain SSH, tmux and control-mode reattachment after encrypted out-of-order transfer. All 130 Flutter tests, analysis and six Swift tests passed. Apple Vision decoded all ten synthetic frames at 420 pixels. No real identity or UCloud endpoint was used.
+
 **2026-12-23 · TestFlight 1.0.4 (2612.23.3).** Apple finished processing and accepted the OS-only export answer. Both internal groups show Testing. Both external groups show Waiting for Review with automatic notifications enabled. The existing public invitation opens and 1.0.1 is still the newest external build marked Testing.
 
 **2026-12-23 · [1.0.4](https://github.com/schneiderkamplab/DFM-UCloud/releases/tag/v1.0.4).** Published seven downloads and verified all SHA-256 digests and the manifest at `3de46e8`. [GitHub Actions](https://github.com/schneiderkamplab/DFM-UCloud/actions/runs/51419077234) passed shared, Linux, Windows, macOS and Android checks including the emulator. The hosted iOS job was queued at publication. The unsigned iOS ZIP came from a clean local archive of the tag. Seven standard iOS 27 simulator fixtures passed locally. Installed the audited macOS 1.0.4 (5) in Applications. The old 1.0.3 installation contained the Flutter icon. The installed and downloaded 1.0.4 apps passed strict signature and compiled icon checks. Xcode confirmed upload of 1.0.4 (2612.23.3) to the SDU team after the archive, symbols and exported IPA passed audit.

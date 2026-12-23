@@ -212,7 +212,7 @@ class SshConnection {
     } catch (_) {
       _end(switch (_native?.status) {
         'host' => 'Host key verification failed. Check the fingerprint with the provider.',
-        'key' => 'Use an unencrypted OpenSSH Ed25519 or ECDSA PEM key, or an external client.',
+        'key' => 'Use an unencrypted OpenSSH RSA-4096, OpenSSH Ed25519 or ECDSA PEM key, or an external client.',
         'auth' =>
           'SSH authentication failed. Check your username and key or password.',
         'exec' => 'Could not start the remote terminal. Try plain SSH.',

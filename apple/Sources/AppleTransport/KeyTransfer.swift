@@ -22,7 +22,7 @@ struct KeyReceiver {
         guard pairing.hasPrefix(request), pairing.utf8.count == request.count + 44,
               let recipient = Data(base64Encoded: String(pairing.dropFirst(request.count))),
               recipient.count == 32, recipient.base64EncodedString() == pairing.dropFirst(request.count),
-              pem.utf8.count <= 1400 else { throw TransportError.key }
+              pem.utf8.count <= 8192 else { throw TransportError.key }
         _ = try identity(pem)
         let local = Agreement.PrivateKey()
         let sender = local.publicKey.rawRepresentation
@@ -35,9 +35,9 @@ struct KeyReceiver {
 
     func open(_ box: String) throws -> String {
         guard ProcessInfo.processInfo.systemUptime - started < 180,
-              box.hasPrefix(Self.response), box.utf8.count <= 2000,
+              box.hasPrefix(Self.response), box.utf8.count <= 11018,
               let data = Data(base64Encoded: String(box.dropFirst(Self.response.count))),
-              data.count > 60 else { throw TransportError.key }
+              data.count > 60, data.count <= 8252 else { throw TransportError.key }
         let sender = data.prefix(32)
         let key = try Self.derive(secret, Agreement.PublicKey(rawRepresentation: sender),
                                   sender: sender, recipient: secret.publicKey.rawRepresentation)

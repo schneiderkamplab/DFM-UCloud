@@ -31,7 +31,7 @@ final class SSH: NIOSSHClientUserAuthenticationDelegate, NIOSSHClientServerAuthe
         self.rows = rows
         let method: NIOSSHUserAuthenticationOffer.Offer
         if let pem {
-            method = .privateKey(.init(privateKey: try identity(pem)))
+            method = try identity(pem).offer
         } else if let password {
             method = .password(.init(password: password))
         } else { throw TransportError.auth }

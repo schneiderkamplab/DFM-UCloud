@@ -110,7 +110,7 @@ class _KeyManagerState extends State<KeyManager> {
               Text(account, style: Theme.of(context).textTheme.titleLarge),
               const SizedBox(height: 12),
               const Text(
-                'Generate a device key or import an unencrypted OpenSSH Ed25519 or ECDSA PEM private key. Keys stay in Keychain after sign-out.',
+                'Generate a device key or import an unencrypted OpenSSH RSA-4096, OpenSSH Ed25519 or ECDSA PEM private key. Keys stay in Keychain after sign-out.',
               ),
               const SizedBox(height: 12),
               FilledButton.icon(

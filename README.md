@@ -2,7 +2,7 @@
 
 Independent Flutter client for cloud.sdu.dk. Start with the [wiki](wiki/index.md) and [verification status](wiki/state.md).
 
-Use Flutter 3.47.5, Xcode and CocoaPods on Mac. Run `flutter pub get`, `flutter test`, then `flutter run -d macos`. Choose **Explore offline demo** for simulated workspaces and telemetry. Production submissions consume real allocations. Closing the client does not stop jobs.
+Use Flutter 3.47.5, Xcode and CocoaPods on Mac. Run `bash tool/prepare_ssh.sh` to prepare the pinned SwiftNIO SSH dependency on Apple platforms, then `flutter pub get`, `flutter test`, then `flutter run -d macos`. Choose **Explore offline demo** for simulated workspaces and telemetry. Production submissions consume real allocations. Closing the client does not stop jobs.
 
 ## Token sign-in
 
@@ -14,7 +14,7 @@ See the [distribution checklist](wiki/release.md) for signing requirements, nati
 
 ## Release builds
 
-The manual **UCloud release builds** workflow runs analysis, Flutter tests and an isolated MCP check before packaging five targets. It requires no UCloud account or signing secrets. In GitHub Actions, choose **UCloud release builds** and **Run workflow**. The build artifacts expire after seven days. Check the test steps as well as the artifacts. All five platforms run offline clone, storage and navigation fixtures. The workflow renders platform icons from the SVG before packaging. Run `bash tool/icons.sh` before local packaging with librsvg and ImageMagick installed.
+The manual **UCloud release builds** workflow runs analysis, Flutter tests and an isolated MCP check before packaging five targets. It requires no UCloud account or signing secrets. In GitHub Actions, choose **UCloud release builds** and **Run workflow**. The build artifacts expire after seven days. Check the test steps as well as the artifacts. All five platforms run offline clone, storage and navigation fixtures. Apple builds use the reviewed icon catalogs. Other platforms use icons rendered from the SVG in the workflow.
 
 To repeat on a clean test device, run `flutter test -d DEVICE_ID integration_test/platform_test.dart` with an ID from `flutter devices`. Use a fresh profile without saved credentials. For an Android arm64 preview use `UCLOUD_ANDROID_PREVIEW=1 flutter build apk --release --target-platform android-arm64`. Keep the dependency resolution step enabled when switching between test and release builds so Flutter regenerates the correct plugin registry. Android previews use a development signing key.
 

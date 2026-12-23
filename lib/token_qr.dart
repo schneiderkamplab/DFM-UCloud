@@ -5,6 +5,7 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:qr/qr.dart';
 
 import 'cloud.dart';
+import 'ssh/frames.dart';
 
 Future<void> showTokenQr(BuildContext context, WorkspaceToken token) =>
     showTransferQr(context, WorkspaceTransfer([token]));
@@ -145,7 +146,10 @@ String? scannedCode(BarcodeCapture capture, String? prefix) {
       text == null ||
       (prefix == null
           ? WorkspaceTransfer.decode(text) == null
-          : !text.startsWith(prefix) || text.length > 2000)) {
+          : !(text.startsWith(prefix) ||
+                    (prefix == SshFrames.box &&
+                        text.startsWith(SshFrames.prefix))) ||
+                text.length > 2000)) {
     return null;
   }
   return text;
@@ -169,11 +173,25 @@ class _Scan extends StatefulWidget {
 
 class _ScanState extends State<_Scan> {
   bool invalid = false;
+  final frames = SshFrames();
   void detect(BarcodeCapture capture) {
     if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
     final token = scannedCode(capture, widget.prefix);
     if (token != null) {
-      Navigator.pop(context, token);
+      if (widget.prefix == SshFrames.box) {
+        try {
+          final complete = frames.add(token);
+          if (complete == null) {
+            setState(() => invalid = false);
+            return;
+          }
+          Navigator.pop(context, complete);
+        } on FormatException {
+          setState(() => invalid = true);
+        }
+      } else {
+        Navigator.pop(context, token);
+      }
     } else if (!invalid) {
       setState(() => invalid = true);
     }
@@ -198,11 +216,24 @@ class _ScanState extends State<_Scan> {
               ),
             ),
           ),
+          if (frames.total > 0) ...[
+            LinearProgressIndicator(value: frames.received / frames.total),
+            Text('Scanned ${frames.received} of ${frames.total} frames'),
+            TextButton(
+              onPressed: () => setState(() {
+                frames.reset();
+                invalid = false;
+              }),
+              child: const Text('Restart scan'),
+            ),
+          ],
           Padding(
             padding: const EdgeInsets.all(20),
             child: Text(
               invalid
                   ? 'Show one valid UCloud transfer QR code at a time.'
+                  : widget.prefix == SshFrames.box
+                  ? 'Keep the entire code in view. Missing frames repeat automatically.'
                   : widget.prefix != null
                   ? 'Scan only the matching SSH code on your own device.'
                   : 'Scan only a code you revealed on your own device. You can verify the workspace on the next screen.',

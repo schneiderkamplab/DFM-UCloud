@@ -38,10 +38,10 @@ class DeviceKey {
     final value = await keyOperation('publicKey', {'pem': pem});
     if (value == null ||
         !RegExp(
-          r'^(ssh-ed25519|ecdsa-sha2-nistp(256|384|521)) [A-Za-z0-9+/]+=*$',
+          r'^(ssh-rsa|ssh-ed25519|ecdsa-sha2-nistp(256|384|521)) [A-Za-z0-9+/]+=*$',
         ).hasMatch(value)) {
       throw Problem(
-        'Choose an unencrypted OpenSSH Ed25519 or ECDSA PEM private key.',
+        'Choose an unencrypted OpenSSH RSA-4096, OpenSSH Ed25519 or ECDSA PEM private key.',
       );
     }
     return DeviceKey._(value);

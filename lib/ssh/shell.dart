@@ -455,7 +455,7 @@ class _EmbeddedShellState extends State<EmbeddedShell>
         const Text('Using the saved key for this address.'),
       if (useKey && appleTransport)
         const Text(
-          'Use an unencrypted OpenSSH Ed25519 or ECDSA PEM key. For encrypted or RSA keys, choose an external SSH app.',
+          'Use an unencrypted OpenSSH RSA-4096, OpenSSH Ed25519 or ECDSA PEM key. For passphrase-protected keys, choose an external SSH app.',
         )
       else
         TextField(
