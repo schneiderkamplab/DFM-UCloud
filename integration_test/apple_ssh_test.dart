@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/material.dart';
+import 'package:ucloud_app/ssh/viewport.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:ucloud_app/apple_transport.dart';
@@ -130,7 +132,7 @@ void main() {
     final key = await DeviceKey.inspect(await transfer(pem!));
     expect(key.public.startsWith('ecdsa-sha2-nistp256 '), isTrue);
   });
-  test('Apple SSH rejects untrusted host, tests plain SSH, tmux and tmux -CC reattachment', () async {
+  Future<void> checkTerminal(WidgetTester? tester) async {
     expect(appleTransport, isTrue);
     const port = int.fromEnvironment('FIXTURE_PORT');
     expect(port, greaterThan(0));
@@ -150,9 +152,30 @@ void main() {
         isTrue,
       );
       fields.last = base64.encode(utf8.encode(imported));
-      await checkSsh(fields);
+      await checkSsh(
+        fields,
+        prefix: tester == null
+            ? null
+            : (terminal) async {
+                await tester.pumpWidget(
+                  MaterialApp(
+                    home: Scaffold(body: SafeArea(child: KeyBar(terminal))),
+                  ),
+                );
+                await tester.tap(find.text('Ctrl+B'));
+                await tester.pump();
+              },
+      );
     } finally {
       socket.destroy();
     }
-  });
+  }
+
+  const name =
+      'Apple SSH host trust and Ctrl+B in manual, standard and control tmux';
+  if (Platform.isIOS) {
+    testWidgets(name, checkTerminal);
+  } else {
+    test(name, () => checkTerminal(null));
+  }
 }

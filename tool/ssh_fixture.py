@@ -26,12 +26,32 @@ async def _run(home: str) -> None:
     def tmux(*args: str) -> None:
         subprocess.run(base + list(args), env=env, cwd=home, check=True)
 
+    fmt = "uc-session #{session_id} #{session_activity} #{session_windows} #{session_attached} #{session_name}"
+
     async def attach(stream):
         # No client-provided text is evaluated as a command.
+        if stream.command == f"tmux list-sessions -F '{fmt}'":
+            stream.stdout.write(subprocess.check_output(
+                base + ["list-sessions", "-F", fmt], env=env, cwd=home))
+            stream.exit(0)
+            return
         if stream.command is None:
-            command = ["/bin/cat"]
+            # A restricted prompt echoes fixture input and recognizes only tmux.
+            while True:
+                try:
+                    line = await stream.stdin.read(4096)
+                except asyncssh.TerminalSizeChanged:
+                    continue
+                if not line:
+                    return
+                if line.strip() == b"tmux":
+                    break
+                stream.stdout.write(line)
+            command = base + ["attach-session", "-t", "manual"]
         elif stream.command == "tmux new-session -A -s fixture":
             command = base + ["attach-session", "-t", "standard"]
+        elif stream.command == "tmux -CC attach-session -t '$0'":
+            command = base + ["-CC", "attach-session", "-t", "$0"]
         elif stream.command == "tmux -CC new-session -A -s fixture":
             command = base + ["-CC", "attach-session", "-t", "fixture"]
         else:
@@ -59,6 +79,8 @@ async def _run(home: str) -> None:
             except OSError:
                 pass
             loop.remove_reader(master)
+            # Propagate PTY EOF so a detached tmux client ends its SSH channel.
+            stream.exit(process.wait(timeout=3))
 
         loop.add_reader(master, forward)
         try:
@@ -91,8 +113,13 @@ async def _run(home: str) -> None:
     # Each window echoes synthetic input. Never run shell commands from the client.
     tmux("new-session", "-ds", "fixture", "/bin/cat")
     try:
+        tmux("set-option", "-t", "fixture", "default-command", "/bin/cat")
         tmux("new-window", "-t", "fixture", "/bin/cat")
-        tmux("new-session", "-ds", "standard", "/bin/cat")
+        for name in ("standard", "manual"):
+            tmux("new-session", "-ds", name, "/bin/cat")
+            tmux("set-option", "-t", name, "default-command", "/bin/cat")
+            tmux("set-option", "-t", name, "status-left", "#{session_name}-#{window_index}")
+            tmux("set-option", "-t", name, "status-left-length", "24")
         algorithms = {}
         if "--ctr-etm" in sys.argv:
             algorithms = dict(

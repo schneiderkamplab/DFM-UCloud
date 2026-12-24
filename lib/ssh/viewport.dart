@@ -218,11 +218,11 @@ class KeyBar extends StatelessWidget {
   final Terminal terminal;
   const KeyBar(this.terminal, {super.key});
   static const keys = {
+    'Ctrl+B': '\x02',
     'Ctrl+C': '\x03',
     'Esc': '\x1b',
     'Tab': '\t',
     'Ctrl+D': '\x04',
-    'Ctrl+B': '\x02',
     '←': '\x1b[D',
     '↑': '\x1b[A',
     '↓': '\x1b[B',

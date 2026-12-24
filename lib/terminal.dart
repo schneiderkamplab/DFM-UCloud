@@ -298,6 +298,10 @@ class _TerminalDialogState extends State<TerminalDialog> {
               const Text(
                 'Rejoin this session or create it if missing. Requires tmux on the job. The session ends when the job stops.',
               ),
+              if (external == null)
+                const Text(
+                  'You can also browse existing sessions after entering your SSH credentials.',
+                ),
               if (mode == ShellMode.integrated)
                 const Text('Use control mode only with a trusted host.'),
             ],

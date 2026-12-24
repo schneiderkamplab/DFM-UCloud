@@ -7,6 +7,9 @@ description: Ordered work and acceptance checks.
 
 ## P0 • Prove the Mac read path
 
+- [x] Verify embedded tmux window creation, splits, pane selection, zoom and detach with an isolated server.
+- [ ] Verify the tmux menu and prefix shortcuts with a physical phone keyboard against a disposable session.
+
 - [x] Verify past job selection, editing and confirmation with synthetic job history on desktop and phone layouts.
 
 - [ ] Verify animated RSA transfer between physical Mac, iPhone and Android cameras using a disposable key. Check camera-free transfer to and from Windows and Linux. Test partial scans, duplicate frames and re-pairing.

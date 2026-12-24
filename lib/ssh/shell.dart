@@ -14,6 +14,9 @@ import '../ssh_target.dart';
 import 'connection.dart';
 import 'diagnostics.dart';
 import 'viewport.dart';
+import 'tmux.dart';
+import 'sessions.dart';
+import 'preferences.dart';
 
 class EmbeddedShell extends StatefulWidget {
   final SshTarget target;
@@ -52,6 +55,7 @@ class _EmbeddedShellState extends State<EmbeddedShell>
   final formScroll = ScrollController(keepScrollOffset: false);
   String? error;
   SshConnection? link;
+  TmuxSession? attached;
   ShellIdentity? keys;
   Timer? retry, watch;
   late final hostId = sha256.convert(
@@ -252,7 +256,11 @@ class _EmbeddedShellState extends State<EmbeddedShell>
     reconnect();
   }
 
-  Future<void> connect({bool rejoin = false}) async {
+  Future<void> connect({
+    bool rejoin = false,
+    bool browse = false,
+    TmuxSession? existing,
+  }) async {
     retry?.cancel();
     if (busy) return;
     FocusManager.instance.primaryFocus?.unfocus();
@@ -277,6 +285,7 @@ class _EmbeddedShellState extends State<EmbeddedShell>
     String? pem;
     try {
       if (!rejoin) {
+        attached = existing;
         keys = null;
         if (useKey) {
           pem = selected != null
@@ -317,10 +326,23 @@ class _EmbeddedShellState extends State<EmbeddedShell>
         cols: cols,
         rows: rows,
         ended: finish,
+        notice: (message) {
+          if (!mounted) return;
+          ScaffoldMessenger.of(context)
+              .showSnackBar(SnackBar(content: Text(message)));
+        },
         changed: () {
           if (!mounted) return;
           if (busy) {
             if (!rejoin) {
+              if (attached case final session?) {
+                unawaited(
+                  TerminalPreferences(
+                    widget.account,
+                    widget.jobId,
+                  ).save(null, widget.mode, session.name),
+                );
+              }
               unawaited(saveSetting('ssh.grid', '${cols}x$rows'));
               unawaited(
                 saveSetting(
@@ -353,11 +375,32 @@ class _EmbeddedShellState extends State<EmbeddedShell>
           finish('Job or SSH address changed.', false);
         }
       });
+      List<TmuxSession>? sessions;
       await connection.connect(
         user.text.trim(),
         keys,
         useKey ? null : secret.text,
+        existing: attached,
+        onSessions: browse ? (result) => sessions = result : null,
       );
+      if (!mounted || !browse || link != connection || sessions == null) return;
+      watch?.cancel();
+      if (sessions!.isEmpty) {
+        return finish(
+          'No tmux sessions found. Check that tmux is installed or connect with a session name.',
+          false,
+        );
+      }
+      final choice = await showDialog<TmuxSession>(
+        context: context,
+        builder: (_) => SessionPicker(sessions!),
+      );
+      if (!mounted || link != connection) return;
+      setState(() {
+        link = null;
+        busy = false;
+      });
+      if (choice != null) await connect(existing: choice);
     } catch (_) {
       link?.close();
       log.add(SshEvent.failed);
@@ -565,6 +608,12 @@ class _EmbeddedShellState extends State<EmbeddedShell>
           'If interrupted, SSH will try to rejoin once while this screen is open.',
         ),
       const SizedBox(height: 12),
+      if (widget.mode != ShellMode.plain)
+        OutlinedButton.icon(
+          onPressed: () => connect(browse: true),
+          icon: const Icon(Icons.list_alt),
+          label: const Text('Browse existing tmux sessions'),
+        ),
       FilledButton(onPressed: () => connect(), child: const Text('Connect')),
       TextButton(
         onPressed: forget,
@@ -588,7 +637,13 @@ class _EmbeddedShellState extends State<EmbeddedShell>
       appBar: compact
           ? null
           : AppBar(
-              title: Text(live ? widget.target.host : 'SSH connection'),
+              title: Text(
+                control?.prefix == true
+                    ? 'Ctrl+B · tmux'
+                    : live
+                    ? widget.target.host
+                    : 'SSH connection',
+              ),
               actions: [
                 if (live)
                   IconButton(
@@ -596,33 +651,7 @@ class _EmbeddedShellState extends State<EmbeddedShell>
                     onPressed: showLog,
                     icon: const Icon(Icons.receipt_long_outlined),
                   ),
-                if (control != null)
-                  PopupMenuButton<String>(
-                    tooltip: 'tmux windows and panes',
-                    icon: const Icon(Icons.view_quilt_outlined),
-                    onSelected: (id) {
-                      if (id == 'refresh') {
-                        control.refresh();
-                        return;
-                      }
-                      final pane = control.panes
-                          .where((p) => p.id == id)
-                          .firstOrNull;
-                      if (pane != null) control.select(pane);
-                    },
-                    itemBuilder: (_) => [
-                      for (final p in control.panes)
-                        CheckedPopupMenuItem(
-                          value: p.id,
-                          checked: p.id == control.selected?.id,
-                          child: Text(p.label),
-                        ),
-                      const PopupMenuItem(
-                        value: 'refresh',
-                        child: Text('Refresh panes'),
-                      ),
-                    ],
-                  ),
+                if (live) TmuxMenu(control, c!.input),
                 if (live)
                   IconButton(
                     tooltip: 'Disconnect',
@@ -651,10 +680,72 @@ class _EmbeddedShellState extends State<EmbeddedShell>
                       },
                     ),
                   ),
-                  if (!isDesktopShell) Material(child: KeyBar(c.terminal)),
+                  if (!isDesktopShell || compact)
+                    Material(
+                      child: Row(
+                        children: [
+                          if (compact) TmuxMenu(control, c.input),
+                          if (!isDesktopShell)
+                            Expanded(child: KeyBar(c.terminal)),
+                        ],
+                      ),
+                    ),
                 ],
               ),
       ),
     );
   }
+}
+
+class TmuxMenu extends StatelessWidget {
+  const TmuxMenu(this.control, this.input, {super.key});
+  final TmuxControl? control;
+  final void Function(String) input;
+
+  @override
+  Widget build(BuildContext context) => PopupMenuButton<Object>(
+    tooltip: 'tmux windows and panes',
+    icon: const Icon(Icons.view_quilt_outlined),
+    onSelected: (item) {
+      final control = this.control;
+      if (control == null) {
+        if (item is TmuxAction) input('\x02${item.key}');
+        return;
+      }
+      control.prefix = false;
+      if (item is TmuxAction) {
+        control.perform(item);
+      } else if (item is Pane) {
+        control.select(item);
+      } else {
+        control.refresh();
+      }
+    },
+    itemBuilder: (_) => [
+      if (control == null)
+        const PopupMenuItem<Object>(
+          enabled: false,
+          child: Text('Sends Ctrl+B shortcuts. Use only inside tmux.'),
+        ),
+      for (final action in TmuxAction.values)
+        PopupMenuItem<Object>(
+          value: action,
+          enabled: control == null || control?.selected != null,
+          child: Text(action.label),
+        ),
+      if (control case final control?) ...[
+        const PopupMenuDivider(),
+        for (final pane in control.panes)
+          CheckedPopupMenuItem<Object>(
+            value: pane,
+            checked: pane.id == control.selected?.id,
+            child: Text(pane.label),
+          ),
+        const PopupMenuItem<Object>(
+          value: 'refresh',
+          child: Text('Refresh panes'),
+        ),
+      ],
+    ],
+  );
 }

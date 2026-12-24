@@ -9,6 +9,7 @@ import 'package:dartssh2/dartssh2.dart';
 
 import '../ssh_target.dart';
 import 'tmux.dart';
+import 'sessions.dart';
 import 'portable_keys.dart';
 import 'keyboard.dart';
 import '../apple_transport.dart';
@@ -31,6 +32,7 @@ String hostFingerprint(List<int> blob) =>
 
 class SshConnection {
   final SshLog? log;
+  final void Function(String)? notice;
   final SshTarget target;
   final ShellMode mode;
   final String session;
@@ -49,6 +51,7 @@ class SshConnection {
 
   SshConnection({
     this.log,
+    this.notice,
     required this.target,
     required this.mode,
     required this.session,
@@ -107,9 +110,13 @@ class SshConnection {
   Future<void> connect(
     String user,
     ShellIdentity? identity,
-    String? password,
-  ) async {
-    final remote = SshTarget.remote(mode, session);
+    String? password, {
+    TmuxSession? existing,
+    void Function(List<TmuxSession>)? onSessions,
+  }) async {
+    final remote = onSessions != null
+        ? TmuxSession.query
+        : existing?.attach(mode) ?? SshTarget.remote(mode, session);
     try {
       if (!current()) return _end('Job or SSH address changed.');
       log?.add(SshEvent.connecting);
@@ -174,26 +181,41 @@ class SshConnection {
         );
         output = channel.stdout.cast<List<int>>();
       }
+      if (onSessions != null) {
+        final sessions = await TmuxSession.read(output)
+            .timeout(const Duration(seconds: 10));
+        if (_closed || !current()) return _end('Job or SSH address changed.');
+        log?.add(SshEvent.closed);
+        close();
+        onSessions(sessions);
+        return;
+      }
       terminal.resize(cols, rows);
       terminal.onOutput = input;
       connected = true;
       log?.add(SshEvent.ready);
       if (mode == ShellMode.integrated) {
         bool sized = false;
-        final controller = control = TmuxControl(_write, terminal.write, () {
-          if (_closed) return;
-          if (!sized) {
-            sized = true;
-            control!.resize(cols, rows);
-          }
-          final p = control!.selected;
-          if (p != null &&
-              (terminal.viewWidth != p.width ||
-                  terminal.viewHeight != p.height)) {
-            terminal.resize(p.width, p.height);
-          }
-          changed();
-        }, _end);
+        final controller = control = TmuxControl(
+          _write,
+          terminal.write,
+          () {
+            if (_closed) return;
+            if (!sized) {
+              sized = true;
+              control!.resize(cols, rows);
+            }
+            final p = control!.selected;
+            if (p != null &&
+                (terminal.viewWidth != p.width ||
+                    terminal.viewHeight != p.height)) {
+              terminal.resize(p.width, p.height);
+            }
+            changed();
+          },
+          _end,
+          notice: notice,
+        );
         changed();
         await for (final line
             in output
@@ -215,9 +237,18 @@ class SshConnection {
       final status = _native?.status ?? _channel?.exitCode;
       if (status is int && status != 0 && remote.isNotEmpty ||
           control?.ready == false) {
-        _end('Could not start tmux. Try plain SSH.');
+        _end(
+          existing == null
+              ? 'Could not start tmux. Try plain SSH.'
+              : 'Could not attach. Refresh the tmux session list.',
+        );
       } else {
-        final lost = status is! int && _channel?.exitSignal == null;
+        // tmux may confirm detachment before the SSH server closes without
+        // an exit status. Never auto-reattach after that confirmation.
+        final lost =
+            control?.exited != true &&
+            status is! int &&
+            _channel?.exitSignal == null;
         _end(lost ? 'SSH interrupted.' : 'Session ended.', lost);
       }
     } catch (error) {

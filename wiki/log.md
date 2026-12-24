@@ -2,6 +2,10 @@
 
 ## 2026-12-24
 
+* Added [embedded tmux commands and session discovery](dashboard.md) and verified them with isolated [SSH fixtures](state.md).
+
+* Verified both external groups were waiting for review after Apple accepted [1.0.8](state.md).
+
 * Completed [1.0.8 TestFlight compliance](state.md) and verified both internal groups. Apple blocked external submission at the daily limit.
 
 * Published [1.0.8](state.md) for all five clients, installed the verified macOS build and uploaded the audited iOS build to Apple.

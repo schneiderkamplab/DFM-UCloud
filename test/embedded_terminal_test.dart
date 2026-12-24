@@ -14,6 +14,7 @@ import 'package:ucloud_app/ssh/keyboard.dart';
 import 'package:ucloud_app/ssh/external.dart';
 import 'package:ucloud_app/ssh/shell.dart';
 import 'package:ucloud_app/ssh/tmux.dart';
+import 'package:ucloud_app/ssh/sessions.dart';
 import 'package:ucloud_app/ssh/viewport.dart';
 import 'package:ucloud_app/ssh_target.dart';
 import 'package:xterm/xterm.dart';
@@ -149,10 +150,101 @@ void main() {
     expect(sent.last, 'send-keys -H -t %7 61 3b 0a\n');
     reply([]);
     tmux.select(tmux.panes.first);
+    expect(sent.last, 'select-window -t %1\n');
+    reply([]);
+    expect(sent.last, 'select-pane -t %1\n');
+    reply([]);
+    reply(['%1 0 0 90 30 1 2 11', '%7 1 0 80 25 0 0 00']);
+    expect(sent.last, 'capture-pane -pe -t %1\n');
     reply(['%output %7 text']);
     expect(out.toString(), contains('%output %7 text'));
     tmux.resize(110, 35);
     expect(sent.last, 'refresh-client -C 110x35\n');
+    reply([]);
+    tmux.perform(TmuxAction.detach);
+    expect(sent.last, 'detach-client\n');
+    expect(tmux.exited, isFalse);
+    reply([]);
+    expect(tmux.exited, isTrue);
+  });
+  testWidgets(
+    'tmux menu, mobile prefix and rejected actions keep the shell usable',
+    (t) async {
+      final sent = <String>[], notices = <String>[];
+      final control = TmuxControl(
+        sent.add,
+        (_) {},
+        () {},
+        fail,
+        notice: notices.add,
+      );
+      void reply([String? line, bool error = false]) {
+        control.line('%begin 1 2 1');
+        if (line != null) control.line(line);
+        control.line(error ? '%error 1 2 1' : '%end 1 2 1');
+      }
+
+      reply();
+      reply('%1 0 0 90 30 1 2 11');
+      reply();
+      final terminal = ShellTerminal()..onOutput = control.input;
+      await t.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Column(
+              children: [TmuxMenu(control, control.input), KeyBar(terminal)],
+            ),
+          ),
+        ),
+      );
+      await t.tap(find.byTooltip('tmux windows and panes'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('New window'));
+      await t.pumpAndSettle();
+      expect(sent.last, 'new-window\n');
+      reply('private fixture error', true);
+      expect(notices.single, isNot(contains('private')));
+      expect(sent.last, startsWith('list-panes'));
+      reply('%1 0 0 90 30 1 2 11');
+      await t.tap(find.text('Ctrl+B'));
+      expect(control.prefix, isTrue);
+      terminal.textInput('c');
+      expect(sent.last, 'new-window\n');
+      reply();
+      reply('%1 0 0 90 30 1 2 00');
+      final before = sent.length;
+      control.input('\x02');
+      control.input('c; kill-server');
+      expect(sent.length, before);
+      control.input('\x02');
+      control.input('\x02');
+      expect(sent.last, 'send-keys -H -t %1 02\n');
+    },
+  );
+  testWidgets('existing sessions rank by activity and attach by numeric ID', (
+    t,
+  ) async {
+    final sessions = await TmuxSession.read(
+      Stream.value(
+        utf8.encode(
+          'banner\r\nuc-session \$8 111 2 0 old\r\nuc-session \$2 999 3 1 latest; example\r\nuc-session \$x 999 1 1 bad\r\n',
+        ),
+      ),
+    );
+    expect(sessions.map((s) => s.name), ['latest; example', 'old']);
+    expect(
+      sessions.first.attach(ShellMode.integrated),
+      "tmux -CC attach-session -t '\$2'",
+    );
+    expect(
+      sessions.first.attach(ShellMode.tmux),
+      "tmux attach-session -t '\$2'",
+    );
+    await t.pumpWidget(MaterialApp(home: SessionPicker(sessions)));
+    expect(
+      t.getTopLeft(find.text('latest; example')).dy,
+      lessThan(t.getTopLeft(find.text('old')).dy),
+    );
   });
   test('tmux errors never expose raw provider text', () {
     final errors = <String>[];
@@ -259,6 +351,20 @@ void main() {
     t.testTextInput.enterText('  a');
     await t.pump();
     expect(output.toString(), endsWith('\x01'));
+    await t.tap(find.text('Ctrl+B'));
+    await t.pump();
+    expect(t.testTextInput.isVisible, true);
+    t.testTextInput.enterText('  c');
+    await t.pump();
+    expect(output.toString(), endsWith('\x02c'));
+    await t.pumpWidget(
+      MaterialApp(home: Scaffold(body: TmuxMenu(null, output.write))),
+    );
+    await t.tap(find.byTooltip('tmux windows and panes'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Next window'));
+    await t.pumpAndSettle();
+    expect(output.toString(), endsWith('\x02n'));
   });
   testWidgets(
     'Embedded login restores method and username only for this account, job and endpoint',
