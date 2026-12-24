@@ -2,6 +2,8 @@
 
 ## 2026-12-24
 
+* Published [1.0.9](state.md) for all five platforms on GitHub and installed the audited Mac build. The iOS archive passed verification. Distribution export awaits Xcode account access.
+
 * Added [embedded tmux commands and session discovery](dashboard.md) and verified them with isolated [SSH fixtures](state.md).
 
 * Verified both external groups were waiting for review after Apple accepted [1.0.8](state.md).
