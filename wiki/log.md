@@ -2,6 +2,8 @@
 
 ## 2026-12-24
 
+* Completed [1.0.8 TestFlight compliance](state.md) and verified both internal groups. Apple blocked external submission at the daily limit.
+
 * Published [1.0.8](state.md) for all five clients, installed the verified macOS build and uploaded the audited iOS build to Apple.
 
 * Added [Apple SSH support for AES-CTR with encrypt-then-MAC](release.md) and specific negotiation errors. Verified the new cipher path with [loopback fixtures](state.md).
