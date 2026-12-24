@@ -2,6 +2,8 @@
 
 ## 2026-12-24
 
+* Published [1.0.7](state.md), verified the release downloads, installed the audited Mac app and uploaded the signed iOS build to Apple.
+
 * Added [SSH failure guidance and a private connection log](dashboard.md) and fixed waiting after a rejected authentication offer on Apple clients. See [fixture evidence and remaining device checks](state.md).
 
 ## 2026-12-23
