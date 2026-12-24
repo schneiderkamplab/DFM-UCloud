@@ -10,6 +10,10 @@ import 'package:ucloud_app/ssh/frames.dart';
 import 'package:ucloud_app/ssh/transfer.dart';
 import 'package:ucloud_app/ssh/portable_keys.dart';
 
+import 'package:ucloud_app/ssh/connection.dart';
+import 'package:ucloud_app/ssh/diagnostics.dart';
+import 'package:ucloud_app/ssh_target.dart';
+
 import '../tool/check_ssh.dart';
 
 Future<String> transfer(String pem) async {
@@ -70,6 +74,56 @@ Future<String> transfer(String pem) async {
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  test(
+    'Apple SSH distinguishes refusal from disconnection before trust',
+    () async {
+      final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      final target = SshTarget.parse('ssh -p ${server.port} 127.0.0.1')!;
+      server.listen((socket) => socket.destroy());
+      Future<void> check(String prefix) async {
+        String? failure;
+        var prompted = false;
+        final log = SshLog()..begin(useKey: false, retry: false);
+        final connection = SshConnection(
+          log: log,
+          target: target,
+          mode: ShellMode.plain,
+          session: 'fixture',
+          current: () => true,
+          verify: (_) async {
+            prompted = true;
+            return false;
+          },
+          changed: () {},
+          ended: (message, _) => failure = message,
+          cols: 80,
+          rows: 24,
+        );
+        try {
+          await connection
+              .connect('fixture', null, 'unused')
+              .timeout(const Duration(seconds: 8));
+          expect(prompted, isFalse);
+          expect(log.text, isNot(contains('unused')));
+          expect(log.text, isNot(contains('127.0.0.1')));
+          expect(
+            log.text.contains(SshEvent.tcp.label),
+            prefix.startsWith('SSH handshake'),
+          );
+          expect(failure, startsWith(prefix));
+        } finally {
+          connection.close();
+        }
+      }
+
+      try {
+        await check('SSH handshake failed');
+      } finally {
+        await server.close();
+      }
+      await check('Could not reach');
+    },
+  );
   test('Device key generation and single-use encrypted pairing', () async {
     await transfer(await generatePortableKey());
     final pem = await keyOperation('generateKey');

@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ucloud_app/ssh/connection.dart';
+import 'package:ucloud_app/ssh/diagnostics.dart';
 import 'package:ucloud_app/ssh/keyboard.dart';
 import 'package:ucloud_app/ssh/external.dart';
 import 'package:ucloud_app/ssh/shell.dart';
@@ -21,6 +22,18 @@ import 'terminal_surface.dart';
 
 void main() {
   terminalSurfaceTest();
+  test('SSH log accepts only known failures and resets on manual retry', () {
+    final log = SshLog()..begin(useKey: true, retry: false);
+    expect(SshEvent.failure('key'), SshEvent.invalidKey);
+    expect(SshEvent.failure('ssh'), SshEvent.protocol);
+    expect(SshEvent.failure('ready'), SshEvent.failed);
+    log.add(SshEvent.failure('synthetic sensitive text'));
+    log.begin(useKey: true, retry: true);
+    expect(log.text, contains('Attempt ended'));
+    expect(log.text, isNot(contains('sensitive')));
+    log.begin(useKey: false, retry: false);
+    expect(log.text, isNot(contains('Attempt ended')));
+  });
   final target = SshTarget.parse('ssh -p 2222 me@fixture.invalid')!;
   test('Desktop OpenSSH handoffs use fixed executable paths and validated arguments', () async {
     final request = ExternalSsh(target, ShellMode.tmux, 'check');
@@ -297,6 +310,42 @@ void main() {
       expect(find.text('me'), findsOneWidget);
     },
   );
+  testWidgets('Failed SSH setup offers a private in-memory log', (t) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    await t.pumpWidget(
+      MaterialApp(
+        home: EmbeddedShell(
+          target: target,
+          account: 'fixture',
+          jobId: '42',
+          mode: ShellMode.plain,
+          session: 'fixture',
+          current: () => true,
+        ),
+      ),
+    );
+    await t.pumpAndSettle();
+    await t.drag(find.byType(ListView), const Offset(0, -400));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Connect'));
+    await t.pumpAndSettle();
+    expect(find.text('Enter a private key.'), findsOneWidget);
+    await t.tap(find.text('View SSH log'));
+    await t.pumpAndSettle();
+    final log = t
+        .widget<SelectableText>(
+          find.descendant(
+            of: find.byType(AlertDialog),
+            matching: find.byType(SelectableText),
+          ),
+        )
+        .data!;
+    expect(log, contains('Key could not be loaded'));
+    expect(log, isNot(contains('fixture')));
+    await t.tap(find.text('Close'));
+    await t.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
+  });
   testWidgets('stored grid and minimum validation without connecting', (
     t,
   ) async {

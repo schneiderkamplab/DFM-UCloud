@@ -12,6 +12,7 @@ import 'identities.dart';
 
 import '../ssh_target.dart';
 import 'connection.dart';
+import 'diagnostics.dart';
 import 'viewport.dart';
 
 class EmbeddedShell extends StatefulWidget {
@@ -47,6 +48,8 @@ class _EmbeddedShellState extends State<EmbeddedShell>
       busy = false,
       background = false;
   bool lost = false, retried = false;
+  final log = SshLog();
+  final formScroll = ScrollController(keepScrollOffset: false);
   String? error;
   SshConnection? link;
   ShellIdentity? keys;
@@ -253,6 +256,7 @@ class _EmbeddedShellState extends State<EmbeddedShell>
     retry?.cancel();
     if (busy) return;
     FocusManager.instance.primaryFocus?.unfocus();
+    if (formScroll.hasClients) formScroll.jumpTo(0);
     if (user.text.trim().isEmpty ||
         cols < 40 ||
         cols > 300 ||
@@ -269,6 +273,7 @@ class _EmbeddedShellState extends State<EmbeddedShell>
       lost = false;
       retried = rejoin;
     });
+    log.begin(useKey: useKey, retry: rejoin);
     String? pem;
     try {
       if (!rejoin) {
@@ -281,6 +286,7 @@ class _EmbeddedShellState extends State<EmbeddedShell>
               : keyText.text.trim();
           if (!mounted) return;
           if (pem == null || pem.isEmpty) {
+            log.add(SshEvent.invalidKey);
             return finish('Enter a private key.', false);
           }
           try {
@@ -289,17 +295,20 @@ class _EmbeddedShellState extends State<EmbeddedShell>
               selected != null || secret.text.isEmpty ? null : secret.text,
             );
           } catch (_) {
+            log.add(SshEvent.invalidKey);
             return finish(
               'Cannot read this SSH key. Check its format and passphrase.',
               false,
             );
           }
         } else if (secret.text.isEmpty) {
+          log.add(SshEvent.failed);
           return finish('Enter an SSH password.', false);
         }
       }
       if (!mounted) return;
       final connection = link = SshConnection(
+        log: log,
         target: widget.target,
         mode: widget.mode,
         session: widget.session,
@@ -351,6 +360,7 @@ class _EmbeddedShellState extends State<EmbeddedShell>
       );
     } catch (_) {
       link?.close();
+      log.add(SshEvent.failed);
       finish('Could not open SSH or access secure storage.', false);
     }
   }
@@ -381,12 +391,65 @@ class _EmbeddedShellState extends State<EmbeddedShell>
     for (final c in [user, secret, keyText, width, height]) {
       c.dispose();
     }
+    formScroll.dispose();
     super.dispose();
   }
 
+  void showLog() {
+    showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('SSH log'),
+        scrollable: true,
+        content: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Elapsed time and connection steps only. Cleared on the next manual attempt or when you leave this screen.',
+            ),
+            const Divider(),
+            SelectableText(log.text),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget form() => ListView(
+    controller: formScroll,
     padding: const EdgeInsets.all(18),
     children: [
+      if (error != null)
+        Card(
+          margin: const EdgeInsets.only(bottom: 16),
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Semantics(
+                  liveRegion: true,
+                  child: Text(
+                    error!,
+                    style: Theme.of(context).textTheme.titleSmall,
+                  ),
+                ),
+                if (!log.isEmpty)
+                  TextButton.icon(
+                    onPressed: showLog,
+                    icon: const Icon(Icons.receipt_long_outlined),
+                    label: const Text('View SSH log'),
+                  ),
+              ],
+            ),
+          ),
+        ),
       Text(
         widget.target.endpoint,
         style: Theme.of(context).textTheme.titleMedium,
@@ -502,14 +565,6 @@ class _EmbeddedShellState extends State<EmbeddedShell>
           'If interrupted, SSH will try to rejoin once while this screen is open.',
         ),
       const SizedBox(height: 12),
-      if (error != null)
-        Padding(
-          padding: const EdgeInsets.symmetric(vertical: 12),
-          child: Text(
-            error!,
-            style: TextStyle(color: Theme.of(context).colorScheme.error),
-          ),
-        ),
       FilledButton(onPressed: () => connect(), child: const Text('Connect')),
       TextButton(
         onPressed: forget,
@@ -535,6 +590,12 @@ class _EmbeddedShellState extends State<EmbeddedShell>
           : AppBar(
               title: Text(live ? widget.target.host : 'SSH connection'),
               actions: [
+                if (live)
+                  IconButton(
+                    tooltip: 'View SSH log',
+                    onPressed: showLog,
+                    icon: const Icon(Icons.receipt_long_outlined),
+                  ),
                 if (control != null)
                   PopupMenuButton<String>(
                     tooltip: 'tmux windows and panes',

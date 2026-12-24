@@ -17,6 +17,8 @@ final class SSH: NIOSSHClientUserAuthenticationDelegate, NIOSSHClientServerAuthe
     private var parent: Channel?
     private var child: Channel?
     private var stopped = false
+    private var authenticated = false
+    private var rejected = false
     private var timer: Scheduled<Void>?
     private let emit: Emit
     private let command: String
@@ -65,6 +67,12 @@ final class SSH: NIOSSHClientUserAuthenticationDelegate, NIOSSHClientServerAuthe
     func nextAuthenticationType(availableMethods: NIOSSHAvailableUserAuthenticationMethods,
                                 nextChallengePromise: EventLoopPromise<NIOSSHUserAuthenticationOffer?>) {
         guard !stopped, challenge == nil, verified != nil, let offer else {
+            // The server requested another method after our only offer.
+            // Avoid closing the channel inside the NIO authentication callback.
+            if !stopped && offer == nil {
+                rejected = true
+                loop.execute { self.finish("auth") }
+            }
             nextChallengePromise.succeed(nil)
             return
         }
@@ -78,7 +86,6 @@ final class SSH: NIOSSHClientUserAuthenticationDelegate, NIOSSHClientServerAuthe
             ClientBootstrap(group: self.loop).connectTimeout(.seconds(15)).channelInitializer { channel in
                 channel.eventLoop.makeCompletedFuture {
                     guard !self.stopped else { throw TransportError.invalid }
-                    self.parent = channel
                     let handler = NIOSSHHandler(role: .client(.init(userAuthDelegate: self, serverAuthDelegate: self)),
                                                 allocator: channel.allocator, inboundChildChannelInitializer: nil)
                     try channel.pipeline.syncOperations.addHandler(handler)
@@ -88,6 +95,8 @@ final class SSH: NIOSSHClientUserAuthenticationDelegate, NIOSSHClientServerAuthe
                 do {
                     let channel = try result.get()
                     guard !self.stopped else { channel.close(promise: nil); return }
+                    self.parent = channel
+                    self.emit("tcp", nil)
                     channel.closeFuture.whenComplete { _ in self.finish("closed") }
                     let handler = try channel.pipeline.syncOperations.handler(type: NIOSSHHandler.self)
                     let promise = self.loop.makePromise(of: Channel.self)
@@ -98,7 +107,7 @@ final class SSH: NIOSSHClientUserAuthenticationDelegate, NIOSSHClientServerAuthe
                             try child.pipeline.syncOperations.addHandler(TerminalHandler(session: self))
                         }
                     }
-                    promise.futureResult.whenFailure { _ in self.finish("auth") }
+                    promise.futureResult.whenFailure { error in self.failed(error) }
                 } catch { self.finish("connect") }
             }
         }
@@ -143,6 +152,19 @@ final class SSH: NIOSSHClientUserAuthenticationDelegate, NIOSSHClientServerAuthe
 
     func close() { loop.execute { self.finish("closed") } }
 
+    fileprivate func didAuthenticate() {
+        authenticated = true
+        emit("authenticated", nil)
+    }
+
+    fileprivate func failed(_ error: Error) {
+        if let ssh = error as? NIOSSHError, ssh.type == .keyExchangeNegotiationFailure {
+            finish("negotiation")
+        } else {
+            finish("ssh")
+        }
+    }
+
     fileprivate func finish(_ reason: String, status: Int? = nil) {
         guard !stopped else { return }
         stopped = true
@@ -155,15 +177,26 @@ final class SSH: NIOSSHClientUserAuthenticationDelegate, NIOSSHClientServerAuthe
         parent?.close(promise: nil)
         child = nil
         parent = nil
-        emit("end", status as Any? ?? reason)
+        let code: String
+        if rejected { code = "auth" }
+        else if reason == "closed" || reason == "ssh" {
+            if verified == nil { code = "handshake" }
+            else if !authenticated { code = "authClosed" }
+            else { code = reason }
+        } else { code = reason }
+        emit("end", status as Any? ?? code)
     }
 }
 
 private final class FailureHandler: ChannelInboundHandler {
     typealias InboundIn = Any
+    func userInboundEventTriggered(context: ChannelHandlerContext, event: Any) {
+        if event is UserAuthSuccessEvent { session.didAuthenticate() }
+        context.fireUserInboundEventTriggered(event)
+    }
     let session: SSH
     init(session: SSH) { self.session = session }
-    func errorCaught(context: ChannelHandlerContext, error: Error) { session.finish("ssh") }
+    func errorCaught(context: ChannelHandlerContext, error: Error) { session.failed(error) }
 }
 
 private final class TerminalHandler: ChannelInboundHandler {
@@ -184,11 +217,11 @@ private final class TerminalHandler: ChannelInboundHandler {
         case is ChannelSuccessEvent:
             if started { session.ready() }
             else { started = true; session.run(context.channel) }
-        case is ChannelFailureEvent: session.finish("exec")
+        case is ChannelFailureEvent: session.finish(started ? "exec" : "pty")
         case let exit as SSHChannelRequestEvent.ExitStatus: status = exit.exitStatus
         default: context.fireUserInboundEventTriggered(event)
         }
     }
-    func errorCaught(context: ChannelHandlerContext, error: Error) { session.finish("ssh") }
+    func errorCaught(context: ChannelHandlerContext, error: Error) { session.failed(error) }
     func channelInactive(context: ChannelHandlerContext) { session.finish("closed", status: status) }
 }

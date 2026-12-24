@@ -1,5 +1,9 @@
 # Directory Update Log
 
+## 2026-12-24
+
+* Added [SSH failure guidance and a private connection log](dashboard.md) and fixed waiting after a rejected authentication offer on Apple clients. See [fixture evidence and remaining device checks](state.md).
+
 ## 2026-12-23
 
 * Completed [TestFlight 1.0.6 export compliance](state.md), verified internal testing, submitted both external groups and checked the public invitation.

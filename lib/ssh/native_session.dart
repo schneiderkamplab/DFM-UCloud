@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import '../apple_transport.dart';
+import 'diagnostics.dart';
 import '../ssh_target.dart';
 
 class NativeSession {
@@ -11,9 +12,13 @@ class NativeSession {
   Object? status;
   bool _closed = false;
 
-  NativeSession(Future<bool> Function(String) verify) {
+  NativeSession(Future<bool> Function(String) verify, [SshLog? log]) {
     _call = AppleCall((event, value) async {
       switch (event) {
+        case 'tcp':
+          log?.add(SshEvent.tcp);
+        case 'authenticated':
+          log?.add(SshEvent.authenticated);
         case 'verify':
           var ok = false;
           try {

@@ -1,5 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
+
+import 'diagnostics.dart';
 
 import 'package:crypto/crypto.dart';
 import 'package:dartssh2/dartssh2.dart';
@@ -27,6 +30,7 @@ String hostFingerprint(List<int> blob) =>
     'SHA256:${base64.encode(sha256.convert(blob).bytes).replaceAll('=', '')}';
 
 class SshConnection {
+  final SshLog? log;
   final SshTarget target;
   final ShellMode mode;
   final String session;
@@ -44,6 +48,7 @@ class SshConnection {
   int cols, rows;
 
   SshConnection({
+    this.log,
     required this.target,
     required this.mode,
     required this.session,
@@ -107,11 +112,18 @@ class SshConnection {
     final remote = SshTarget.remote(mode, session);
     try {
       if (!current()) return _end('Job or SSH address changed.');
-      Future<bool> check(String pin) async =>
-          !_closed && current() && await verify(pin) && !_closed && current();
+      log?.add(SshEvent.connecting);
+      Future<bool> check(String pin) async {
+        log?.add(SshEvent.verify);
+        final accepted =
+            !_closed && current() && await verify(pin) && !_closed && current();
+        if (accepted) log?.add(SshEvent.trusted);
+        return accepted;
+      }
+
       final Stream<List<int>> output;
       if (appleTransport) {
-        final native = _native = NativeSession(check);
+        final native = _native = NativeSession(check, log);
         await native.start(
           target,
           user,
@@ -133,6 +145,7 @@ class SshConnection {
           socket.destroy();
           return _end('Job or SSH address changed.');
         }
+        log?.add(SshEvent.tcp);
         final client = _client = SSHClient(
           socket,
           username: user,
@@ -142,6 +155,7 @@ class SshConnection {
           onVerifyHostKeyBlob: (type, _, blob) => check(hostFingerprint(blob)),
         );
         await client.authenticated;
+        log?.add(SshEvent.authenticated);
         if (_closed || !current()) return _end('Job or SSH address changed.');
         final pty = SSHPtyConfig(width: cols, height: rows);
         final channel = _channel =
@@ -163,6 +177,7 @@ class SshConnection {
       terminal.resize(cols, rows);
       terminal.onOutput = input;
       connected = true;
+      log?.add(SshEvent.ready);
       if (mode == ShellMode.integrated) {
         bool sized = false;
         final controller = control = TmuxControl(_write, terminal.write, () {
@@ -196,6 +211,7 @@ class SshConnection {
           terminal.write(text);
         }
       }
+      log?.add(SshEvent.closed);
       final status = _native?.status ?? _channel?.exitCode;
       if (status is int && status != 0 && remote.isNotEmpty ||
           control?.ready == false) {
@@ -204,22 +220,36 @@ class SshConnection {
         final lost = status is! int && _channel?.exitSignal == null;
         _end(lost ? 'SSH interrupted.' : 'Session ended.', lost);
       }
-    } on SSHAuthError {
-      _end(
-        'SSH authentication failed. Check your username and key or password.',
-      );
-    } on SSHHostkeyError {
-      _end(
-        'Host key verification failed. Check the fingerprint with the provider.',
-      );
-    } catch (_) {
-      _end(switch (_native?.status) {
-        'host' => 'Host key verification failed. Check the fingerprint with the provider.',
-        'key' => 'Use an unencrypted OpenSSH RSA-4096, OpenSSH Ed25519 or ECDSA PEM key, or an external client.',
-        'auth' =>
+    } catch (error) {
+      final reason = switch (error) {
+        SSHAuthError() => 'auth',
+        SSHHostkeyError() => 'host',
+        TimeoutException() => 'timeout',
+        SocketException() || SSHSocketError() => 'connect',
+        SSHHandshakeError() => 'handshake',
+        SSHChannelOpenError() || SSHChannelRequestError() => 'exec',
+        _ => _native?.status,
+      };
+      final event = SshEvent.failure(reason);
+      log?.add(event);
+      _end(switch (event) {
+        SshEvent.host => 'Host key verification failed. Check the fingerprint with the provider.',
+        SshEvent.invalidKey => 'Use an unencrypted OpenSSH RSA-4096, OpenSSH Ed25519 or ECDSA PEM key, or an external client.',
+        SshEvent.auth =>
           'SSH authentication failed. Check your username and key or password.',
-        'exec' => 'Could not start the remote terminal. Try plain SSH.',
-        _ => 'Could not maintain the SSH connection.',
+        SshEvent.connect => 'Could not reach the SSH server. Check your network and the job’s SSH address and port.',
+        SshEvent.timeout =>
+          'SSH setup timed out. Check your connection and try again.',
+        SshEvent.negotiation =>
+          'No compatible SSH algorithms. Try an external SSH client.',
+        SshEvent.handshake => 'SSH handshake failed before host verification. Check the SSH address and port.',
+        SshEvent.authClosed => 'SSH disconnected during authentication. Check the SSH username and authorized key.',
+        SshEvent.closed =>
+          'The SSH server closed the connection before the terminal opened.',
+        SshEvent.pty => 'The SSH server could not open a pseudo-terminal.',
+        SshEvent.protocol => 'SSH protocol error while opening the terminal.',
+        SshEvent.exec => 'Could not start the remote terminal. Try plain SSH.',
+        _ => connected ? 'SSH interrupted. Check your network and reconnect.' : 'Could not open SSH. View the SSH log to see how far the connection got.',
       }, connected);
     }
   }

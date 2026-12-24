@@ -11,6 +11,7 @@ Future<void> checkSsh(List<String> fields) async {
     ShellMode.tmux,
     ShellMode.integrated,
     ShellMode.integrated,
+    ShellMode.plain,
   ];
   for (final (i, mode) in modes.indexed) {
     bool verified = false;
@@ -32,7 +33,12 @@ Future<void> checkSsh(List<String> fields) async {
       rows: 30,
     );
     final key = utf8.decode(base64.decode(fields.last));
-    final pending = c.connect('fixture', ShellIdentity(key.trim(), null), null);
+    final rejected = i == modes.length - 1;
+    final pending = c.connect(
+      rejected ? 'unauthorized' : 'fixture',
+      ShellIdentity(key.trim(), null),
+      null,
+    );
     Future<void> wait(bool Function() check) async {
       for (var n = 0; n < 100; n++) {
         if (check()) return;
@@ -45,6 +51,12 @@ Future<void> checkSsh(List<String> fields) async {
     }
 
     try {
+      if (rejected) {
+        await pending.timeout(const Duration(seconds: 8));
+        expect(verified, true);
+        expect(error, startsWith('SSH authentication failed'));
+        continue;
+      }
       if (i == 0) {
         await pending;
         expect(verified, true);
