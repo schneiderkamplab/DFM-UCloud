@@ -93,9 +93,16 @@ async def _run(home: str) -> None:
     try:
         tmux("new-window", "-t", "fixture", "/bin/cat")
         tmux("new-session", "-ds", "standard", "/bin/cat")
+        algorithms = {}
+        if "--ctr-etm" in sys.argv:
+            algorithms = dict(
+                encryption_algs=["aes256-ctr", "aes192-ctr", "aes128-ctr"],
+                mac_algs=["hmac-sha2-512-etm@openssh.com", "hmac-sha2-256-etm@openssh.com",
+                          "hmac-sha2-512", "hmac-sha2-256"],
+            )
         async with await asyncssh.create_server(
             FixtureServer, "127.0.0.1", 0, server_host_keys=[host],
-            process_factory=attach, encoding=None, line_editor=False,
+            process_factory=attach, encoding=None, line_editor=False, **algorithms,
         ) as server:
             # One ephemeral identity, transferred only over an anonymous pipe.
             if sys.stdout.isatty():

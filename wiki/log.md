@@ -2,6 +2,8 @@
 
 ## 2026-12-24
 
+* Added [Apple SSH support for AES-CTR with encrypt-then-MAC](release.md) and specific negotiation errors. Verified the new cipher path with [loopback fixtures](state.md).
+
 * Published [1.0.7](state.md), verified the release downloads, installed the audited Mac app and uploaded the signed iOS build to Apple.
 
 * Added [SSH failure guidance and a private connection log](dashboard.md) and fixed waiting after a rejected authentication offer on Apple clients. See [fixture evidence and remaining device checks](state.md).

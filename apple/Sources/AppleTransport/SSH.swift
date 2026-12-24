@@ -86,7 +86,9 @@ final class SSH: NIOSSHClientUserAuthenticationDelegate, NIOSSHClientServerAuthe
             ClientBootstrap(group: self.loop).connectTimeout(.seconds(15)).channelInitializer { channel in
                 channel.eventLoop.makeCompletedFuture {
                     guard !self.stopped else { throw TransportError.invalid }
-                    let handler = NIOSSHHandler(role: .client(.init(userAuthDelegate: self, serverAuthDelegate: self)),
+                    var config = SSHClientConfiguration(userAuthDelegate: self, serverAuthDelegate: self)
+                    config.transportProtectionSchemes.append(CTRTransport.self)
+                    let handler = NIOSSHHandler(role: .client(config),
                                                 allocator: channel.allocator, inboundChildChannelInitializer: nil)
                     try channel.pipeline.syncOperations.addHandler(handler)
                     try channel.pipeline.syncOperations.addHandler(FailureHandler(session: self))
@@ -158,7 +160,15 @@ final class SSH: NIOSSHClientUserAuthenticationDelegate, NIOSSHClientServerAuthe
     }
 
     fileprivate func failed(_ error: Error) {
-        if let ssh = error as? NIOSSHError, ssh.type == .keyExchangeNegotiationFailure {
+        if let mismatch = error as? SSHNegotiationFailure {
+            switch mismatch {
+            case .hostKey: finish("hostAlgorithm")
+            case .keyExchange: finish("keyExchange")
+            case .cipher: finish("cipher")
+            case .mac: finish("mac")
+            @unknown default: finish("negotiation")
+            }
+        } else if let ssh = error as? NIOSSHError, ssh.type == .keyExchangeNegotiationFailure {
             finish("negotiation")
         } else {
             finish("ssh")

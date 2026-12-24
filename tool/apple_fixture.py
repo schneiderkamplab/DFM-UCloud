@@ -14,7 +14,7 @@ def main():
         port = listener.getsockname()[1]
         with subprocess.Popen(
             [sys.executable, Path(__file__).with_name("ssh_fixture.py"),
-             *(["--rsa"] if "--rsa" in sys.argv[2:] else [])],
+             *(flag for flag in ("--rsa", "--ctr-etm") if flag in sys.argv[2:])],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE,
         ) as server:
             try:

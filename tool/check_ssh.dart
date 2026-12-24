@@ -59,7 +59,7 @@ Future<void> checkSsh(List<String> fields) async {
       }
       if (i == 0) {
         await pending;
-        expect(verified, true);
+        expect(verified, true, reason: error);
         expect(error, isNotNull);
         continue;
       }

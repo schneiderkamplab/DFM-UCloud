@@ -240,6 +240,10 @@ class SshConnection {
         SshEvent.connect => 'Could not reach the SSH server. Check your network and the job’s SSH address and port.',
         SshEvent.timeout =>
           'SSH setup timed out. Check your connection and try again.',
+        SshEvent.hostAlgorithm => 'No compatible server host key algorithm. Your login key has not been checked. Try an external SSH client.',
+        SshEvent.keyExchange ||
+        SshEvent.cipher ||
+        SshEvent.mac => '${event.label}. Try an external SSH client.',
         SshEvent.negotiation =>
           'No compatible SSH algorithms. Try an external SSH client.',
         SshEvent.handshake => 'SSH handshake failed before host verification. Check the SSH address and port.',

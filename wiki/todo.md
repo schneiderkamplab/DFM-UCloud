@@ -15,7 +15,7 @@ description: Ordered work and acceptance checks.
 
 - [x] Verify processing, compliance and group distribution of 2612.23.3.
 
-- [ ] Verify the physical iPhone report of an immediate SSH failure without a host prompt using the new stage log. The reported job and network remain untested.
+- [ ] Verify the Apple AES-CTR fallback on a physical iPhone after distribution. The server algorithm list was confirmed from a Mac handshake. No live login was attempted.
 - [ ] Exercise both SSH QR camera directions with disposable keys on a physical Mac and iPhone. Check first-use permissions, pairing ID, fingerprint and interrupted transfers. Keep registration and provider checks fixture-only until separately authorized.
 
 - [ ] Verify external approval of 2612.23.2 for public and invited testers.
