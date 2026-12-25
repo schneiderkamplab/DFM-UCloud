@@ -1,5 +1,9 @@
 # Directory Update Log
 
+## 2026-12-25
+
+* Uploaded [TestFlight 1.0.9](state.md), completed export compliance, verified both internal groups and submitted both external groups for review. Confirmed the public invitation opens.
+
 ## 2026-12-24
 
 * Published [1.0.9](state.md) for all five platforms on GitHub and installed the audited Mac build. The iOS archive passed verification. Distribution export awaits Xcode account access.
