@@ -13,13 +13,13 @@ description: Ordered work and acceptance checks.
 
 - **2.1.2 local checkpoint** — Only the fixture explicitly advertises shortening. No production reduction support was assumed.
 
-- **2.1.1 local checkpoint** — Provider-specific upload and mount behavior remain unverified. Favorites, member shortcuts and device usability checks remain open.
+- **2.1.1 local checkpoint** — Provider-specific upload and mount behavior remain unverified. Favorites and member shortcuts have fixture coverage. Device usability checks remain open.
 
 - **2.1.0 local checkpoint** — Still verify native gestures, device storage, screen readers and suspension on devices.
 
 - [x] **[2.1.2 job runtime changes](../TODO.md#212--job-runtime-changes)** — presets, custom durations, negative hours on supporting backends and MCP confirmation by default for both directions. Use fixtures only.
 
-- [ ] Follow the [detailed 2.0 usability review](../TODO.md) starting with pending submissions, draft recovery, Assistant access transitions and mobile usability. Check cross-project drive permissions and effective read-only behavior before expanding the folder picker. See [fixture evidence](state.md).
+- [ ] Complete [device acceptance](../TODO.md#review-acceptance) for the five local checkpoints. Prioritize suspension during submissions, SSH reconnect, secure storage, accessibility, provider permissions and effective mount access. See [fixture evidence](state.md).
 
 See [screen reviews and the in-app MCP chatbot](../TODO.md) for the UI sequence, UCloud AI project and token selection, compatible model endpoints and reviewed job actions.
 

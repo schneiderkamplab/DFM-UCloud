@@ -20,7 +20,35 @@ import 'tmux.dart';
 import 'sessions.dart';
 import 'preferences.dart';
 
+String _loginKey(String account, String job, SshTarget target) =>
+    'ssh.login.${sha256.convert(utf8.encode(jsonEncode([account, job, target.host, target.port, target.user])))}';
+String _connectionTag(ShellMode mode, String session) => sha256
+    .convert(
+      utf8.encode(
+        jsonEncode([mode.name, if (mode != ShellMode.plain) session]),
+      ),
+    )
+    .toString();
+Future<bool> canReconnect(
+  String account,
+  String job,
+  SshTarget target,
+  ShellMode mode,
+  String session,
+) async {
+  try {
+    final data = jsonDecode(
+      await sshStore.read(key: _loginKey(account, job, target)) ?? '{}',
+    );
+    return data['useKey'] == true &&
+        data['connection'] == _connectionTag(mode, session);
+  } catch (_) {
+    return false;
+  }
+}
+
 class EmbeddedShell extends StatefulWidget {
+  final bool reconnect;
   final SshTarget target;
   final ShellMode mode;
   final String session, account, jobId;
@@ -36,6 +64,7 @@ class EmbeddedShell extends StatefulWidget {
     required this.current,
     this.manageKeys,
     this.onReady,
+    this.reconnect = false,
     super.key,
   });
   @override
@@ -69,8 +98,11 @@ class _EmbeddedShellState extends State<EmbeddedShell>
   late final hostId = sha256.convert(
     utf8.encode('${widget.target.host}:${widget.target.port}'),
   );
-  late final loginPreference =
-      'ssh.login.${sha256.convert(utf8.encode(jsonEncode([widget.account, widget.jobId, widget.target.host, widget.target.port, widget.target.user])))}';
+  late final loginPreference = _loginKey(
+    widget.account,
+    widget.jobId,
+    widget.target,
+  );
   late final ring = KeyRing(widget.account);
   List<DeviceKey> deviceKeys = [];
   DeviceKey? selected;
@@ -110,7 +142,12 @@ class _EmbeddedShellState extends State<EmbeddedShell>
                   .firstOrNull;
             }
             if (name.trim().isNotEmpty) {
-              returning = key && (selected != null || stored);
+              returning =
+                  key &&
+                  (previous is String ? selected != null : stored) &&
+                  settings['connection'] ==
+                      _connectionTag(widget.mode, sessionName);
+              if (previous == null && stored) selected = null;
               user.text = name;
               useKey = key;
             }
@@ -127,6 +164,19 @@ class _EmbeddedShellState extends State<EmbeddedShell>
       error = 'Could not read secure storage. Check device access.';
     } finally {
       if (mounted) setState(() => loading = false);
+      if (mounted &&
+          error == null &&
+          widget.reconnect &&
+          returning &&
+          widget.current()) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted &&
+              widget.current() &&
+              ModalRoute.of(context)?.isCurrent == true) {
+            connect();
+          }
+        });
+      }
     }
   }
 
@@ -372,22 +422,26 @@ class _EmbeddedShellState extends State<EmbeddedShell>
             rememberConnection = false;
             final name = attached?.name ?? sessionName;
             if (SshTarget.validSession(name)) sessionName = name;
+            unawaited(
+              saveSetting(
+                loginPreference,
+                jsonEncode({
+                  'user': user.text.trim(),
+                  'useKey': useKey,
+                  'device': selected?.fingerprint,
+                  if (useKey &&
+                      (selected != null || stored || remember) &&
+                      (widget.mode == ShellMode.plain || name == sessionName))
+                    'connection': _connectionTag(widget.mode, sessionName),
+                }),
+              ),
+            );
             widget.onReady?.call(name);
             unawaited(preferences.connected(widget.mode, name));
           }
           if (busy) {
             if (!rejoin) {
               unawaited(saveSetting('ssh.grid', '${cols}x$rows'));
-              unawaited(
-                saveSetting(
-                  loginPreference,
-                  jsonEncode({
-                    'user': user.text.trim(),
-                    'useKey': useKey,
-                    'device': selected?.fingerprint,
-                  }),
-                ),
-              );
             }
             secret.clear();
             keyText.clear();
@@ -481,11 +535,7 @@ class _EmbeddedShellState extends State<EmbeddedShell>
               onPressed: SshTarget.validSession(value)
                   ? () => Navigator.pop(c, value)
                   : null,
-              child: Text(
-                returning && useKey && (selected != null || stored)
-                    ? 'Reconnect'
-                    : 'Connect',
-              ),
+              child: const Text('Connect'),
             ),
           ],
         ),
@@ -834,7 +884,7 @@ class _EmbeddedShellState extends State<EmbeddedShell>
                   padding: const EdgeInsets.all(12),
                   child: FilledButton(
                     onPressed: () => connect(),
-                    child: const Text('Connect'),
+                    child: Text(returning && useKey ? 'Reconnect' : 'Connect'),
                   ),
                 ),
               ),

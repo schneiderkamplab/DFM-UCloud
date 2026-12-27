@@ -152,6 +152,7 @@ class _GrantApplicationState extends State<GrantApplication>
       }
       givers = options;
       if (proposal == null) {
+        setState(() => busy = false);
         await offer(widget.api, widget.project, widget.title, 'Grant');
       }
     } catch (e) {
@@ -306,7 +307,7 @@ class _GrantApplicationState extends State<GrantApplication>
       error = null;
     });
     try {
-      if (widget.proposal != null) {
+      if (project != null) {
         try {
           await _checkGrantRole(widget.api, project);
         } catch (_) {

@@ -279,4 +279,33 @@ void main() {
       expect(() => scale.toRaw(n), throwsFormatException);
     }
   });
+
+  testWidgets(
+    'Application autosave restores only in its original workspace and never submits',
+    (t) async {
+      final api = _Fixture();
+      await start(t, api, project: 'nlp');
+      await tap(t, 'Apply for resources');
+      await tap(t, 'Research computing');
+      final answer = find.byKey(const ValueKey(('answer', 'demo-fund', 0)));
+      await t.enterText(answer, 'Fixture purpose');
+      await t.pump(const Duration(seconds: 1));
+      await t.pumpAndSettle();
+      expect(find.text('Draft saved locally'), findsOneWidget);
+      await t.pageBack();
+      await t.pumpAndSettle();
+      await tap(t, 'Apply for resources');
+      await tap(t, 'Resume draft');
+      expect(find.text('Fixture purpose'), findsOneWidget);
+      await t.pageBack();
+      await t.pumpAndSettle();
+      final dynamic home = t.state(find.byType(Home));
+      home.goSpace(null, 'Personal', 4);
+      await t.pumpAndSettle();
+      await tap(t, 'Apply for resources');
+      expect(find.text('Resume draft'), findsNothing);
+      expect(api.sends, isEmpty);
+      await t.pumpWidget(const SizedBox());
+    },
+  );
 }

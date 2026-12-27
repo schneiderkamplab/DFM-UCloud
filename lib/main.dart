@@ -1,5 +1,5 @@
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
-import 'package:file_selector/file_selector.dart' show openFile, XFile;
+import 'package:file_selector/file_selector.dart' show openFiles, XFile;
 
 import 'sections.dart';
 import 'chat_engine.dart';

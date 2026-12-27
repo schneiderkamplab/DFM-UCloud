@@ -98,7 +98,12 @@ mixin _DraftEditor<T extends StatefulWidget> on State<T> {
       }
       if (result != true) return;
       await restoreDraft(data);
-      if (mounted) setState(() => saved = true);
+      if (mounted) {
+        setState(() {
+          saved = true;
+          baseline = jsonEncode(snapshot());
+        });
+      }
     } catch (_) {
       if (mounted) {
         notice(
@@ -128,7 +133,10 @@ mixin _DraftEditor<T extends StatefulWidget> on State<T> {
       try {
         await store!.write(data);
         if (mounted && data != null && encoded == jsonEncode(snapshot())) {
-          setState(() => saved = true);
+          setState(() {
+            saved = true;
+            baseline = encoded;
+          });
         }
       } catch (e) {
         ok = false;

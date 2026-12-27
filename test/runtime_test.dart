@@ -31,8 +31,11 @@ class Backend extends Preview {
         },
       },
       'resolvedSupport': {
-        'support': {
-          'docker': {'timeExtension': true, if (reduce) 'timeReduction': true},
+        'support': <String, dynamic>{
+          'docker': <String, dynamic>{
+            'timeExtension': true,
+            if (reduce) 'timeReduction': true,
+          },
         },
       },
     },
@@ -100,6 +103,23 @@ void main() {
       expect(b.writes, isEmpty);
     },
   );
+  test('Unknown, unavailable and limited backends fail closed', () {
+    final backend = Backend();
+    final job = backend.job;
+    RuntimeTarget resolve() => RuntimeTarget.from(job, '41', 'lab');
+    final support = job['status']['resolvedSupport']['support'] as Json;
+    support['docker']['maxTimeExtensionMinutes'] = 60;
+    expect(() => resolve().proposed(90, 0), throwsA(isA<Problem>()));
+    for (final flags in [
+      <String, dynamic>{'timeExtension': false},
+      <String, dynamic>{},
+      null,
+    ]) {
+      support['docker'] = flags;
+      expect(resolve, throwsA(isA<Problem>()));
+    }
+    expect(backend.writes, isEmpty);
+  });
   test('MCP confirmation defaults, separate waivers and replay', () async {
     final b = Backend();
     for (final waiver in [
@@ -170,6 +190,12 @@ void main() {
         await t.pumpAndSettle();
       }
 
+      await tap(find.text('Go'));
+      await tap(find.text('+8 h'));
+      await tap(find.text('Review extension'));
+      expect(find.textContaining('32.00 node-hours'), findsOneWidget);
+      await tap(find.text('Cancel'));
+      expect(b.writes, isEmpty);
       await tap(find.text('Go'));
       await tap(find.text('Custom…'));
       await t.enterText(find.byType(TextField).last, '30');

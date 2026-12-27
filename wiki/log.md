@@ -2,6 +2,8 @@
 
 ## 2026-12-27
 
+* 2.3.0+16 — Finish scoped storage shortcuts and upload selection, allocation links, SSH reconnect and draft recovery. Document runtime permissions and remaining acceptance checks. Verified analysis, 235 fixture tests and the local macOS release build.
+
 * 2.3.0 — Add interactive telemetry, optional desktop job details and system dark styling. Verified 232 fixture tests, analysis and a local macOS release build. No live operations.
 
 * 2.2.0 — Guide Assistant configuration and isolate opt-in history from model context. Verified 227 fixture tests, analysis and a local macOS release build. No live operations.

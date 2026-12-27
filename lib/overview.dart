@@ -60,7 +60,16 @@ extension _Overview on _HomeState {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         section('Allocations', 'View all ›', 4),
-        for (final a in balances.take(3)) _BalanceCard(a),
+        for (final a in balances.take(3))
+          InkWell(
+            onTap: () {
+              viewMemory.balance = _BalanceFilter.all;
+              viewMemory.provider = a.provider;
+              viewMemory.search[4] = a.name;
+              navigate(4);
+            },
+            child: _BalanceCard(a),
+          ),
         if (balances.isEmpty && !loading)
           Text(
             failed('Allocations')

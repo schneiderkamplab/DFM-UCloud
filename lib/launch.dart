@@ -49,7 +49,10 @@ class _LaunchState extends State<Launch> with _DraftEditor<Launch> {
       'values': options.values,
       'resources': options.resources,
       'sources': storage.sources,
-      'sourceNames': storage.names,
+      'sourceNames': {
+        for (final scope in storage.sources.values.toSet())
+          if (storage.names.containsKey(scope)) scope: storage.names[scope],
+      },
     };
   }
 

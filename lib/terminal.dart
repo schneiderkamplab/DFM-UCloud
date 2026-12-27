@@ -61,7 +61,8 @@ class _TerminalDialogState extends State<TerminalDialog> {
   ];
   SshApp? external;
 
-  Future<void> openTerminal() async {
+  ({ShellMode mode, String session})? previous;
+  Future<void> openTerminal({bool reconnect = false}) async {
     if (busy || widget.demo) return;
     if (!widget.current()) {
       setState(
@@ -73,6 +74,7 @@ class _TerminalDialogState extends State<TerminalDialog> {
       await Navigator.of(context).push(
         MaterialPageRoute<void>(
           builder: (_) => EmbeddedShell(
+            reconnect: reconnect,
             account: widget.account,
             jobId: widget.jobId,
             target: widget.target,
@@ -157,8 +159,19 @@ class _TerminalDialogState extends State<TerminalDialog> {
       available: available,
       fallback: fallback,
     );
+    final returning =
+        !widget.demo &&
+        saved.app == null &&
+        await canReconnect(
+          widget.account,
+          widget.jobId,
+          widget.target,
+          saved.mode,
+          saved.session,
+        );
     if (!mounted) return;
     setState(() {
+      if (returning) previous = (mode: saved.mode, session: saved.session);
       external = saved.app;
       mode = saved.mode;
       session = saved.session;
@@ -237,6 +250,22 @@ class _TerminalDialogState extends State<TerminalDialog> {
           children: [
             SettingsSection(widget.jobName ?? 'Destination', [
               SettingDetail('Job #${widget.jobId}', widget.target.endpoint),
+              if (previous == (mode: mode, session: session) &&
+                  external == null) ...[
+                Text(
+                  'Last connected · Embedded · ${mode == ShellMode.plain
+                      ? "Plain SSH"
+                      : mode == ShellMode.integrated
+                      ? "tmux -CC · $session"
+                      : "tmux · $session"}',
+                ),
+                FilledButton(
+                  onPressed: enabled
+                      ? () => openTerminal(reconnect: true)
+                      : null,
+                  child: const Text('Reconnect'),
+                ),
+              ],
               if (widget.target.user != null)
                 SettingDetail('User', widget.target.user!),
             ]),

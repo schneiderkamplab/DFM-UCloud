@@ -650,6 +650,14 @@ extension _Global on _HomeState {
       ].join('\n'),
     ),
     trailing: const Icon(Icons.chevron_right),
-    onTap: () => goSpace(s.id, s.name, filter == _Filter.limits ? 4 : 0),
+    onTap: () {
+      if (filter == _Filter.limits) {
+        final memory = _views.putIfAbsent(s.id, _WorkspaceView.new);
+        memory.balance = _BalanceFilter.limits;
+        memory.provider = null;
+        memory.search.remove(4);
+      }
+      goSpace(s.id, s.name, filter == _Filter.limits ? 4 : 0);
+    },
   );
 }

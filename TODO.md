@@ -2,9 +2,9 @@
 
 ## 2.0.0 usability review and follow-up
 
-Proposed sequence, not release commitments. Start the first two passes together. Keep the visual identity, dense job cards, clearly grouped settings and explicit reviews. Prioritize continuity, recovery and readable mobile controls. The completed work below this backlog describes the 2.0 baseline.
+Local implementation checkpoints through 2.3.0. Checked items track implementation and fixture work. The original findings and design targets are preserved below. Unchecked items include further acceptance checks. See [test evidence](wiki/state.md) for what ran on macOS and what still needs device verification. Keep the visual identity, dense job cards, clearly grouped settings and explicit reviews. Prioritize continuity, recovery and readable mobile controls. The completed work below this backlog describes the 2.0 baseline.
 
-| Proposed pass | Priority | Outcome |
+| Checkpoint | Priority | Outcome |
 | --- | --- | --- |
 | 2.1.0 | High | Protect submissions and drafts, keep conversations safe, improve touch targets and headers |
 | 2.1.0 | Medium | Preserve filters and make search consistent |
@@ -18,19 +18,19 @@ Proposed sequence, not release commitments. Start the first two passes together.
 
 > Local checkpoint — Added guarded submission, receipt and uncertain-outcome checks, local draft recovery, isolated Assistant context changes, mobile sizing and workspace search memory. Still verify native gestures, device storage, screen readers and suspension on devices.
 
-- [ ] **Keep submission outcomes visible.** A delayed clone fixture reproduced Back leaving the editor while a request was outstanding. The eventual failure lost its warning. Guard system Back, swipe, keyboard dismissal and the app bar during submission, as in Stop. Allow leaving an ordinary review before submission. Cover new jobs, clones, reruns and MCP requests.
-  - [ ] Show **Submitting** with progress, job name and destination workspace. Prevent repeat taps and duplicate requests.
-  - [ ] Show **Submitted** with a copyable job ID, **View job** and **Return to jobs**. Refresh the correct workspace.
-  - [ ] Show **Outcome unknown** with **Check jobs**, a duplicate-risk warning and enough information to identify the request. Never retry automatically. Distinguish a definitive rejection from a lost reply. Retain the separate duplicate-job confirmation.
+- [x] **Keep submission outcomes visible.** A delayed clone fixture reproduced Back leaving the editor while a request was outstanding. The eventual failure lost its warning. Guard system Back, swipe, keyboard dismissal and the app bar during submission, as in Stop. Allow leaving an ordinary review before submission. Cover new jobs, clones, reruns and MCP requests.
+  - [x] Show **Submitting** with progress, job name and destination workspace. Prevent repeat taps and duplicate requests.
+  - [x] Show **Submitted** with a copyable job ID, **View job** and **Return to jobs**. Refresh the correct workspace.
+  - [x] Show **Outcome unknown** with **Check jobs**, a duplicate-risk warning and enough information to identify the request. Never retry automatically. Distinguish a definitive rejection from a lost reply. Retain the separate duplicate-job confirmation.
   - [ ] Test delayed success, timeout, malformed response, access loss, app suspension, repeated submission and navigation away. Verify one synthetic request and a visible result.
-- [ ] **Preserve unsent work.** Match the advanced JSON editor's discard protection in the launch and grant editors. Ask only when there are unsaved changes. Offer **Keep editing**, **Save draft** and **Discard changes** where appropriate.
-  - [ ] Autosave long grant applications locally. Preserve new job, clone and rerun drafts including app version, machine, duration, parameters, scripts, folders, mount permissions and access settings.
-  - [ ] Offer **Resume draft** with workspace, title and last edit. Isolate by signed-in account and workspace. Protect sensitive parameters, exclude credentials and explain retention and deletion at sign-out. Revalidate permissions, provider templates, versions and resource availability before review. Never resume by submitting.
-- [ ] **Protect Assistant continuity now.** Changing the model, granting, expiring or stopping MCP access currently resets the transcript and composer. Keep prior messages visible to the same user and preserve unsent input. Mark where access or provider changed, cancel outstanding calls and start an isolated model context. Never forward prior project data or tool results automatically. Require an explicit send of any retained draft to a new destination. Test expiry mid-response, endpoint changes, sign-out and revoked scopes.
+- [x] **Preserve unsent work.** Match the advanced JSON editor's discard protection in the launch and grant editors. Ask only when there are unsaved changes. Offer **Keep editing**, **Save draft** and **Discard changes** where appropriate.
+  - [x] Autosave long grant applications locally. Preserve new job, clone and rerun drafts including app version, machine, duration, parameters, scripts, folders, mount permissions and access settings.
+  - [x] Offer **Resume draft** with workspace, title and last edit. Isolate by signed-in account and workspace. Protect sensitive parameters, exclude credentials and explain retention and deletion at sign-out. Revalidate permissions, provider templates, versions and resource availability before review. Never resume by submitting.
+- [x] **Protect Assistant continuity now.** Changing the model, granting, expiring or stopping MCP access previously reset the transcript and composer. Keep prior messages visible to the same user and preserve unsent input. Mark where access or provider changed, cancel outstanding calls and start an isolated model context. Never forward prior project data or tool results automatically. Require an explicit send of any retained draft to a new destination. Test expiry mid-response, endpoint changes, sign-out and revoked scopes.
 
 ### 2.1.0 · Mobile layout and state
 
-- [ ] Replace globally compact density with platform-aware hit areas while keeping the visible controls compact. Measure the interactive bounds, including padding. Target at least 44 logical pixels on iOS and 48 on Android with no overlapping hit areas.
+- [x] Replace globally compact density with platform-aware hit areas while keeping the visible controls compact. Measure the interactive bounds, including padding. Target at least 44 logical pixels on iOS and 48 on Android with no overlapping hit areas.
 
 | Control | Observed height in iOS-targeted widget fixture |
 | --- | ---: |
@@ -41,7 +41,7 @@ Proposed sequence, not release commitments. Start the first two passes together.
 | Start app | 40 |
 | Addresses | 40 |
 
-- [ ] At 320 logical pixels and 160% text, headings and **Start app** were truncated. Give title and workspace priority. Wrap important labels, collapse the launch button to a plus with tooltip and accessible name, and retain the full label where space permits. Make the workspace name tappable. Check long names and distinguish projects with similar prefixes.
+- [x] At 320 logical pixels and 160% text, headings and **Start app** were truncated. Give title and workspace priority. Wrap important labels, collapse the launch button to a plus with tooltip and accessible name, and retain the full label where space permits. Make the workspace name tappable. Check long names and distinguish projects with similar prefixes.
 - [ ] Keep selected filters identifiable without color alone. Verify focus order, keyboard shortcuts, screen reader announcements, contrast and large text with the keyboard open.
 
 ```text
@@ -49,17 +49,17 @@ Proposed sequence, not release commitments. Start the first two passes together.
    Medical imaging ▾
 ```
 
-- [ ] **Unify search.** The fixture found job 41 on Dashboard with 41 but missed #41. Jobs accepted #41. Use shared normalization on Dashboard, Jobs and Past. Cover pasted IDs, app name and version, owner, workspace, machine, GPU, hostname, SSH address and IP wherever those data are available.
-- [ ] Give each search field a clear icon, show active filters and offer **Clear all filters** for empty results. Distinguish no matches, unavailable data, partial refresh and no jobs. Clarify loaded-page search and offer optional older-history search with progress, cancellation and retry.
-- [ ] Preserve the current tab, search, filters, scroll position, expanded rows and loaded Past pages per account and workspace. Keep Dashboard scope independent. Reproduced Running plus a query being cleared by Jobs → Allocations → Jobs. Test returning from details, switching projects, refresh and a removed workspace. Avoid stale or unauthorized data.
+- [x] **Unify search.** The fixture found job 41 on Dashboard with 41 but missed #41. Jobs accepted #41. Use shared normalization on Dashboard, Jobs and Past. Cover pasted IDs, app name and version, owner, workspace, machine, GPU, hostname, SSH address and IP wherever those data are available.
+- [x] Give each search field a clear icon, show active filters and offer **Clear all filters** for empty results. Distinguish no matches, unavailable data, partial refresh and no jobs. Clarify loaded-page search and offer optional older-history search with progress, cancellation and retry.
+- [x] Preserve the current tab, search, filters, scroll position, expanded rows and loaded Past pages per account and workspace. Keep Dashboard scope independent. Reproduced Running plus a query being cleared by Jobs → Allocations → Jobs. Test returning from details, switching projects, refresh and a removed workspace. Avoid stale or unauthorized data.
 
 ### 2.1.1 · Navigation and job cards
 
 > Local checkpoint — Added shared job cards, a phone navigation bar, workspace picker, SSH disconnect guards and zoom reset, application section links, allocation grouping and expiry, outgoing invitations and workspace-aware folder selection. Storage writes require separate confirmation. Provider-specific upload and mount behavior remain unverified. Favorites, member shortcuts and device usability checks remain open.
 
-- [ ] Make the scope of Dashboard versus Overview explicit. Retain the desktop grouping below. Use the same searchable workspace picker in the header, navigation and **Start app** destination dialog. Clearly identify the destination even when Dashboard is filtered to another project.
-- [ ] Remember the last visited screen and authorized workspace. Always provide a direct route back to Dashboard. Make Assistant reachable without repeatedly opening the drawer.
-- [ ] Prototype persistent phone navigation with **Dashboard**, **Jobs**, **Assistant** and **More**. Put workspace switching, Overview, Allocations, Members, SSH keys, device transfer and account settings within easy reach. Retain platform-specific availability. Compare against the drawer before deciding.
+- [x] Make the scope of Dashboard versus Overview explicit. Retain the desktop grouping below. Use the same searchable workspace picker in the header, navigation and **Start app** destination dialog. Clearly identify the destination even when Dashboard is filtered to another project.
+- [x] Remember the last visited screen and authorized workspace. Always provide a direct route back to Dashboard. Make Assistant reachable without repeatedly opening the drawer.
+- [x] Prototype persistent phone navigation with **Dashboard**, **Jobs**, **Assistant** and **More**. Put workspace switching, Overview, Allocations, Members, SSH keys, device transfer and account settings within easy reach. Retain platform-specific availability. Compare against the drawer before deciding.
 
 ```text
 UCloud
@@ -74,8 +74,8 @@ TOOLS & ACCESS
   Account & settings                  ›
 ```
 
-- [ ] Share one compact card across Dashboard, Overview and Jobs. Show workspace in cross-workspace lists. Make the header and **Details ›** open details, with a separate labelled expander for **Addresses** or **Queue info**. Dashboard's current detail chevron expands content while tapping the row opens another screen.
-- [ ] Keep SSH and Web separate. Open their settings using the last choices for that job. Keep **Clone** available consistently for eligible queued and running jobs, including queued job details. Show remaining time, hardware, state and ID when known. Preserve a small visible gap between cards.
+- [x] Share one compact card across Dashboard, Overview and Jobs. Show workspace in cross-workspace lists. Make the header and **Details ›** open details, with a separate labelled expander for **Addresses** or **Queue info**. Dashboard's current detail chevron expands content while tapping the row opens another screen.
+- [x] Keep SSH and Web separate. Open their settings using the last choices for that job. Keep **Clone** available consistently for eligible queued and running jobs, including queued job details. Show remaining time, hardware, state and ID when known. Preserve a small visible gap between cards.
 
 ```text
 arbiter                                  Details ›
@@ -91,7 +91,7 @@ DFM HRM · 2 × A100
 
 ### 2.1.1 · SSH, terminal and keys
 
-- [ ] Aim for two taps from a returning user's job to connecting. Summarize the last successful setup, allow changes and offer **Reconnect**. Preserve host verification and identity checks. Separate recent tmux sessions ranked by activity from creating a named session.
+- [x] Aim for two taps from a returning user's job to connecting. Summarize the last successful setup, allow changes and offer **Reconnect**. Preserve host verification and identity checks. Separate recent tmux sessions ranked by activity from creating a named session.
 
 ```text
 SSH connection
@@ -105,14 +105,14 @@ Advanced settings                                 ▾
 [ Copy command ]                        [ Connect ]
 ```
 
-- [ ] Distinguish disconnecting SSH, detaching tmux, killing a session and stopping a job. Guard accidental Back during plain SSH. Keep failure diagnostics and sanitized SSH logs reachable from the error state.
+- [x] Distinguish disconnecting SSH, detaching tmux, killing a session and stopping a job. Guard accidental Back during plain SSH. Keep failure diagnostics and sanitized SSH logs reachable from the error state.
 - [ ] Keep modifier keys usable in landscape with the keyboard visible. Show zoom and a reset action. Test pinch, horizontal and vertical scroll, configured minimum dimensions, Enter, Shift, Ctrl and Meta with plain SSH, manual tmux and control mode.
-- [ ] Group key management into **Saved keys** (use, register, transfer, copy public key, delete locally), **Add a key** (generate, import file, paste) and **Transfer between devices** (send saved key or file, receive). Keep pairing confirmation, encryption, progress and recovery for missing frames.
+- [x] Group key management into **Saved keys** (use, register, transfer, copy public key, delete locally), **Add a key** (generate, import file, paste) and **Transfer between devices** (send saved key or file, receive). Keep pairing confirmation, encryption, progress and recovery for missing frames.
 
 ### 2.1.1 · Allocations, applications and members
 
-- [ ] Separate allocation expiry from quantity remaining. Offer optional grouping by provider and resource type. Link low-balance warnings to the affected allocation. Explain application eligibility when **Apply for resources** is unavailable, including member versus administrator access and missing role information.
-- [ ] Organize long applications into navigable sections. Preserve provider-specific multi-textbox forms, show progress, take the user to the first invalid answer and retain local drafts. Review project, providers, quantities, units, dates and answers together before submission.
+- [x] Separate allocation expiry from quantity remaining. Offer optional grouping by provider and resource type. Link low-balance warnings to the affected allocation. Explain application eligibility when **Apply for resources** is unavailable, including member versus administrator access and missing role information.
+- [x] Organize long applications into navigable sections. Preserve provider-specific multi-textbox forms, show progress, take the user to the first invalid answer and retain local drafts. Review project, providers, quantities, units, dates and answers together before submission.
 
 ```text
 Apply for resources
@@ -128,11 +128,11 @@ Expected results                                    ›
 Draft saved locally                          [ Next ]
 ```
 
-- [ ] In Members, separate pending invitations where supported, explain roles and use consistent, specific confirmations for removal and role changes. Keep the affected person and project visible.
+- [x] In Members, separate pending invitations where supported, explain roles and use consistent, specific confirmations for removal and role changes. Keep the affected person and project visible.
 
 ### 2.1.1 · Shared design system
 
-- [ ] Consolidate general panels, settings sections and launch cards. Reuse component styles and theme tokens for padding, borders, text hierarchy, actions, notices, loading, empty and retry states. Keep groups visually distinct.
+- [x] Consolidate general panels, settings sections and launch cards. Reuse component styles and theme tokens for padding, borders, text hierarchy, actions, notices, loading, empty and retry states. Keep groups visually distinct.
 
 | Element | Convention |
 | --- | --- |
@@ -144,7 +144,7 @@ Draft saved locally                          [ Next ]
 | Secondary text | Consistent muted style with adequate contrast |
 | Expansion and copy | Labelled chevron, standard copy icon with immediate success or failure feedback |
 
-- [ ] Use **Start app** for the catalogue, **Start job** for submission, **Clone job** for current jobs and **Review & rerun** for past jobs. Distinguish **Disconnect** from **Stop job**, **Remove from device** from **Revoke**, and **Cancel** for unfinished operations from **Close** for information. Prefer action-specific confirmation labels.
+- [x] Use **Start app** for the catalogue, **Start job** for submission, **Clone job** for current jobs and **Review & rerun** for past jobs. Distinguish **Disconnect** from **Stop job**, **Remove from device** from **Revoke**, and **Cancel** for unfinished operations from **Close** for information. Prefer action-specific confirmation labels.
 
 ### 2.1.2 · Job runtime changes
 
@@ -168,13 +168,13 @@ Remaining after change                  37 min
 - [x] Recheck permissions, support, running state and expiry immediately before sending. If the expiry changed, refresh the preview and require fresh approval. Reject a proposed expiry at or before the current time, including when time elapsed during review.
 - [x] Use UCloud's jobs extend operation for positive increments. For reductions use the verified backend's supported signed adjustment contract. Guard repeat taps and duplicate requests. Refresh the authoritative expiry after submission. On an uncertain outcome offer **Check job** and never retry automatically. Handle delayed updates, insufficient allocation, provider rejection and jobs finishing during review.
 - [x] **MCP and Assistant:** expose signed runtime adjustments for authorized jobs and workspaces. Require MCP confirmation by default for both extension and shortening, including presets and custom durations. Apply the same preview and validation as for manual changes. Make waivers explicit, individually configurable and warned. An extension waiver must never authorize shortening. Never inherit waivers for starting or stopping jobs. Deduplicate by request ID and report the resulting expiry or uncertain outcome.
-- [ ] **Fixtures only.** Test presets, +90 minutes, −2 hours, −90 minutes, a mobile sign toggle, zero, expiry at or before now, midnight and daylight-saving transitions, multiple nodes, missing permissions, both directions supported, extension only, unsupported and unknown capabilities. Cover stale expiry, concurrent changes, cancellation, lost replies, MCP default confirmation, independent waivers and replay. Assert no request on rejected input. No live UCloud or workload changes.
+- [x] **Fixtures only.** Test presets, +90 minutes, −2 hours, −90 minutes, a mobile sign toggle, zero, expiry at or before now, midnight and daylight-saving transitions, multiple nodes, missing permissions, both directions supported, extension only, unsupported and unknown capabilities. Cover stale expiry, concurrent changes, cancellation, lost replies, MCP default confirmation, independent waivers and replay. Assert no request on rejected input. No live UCloud or workload changes.
 
 ### 2.2.0 · Assistant and MCP
 
 > Local checkpoint — Added provider guidance, an explicit model check, storage information, tool progress, verified MCP links, warnings near the composer and optional account-scoped history. System availability, free-space reporting and inference still require device verification.
 
-- [ ] Guide first use with provider choices before credentials or tool permissions. Default to UCloud AI where available. Explain local versus remote processing, eligibility, availability, download size and billing before selection.
+- [x] Guide first use with provider choices before credentials or tool permissions. Default to UCloud AI where available. Explain local versus remote processing, eligibility, availability, download size and billing before selection.
 
 ```text
 Choose how to run your assistant
@@ -184,8 +184,8 @@ Apple Intelligence    Use the supported system model     ›
 Custom endpoint       OpenAI-compatible local or remote  ›
 ```
 
-- [ ] Offer **Test connection** with a non-sensitive test prompt and explicit destination. Separate inference billing from the workspaces accessible through MCP. Show model download size, progress, cancellation, available storage, retry and deletion. Keep supported system models discoverable.
-- [ ] After configuration collapse setup panels into an actionable status area. Provide suggested questions relevant to the enabled tools and a clear way to change the model or permissions.
+- [x] Offer **Test connection** with a non-sensitive test prompt and explicit destination. Separate inference billing from the workspaces accessible through MCP. Show model download size, progress, cancellation, available storage, retry and deletion. Keep supported system models discoverable.
+- [x] After configuration collapse setup panels into an actionable status area. Provide suggested questions relevant to the enabled tools and a clear way to change the model or permissions.
 
 ```text
 Assistant                                         ⚙
@@ -200,15 +200,15 @@ LFM 2.5 · On device
 [ Ask about UCloud…                              ↑ ]
 ```
 
-- [ ] Link verified job and workspace references to the correct app screen. Expand tool calls to show pending, completed, failed and uncertain actions. Keep a prominent warning visible near the composer for automatic writes even after scrolling. Let the model interpret requests and MCP enforce permissions and confirmations.
-- [ ] Add optional conversation history with explicit privacy, retention and deletion controls. Keep transcripts separate from the active model context and respect the isolation rules in 2.1.0.
+- [x] Link verified job and workspace references to the correct app screen. Expand tool calls to show pending, completed, failed and uncertain actions. Keep a prominent warning visible near the composer for automatic writes even after scrolling. Let the model interpret requests and MCP enforce permissions and confirmations.
+- [x] Add optional conversation history with explicit privacy, retention and deletion controls. Keep transcripts separate from the active model context and respect the isolation rules in 2.1.0.
 
 ### 2.3.0 · Monitoring, desktop and accessibility
 
 > Local checkpoint — Added synchronized chart inspection, time windows, saved metric filters, sample age, copy actions, a keyboard-dismissible split Jobs view at 1200 px and system light and dark colors. Fixtures cover 320 px at 160% text on both mobile targets, desktop selection and contrast. Real hardware and native assistive technology remain unverified.
 
-- [ ] Keep side-by-side GPU compute and memory panels where space allows, aggregate ranges, individual trajectories and per-GPU selection highlighting both charts. Show reporting counts, missing samples versus zero, connection state and sample age.
-- [ ] Offer 1, 5 and 15 minute windows when samples permit, touch or hover inspection and accessible numeric summaries. Remember metric filters and expanded GPU preferences. Keep connection details, job IDs and hostnames directly copyable and Stop visually separated.
+- [x] Keep side-by-side GPU compute and memory panels where space allows, aggregate ranges, individual trajectories and per-GPU selection highlighting both charts. Show reporting counts, missing samples versus zero, connection state and sample age.
+- [x] Offer 1, 5 and 15 minute windows when samples permit, touch or hover inspection and accessible numeric summaries. Remember metric filters and expanded GPU preferences. Keep connection details, job IDs and hostnames directly copyable and Stop visually separated.
 
 ```text
 arbiter                                    Running
@@ -224,10 +224,12 @@ Logs                                              ▾
 [ Clone job ]                            [ Stop job ]
 ```
 
-- [ ] Prototype an optional desktop job list and adjacent detail pane. Preserve selection and scroll on refresh. Close obsolete streams when changing jobs and keep the active action target clear. Support keyboard navigation and a single-pane fallback.
+- [x] Prototype an optional desktop job list and adjacent detail pane. Preserve selection and scroll on refresh. Close obsolete streams when changing jobs and keep the active action target clear. Support keyboard navigation and a single-pane fallback.
 - [ ] Add a full dark theme including transitions to and from SSH, charts, dialogs, status colors and focus indicators. Check platform text scaling, keyboard-only navigation, screen readers and light/dark contrast on all five clients.
 
 ### Select folders from any accessible workspace
+
+> Implemented with 2.1.1 and refined in 2.3.0. Storage selection stays separate from billing. The picker offers favorites, authorized member files and separately confirmed writes. Uploads require HTTPS and the CHUNKED protocol. File creation and upload still need native and provider verification. A read-only request is blocked when editable drive permissions could make the resulting mount writable.
 
 **Match capabilities, design the interaction for the native app.** All five clients should let users select at least the same files and folders as the UCloud web job editor, including across workspaces. Use the web UI to check what is possible. Design the steps, layout and labels around the task. Avoid requiring users to understand provider hierarchies, switch the whole app to a different project or type a path.
 
@@ -235,23 +237,25 @@ Logs                                              ▾
 
 Web reference inspected at UCloud `74a8a8aab2`, under `frontend-web/webclient/app/`: `Applications/Jobs/Resources/Folders.tsx`, `Applications/Jobs/Widgets/GenericFiles.tsx`, `Files/FileBrowse.tsx`, `Files/FileTree.tsx` and `Files/FileSelectorSidebar.tsx`.
 
-- [ ] Make favorites, personal storage, accessible projects, drives and authorized member files easy to find. Show provider grouping where useful and skip redundant levels when only one choice applies. Support nested browsing, keyboard navigation on desktop and a touch-friendly equivalent on phones. Reopen at the last relevant location when adding another input. Keep listings and cached results isolated by workspace.
-- [ ] Support **View drives**, **Use this folder**, drive roots and individual file selection for file inputs. Respect file versus directory restrictions. Where the web picker and permissions allow, offer **New folder**, **New file** and **Upload files** in the picker. Confirm writes in the displayed storage workspace separately from job submission.
-- [ ] Honor the application's additional-mount rules. Filter by the selected compute provider, explain incompatible choices and recheck all inputs after machine changes. Warn about duplicate folders, show the resulting location under `/work` where applicable and preserve explicit mount paths.
+- [x] Make favorites, personal storage, accessible projects, drives and authorized member files easy to find. Show provider grouping where useful and skip redundant levels when only one choice applies. Support nested browsing, keyboard navigation on desktop and a touch-friendly equivalent on phones. Reopen at the last relevant location when adding another input. Keep listings and cached results isolated by workspace.
+- [x] Support **View drives**, **Use this folder**, drive roots and individual file selection for file inputs. Respect file versus directory restrictions. Where the web picker and permissions allow, offer **New folder**, **New file** and **Upload files** in the picker. Confirm writes in the displayed storage workspace separately from job submission.
+- [x] Honor the application's additional-mount rules. Filter by the selected compute provider, explain incompatible choices and recheck all inputs after machine changes. Warn about duplicate folders, show the resulting location under `/work` where applicable and preserve explicit mount paths.
 - [ ] Compare supported outcomes with the current web editor, including multiple projects on one provider, denied access and provider mismatch. Test that users can find a folder without instructions, identify which project pays and which owns the data, change their mind and return without losing work. Distinguish account or provider restrictions from missing client features. Use fixtures only for writes.
 
 #### Native workflow and safeguards
 
-- [ ] **Make cross-workspace folder selection a first-class part of Add folder and Edit folder on all five platforms.** Start in the job workspace for the first new mount and at the existing source for edits. Put a searchable workspace switcher above the drive list with **My workspace**, recent selections and all other accessible workspaces. Allow browsing by name without typing paths or looking up drive IDs.
-- [ ] Show a breadcrumb such as **Project B › Research data › Inputs** and a clear **Use folder** action. Switching the browser workspace must leave the job destination, compute allocation, other mounts and unfinished edits unchanged. Allow folders from several workspaces in one job. Back or Cancel must preserve the previous selection.
-- [ ] Show the source workspace beside every selected folder in configuration and review. For unavailable workspaces, distinguish missing sign-in, insufficient permissions and incompatible storage. Offer the relevant connection or recovery action without discarding the draft.
+- [x] **Make cross-workspace folder selection a first-class part of Add folder and Edit folder on all five platforms.** Start in the job workspace for the first new mount and at the existing source for edits. Put a searchable workspace switcher above the drive list with **My workspace**, recent selections and all other accessible workspaces. Allow browsing by name without typing paths or looking up drive IDs.
+- [x] Show a breadcrumb such as **Project B › Research data › Inputs** and a clear **Use folder** action. Switching the browser workspace must leave the job destination, compute allocation, other mounts and unfinished edits unchanged. Allow folders from several workspaces in one job. Back or Cancel must preserve the previous selection.
+- [x] Show the source workspace beside every selected folder in configuration and review. For unavailable workspaces, distinguish missing sign-in, insufficient permissions and incompatible storage. Offer the relevant connection or recovery action without discarding the draft.
 
-- [ ] Separate **Run and charge to** from **Browse folders in** for each mount. Keep one compute workspace. Offer authorized project and personal drives with source names, drive IDs, provider compatibility, mount path and requested access in review. Preserve read & write as the default for new mounts where permitted.
-- [ ] Current picker and folder browsing use the launch project. An absolute path on an unlisted drive can reach manual review. A nonempty drive list triggers a warning for missing IDs. Distinguish loading, empty, unavailable and unauthorized lists. Never infer permission from a typed path. Validate using the submitting identity and provider. Never combine credentials or extend MCP scope implicitly.
-- [ ] Investigate effective mount access before promising read-only protection. The referenced UCloud core derives read-only from drive edit permission. Distinguish requested from guaranteed access and avoid silently granting a writable mount when read-only was requested.
+- [x] Separate **Run and charge to** from **Browse folders in** for each mount. Keep one compute workspace. Offer authorized project and personal drives with source names, drive IDs, provider compatibility, mount path and requested access in review. Preserve read & write as the default for new mounts where permitted.
+- [x] The 2.0 picker and folder browser used the launch project. An absolute path on an unlisted drive can reach manual review. A nonempty drive list triggers a warning for missing IDs. Distinguish loading, empty, unavailable and unauthorized lists. Never infer permission from a typed path. Validate using the submitting identity and provider. Never combine credentials or extend MCP scope implicitly.
+- [x] Investigate effective mount access before promising read-only protection. The referenced UCloud core derives read-only from drive edit permission. Distinguish requested from guaranteed access and avoid silently granting a writable mount when read-only was requested.
 - [ ] Cover new jobs, clones, reruns, file parameters, startup scripts, inaccessible or removed drives, duplicate drive names, personal storage, unsupported providers, different token scopes and MCP approvals. Keep exclusive bindings separate. Test with synthetic projects A and B, including denied reads, read-only and edit permissions. See [evidence](wiki/state.md). Live verification requires separate authorization.
 
 ### Review acceptance
+
+- [ ] Verify native file picking and upload interruption, reconnect with saved identities, actual provider permissions and model storage on each target. Keep remote operations out of fixture runs. No backend has yet been verified to support shortening.
 
 - [ ] Compare before and after at desktop and phone widths with synthetic fixtures. Cover 320 px at 160% text, 390 px, desktop, landscape, long names, many projects, permission changes, loading, empty, stale and error states. Validate typography and hit targets on real devices before sign-off. The review renderer substituted fonts and could not reliably display all glyphs.
 - [ ] Add regression tests for the reproduced failures. Check macOS first, then iOS, Android, Windows and Linux. Record fixture versus device evidence in the wiki. Do not use real services, credentials or workloads for these checks.

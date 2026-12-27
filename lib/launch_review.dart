@@ -69,7 +69,7 @@ PreferredSizeWidget _launchBar(String title, String workspace, int step) =>
                       fontSize: 13,
                       fontWeight: FontWeight.w600,
                       color: j == step
-                          ? Colors.blue.shade800
+                          ? blue
                           : j < step
                           ? sea
                           : navy,
@@ -223,7 +223,10 @@ class _LaunchReview extends StatelessWidget {
           _launchCard('Access', [
             Text('SSH ${ssh ? "on" : "off"}'),
             if (host != null) Text('Hostname · $host'),
-            if (openedFile.isNotEmpty) Text('Open file · $openedFile'),
+            if (openedFile.isNotEmpty) ...[
+              Text('Open file · $openedFile'),
+              Text(storage.label(openedFile), style: small),
+            ],
           ], action: edit('job')),
           _launchCard('Folders and app settings', [
             if (omitted.isNotEmpty)
@@ -236,6 +239,13 @@ class _LaunchReview extends StatelessWidget {
               const Text('No additional settings or mounts.'),
             for (final e in values.entries)
               Text('${e.key} · ${describe(e.value)}'),
+            if (attachments.any(
+              (item) => item['type'] == 'file' && item['mountPath'] == null,
+            ))
+              Text(
+                'Default folder location · /work on providers using the standard layout',
+                style: small,
+              ),
             for (final item in attachments)
               Text(
                 '${item["type"] == "file" ? "Mount" : item["type"]} · ${describe(item)}',

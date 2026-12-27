@@ -5,6 +5,8 @@ description: Implementation and verification evidence.
 ---
 # Current state
 
+**2026-12-27 · 2.3.0+16 final local verification.** Added embedded SSH reconnect for matching saved settings, allocation warning links, scoped favorites and member drives, multi-file upload selection, and grant draft recovery fixes. Runtime fixtures check cancellation, node-hours and unavailable or limited capabilities. On macOS, formatted lib and test, ran Flutter analysis with no findings, passed 235 Flutter fixture tests and built the macOS release bundle. Verified version 2.3.0 and build 16 in its Info.plist. No deployment, real SSH, UCloud calls or workload changes. Native file dialogs, uploads, provider behavior, device accessibility, suspension and reconnect with real keys remain unverified.
+
 **2026-12-27 · 2.3.0 local checkpoint.** Added synchronized chart inspection, time windows, saved metric filters, sample age, copy actions, a keyboard-dismissible split Jobs view at 1200 px and system light and dark colors. Fixtures cover 320 px at 160% text on both mobile targets, desktop selection and contrast. macOS analysis, 232 Flutter fixture tests and release build passed. Real hardware and native assistive technology remain unverified.
 
 **2026-12-27 · 2.2.0 local checkpoint.** Added provider guidance, an explicit model check, storage information, tool progress, verified MCP links, warnings near the composer and optional account-scoped history. macOS analysis, 227 Flutter fixture tests and release build passed. System availability, free-space reporting and inference still require device verification.

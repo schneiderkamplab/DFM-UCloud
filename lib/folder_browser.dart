@@ -34,6 +34,9 @@ class _FolderBrowserState extends State<_FolderBrowser> {
     }
     if (!store.listings.containsKey(scope)) {
       switchTo(scope);
+    } else if (from.isNotEmpty &&
+        (widget.initial.isEmpty || !widget.pickFile)) {
+      open(from);
     } else if (from.isNotEmpty && from.lastIndexOf('/') > 0) {
       open(from.substring(0, from.lastIndexOf('/')));
     }
@@ -52,10 +55,11 @@ class _FolderBrowserState extends State<_FolderBrowser> {
     });
     try {
       await storage!.read(key);
-    } catch (_) {
+    } catch (e) {
       if (ticket == revision) {
-        warning =
-            'Drives unavailable. Check workspace access or sign in again.';
+        warning = e is Problem
+            ? e.text
+            : 'Drives unavailable. Check workspace access or sign in again.';
       }
     } finally {
       if (mounted && ticket == revision) setState(() => loading = false);
@@ -83,7 +87,7 @@ class _FolderBrowserState extends State<_FolderBrowser> {
   }
 
   void choose(String value) {
-    storage?.choose(scope, value);
+    storage?.choose(scope, value, file: widget.pickFile);
     Navigator.pop(context, value);
   }
 
@@ -97,12 +101,12 @@ class _FolderBrowserState extends State<_FolderBrowser> {
     }
     setState(() => writing = true);
     try {
-      XFile? file;
       String name = '';
-      if (kind == 'Upload files') {
-        file = await openFile();
-        if (file == null) return;
-        name = file.name;
+      final uploading = kind == 'Upload files';
+      final files = uploading ? await openFiles() : <XFile>[];
+      if (uploading && files.isEmpty) return;
+      if (files.map((f) => f.name).toSet().length != files.length) {
+        throw Problem('Choose files with distinct names.');
       }
       if (!mounted) return;
       final accepted = await showDialog<bool>(
@@ -116,8 +120,8 @@ class _FolderBrowserState extends State<_FolderBrowser> {
               Text(
                 'Write to $title › $path. This is separate from starting a job. Existing files will not be replaced.',
               ),
-              if (file != null)
-                Text(name)
+              if (uploading)
+                Text(files.map((file) => file.name).join('\n'))
               else
                 TextField(
                   autofocus: true,
@@ -133,27 +137,36 @@ class _FolderBrowserState extends State<_FolderBrowser> {
             ),
             FilledButton(
               onPressed: () => Navigator.pop(c, true),
-              child: Text(file == null ? 'Create' : 'Upload'),
+              child: Text(uploading ? 'Upload' : 'Create'),
             ),
           ],
         ),
       );
       if (accepted != true || !mounted) return;
-      if (name.isEmpty ||
-          name == '.' ||
-          name == '..' ||
-          name.contains('/') ||
-          name.contains('\u0000')) {
-        throw Problem('Choose a valid name.');
+      final inputs = <String, XFile?>{
+        if (!uploading) name: null,
+        for (final file in files) file.name: file,
+      };
+      for (final name in inputs.keys) {
+        if (name.isEmpty ||
+            name == '.' ||
+            name == '..' ||
+            name.contains('/') ||
+            name.contains('\u0000')) {
+          throw Problem('Choose a valid name.');
+        }
       }
-      final id = '$path/$name';
-      if (kind == 'New folder') {
-        await widget.config.api.bulk('files/folder', project, {
-          'id': id,
-          'conflictPolicy': 'REJECT',
-        });
-      } else {
-        await _uploadInput(widget.config.api, project, id, file);
+      for (final input in inputs.entries) {
+        if (!mounted || widget.config.api.closed) return;
+        final id = '$path/${input.key}';
+        if (kind == 'New folder') {
+          await widget.config.api.bulk('files/folder', project, {
+            'id': id,
+            'conflictPolicy': 'REJECT',
+          });
+        } else {
+          await _uploadInput(widget.config.api, project, id, input.value);
+        }
       }
       if (mounted) await open(path);
     } catch (e) {
@@ -162,6 +175,65 @@ class _FolderBrowserState extends State<_FolderBrowser> {
       }
     } finally {
       if (mounted) setState(() => writing = false);
+    }
+  }
+
+  Future<void> shortcut(String kind) async {
+    final fav = kind == 'Favorites';
+    final ticket = ++revision;
+    setState(() => loading = true);
+    try {
+      final options = await storage!.shortcuts(
+        scope,
+        favorites: fav,
+        files: widget.pickFile,
+        providerName: widget.config.product['category']['provider'],
+      );
+      if (!mounted || ticket != revision) return;
+      final result = await showDialog<String>(
+        context: context,
+        builder: (c) => SimpleDialog(
+          title: Text('$kind · $title'),
+          children: [
+            if (options.isEmpty)
+              const Padding(
+                padding: EdgeInsets.all(14),
+                child: Text('No accessible items on the selected provider.'),
+              ),
+            for (final path in options.keys)
+              ListTile(
+                leading: Icon(
+                  options[path]!
+                      ? Icons.folder_outlined
+                      : Icons.insert_drive_file_outlined,
+                ),
+                title: Text(
+                  fav
+                      ? path
+                      : storage!.titles(scope)[path.substring(1)] ?? path,
+                ),
+                subtitle: fav ? null : Text(path),
+                onTap: () => Navigator.pop(c, path),
+              ),
+            TextButton(
+              onPressed: () => Navigator.pop(c),
+              child: const Text('Cancel'),
+            ),
+          ],
+        ),
+      );
+      if (result == null || !mounted || ticket != revision) return;
+      if (options[result] == true) {
+        await open(result);
+      } else {
+        choose(result);
+      }
+    } catch (_) {
+      if (mounted) {
+        notice(context, '$kind unavailable. Check your workspace permissions.');
+      }
+    } finally {
+      if (mounted && ticket == revision) setState(() => loading = false);
     }
   }
 
@@ -215,7 +287,9 @@ class _FolderBrowserState extends State<_FolderBrowser> {
   @override
   Widget build(BuildContext context) {
     final config = widget.config;
-    final drives = storage?.titles(scope) ?? config.drives;
+    final drives = warning != null || (loading && path.isEmpty)
+        ? <String, String>{}
+        : storage?.titles(scope) ?? config.drives;
     final provider = config.product['category']['provider'];
     final root = path.isEmpty;
     final options = root
@@ -232,6 +306,20 @@ class _FolderBrowserState extends State<_FolderBrowser> {
     return Scaffold(
       appBar: AppBar(
         actions: [
+          if (root && storage?.agent == false)
+            PopupMenuButton<String>(
+              tooltip: 'Storage shortcuts',
+              enabled: !loading,
+              icon: const Icon(Icons.star_outline),
+              onSelected: shortcut,
+              itemBuilder: (_) => [
+                for (final k in [
+                  'Favorites',
+                  if (project != null) 'Member files',
+                ])
+                  PopupMenuItem(value: k, child: Text(k)),
+              ],
+            ),
           if (!root)
             IconButton(
               tooltip: 'View drives',
@@ -290,8 +378,11 @@ class _FolderBrowserState extends State<_FolderBrowser> {
                             ].join(' / '),
                           ),
                           subtitle: const Text('Up one level'),
-                          onTap: () =>
-                              open(path.substring(0, path.lastIndexOf('/'))),
+                          onTap: writing
+                              ? null
+                              : () => open(
+                                  path.substring(0, path.lastIndexOf('/')),
+                                ),
                         ),
                       TextField(
                         key: ValueKey(path),
@@ -327,7 +418,7 @@ class _FolderBrowserState extends State<_FolderBrowser> {
                                   child: const Text('Retry'),
                                 ),
                               ] else if (!loading) ...[
-                                if (keys.isEmpty)
+                                if (keys.isEmpty && warning == null)
                                   Text(
                                     root
                                         ? 'No matching drives.'
@@ -335,7 +426,7 @@ class _FolderBrowserState extends State<_FolderBrowser> {
                                         ? 'No matching items.'
                                         : 'No subfolders found.',
                                   ),
-                                if (next != null)
+                                if (next != null && !writing)
                                   TextButton(
                                     onPressed: () => open(path, more: true),
                                     child: const Text('Load more'),
