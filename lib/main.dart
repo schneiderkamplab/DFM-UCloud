@@ -66,6 +66,7 @@ part 'telemetry.dart';
 part 'stop_job.dart';
 part 'runtime.dart';
 part 'dashboard.dart';
+part 'palette.dart';
 part 'navigation.dart';
 part 'configuration.dart';
 part 'folder_browser.dart';
@@ -79,9 +80,6 @@ part 'chat_settings.dart';
 part 'model_library.dart';
 part 'sharing_status.dart';
 
-const navy = Color(0xff122841),
-    sea = Color(0xff007666),
-    mist = Color(0xfff6f7fa);
 void main() => runApp(const UCloud());
 void notice(BuildContext c, String text) => ScaffoldMessenger.of(c)
   ..hideCurrentSnackBar()
@@ -116,7 +114,7 @@ Widget _filterChip(
   selectedColor: blue,
   labelStyle: small.copyWith(
     fontWeight: FontWeight.w600,
-    color: selected ? Colors.white : blue,
+    color: selected ? mist : blue,
   ),
   label: Text('$label  $count'),
   onSelected: (_) => choose(),
@@ -126,17 +124,13 @@ Widget heading(String text) => Padding(
   padding: const EdgeInsets.only(top: 22, bottom: 12),
   child: Text(
     text,
-    style: const TextStyle(
-      fontWeight: FontWeight.w700,
-      fontSize: 19,
-      color: navy,
-    ),
+    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 19, color: navy),
   ),
 );
 Widget panel(Widget child) => Container(
   decoration: BoxDecoration(
-    color: Colors.white,
-    border: Border.all(color: const Color(0xffdee6ef)),
+    color: surfaceCard,
+    border: Border.all(color: line),
     borderRadius: BorderRadius.circular(12),
   ),
   clipBehavior: Clip.antiAlias,
@@ -150,14 +144,17 @@ class UCloud extends StatelessWidget {
     title: 'UCloud',
     debugShowCheckedModeBanner: false,
     theme: ThemeData(
+      brightness: MediaQuery.platformBrightnessOf(context),
+      focusColor: blue.withValues(alpha: .28),
       colorScheme: ColorScheme.fromSeed(
+        brightness: MediaQuery.platformBrightnessOf(context),
         seedColor: blue,
         primary: blue,
-        surface: Colors.white,
+        surface: surfaceCard,
       ),
       scaffoldBackgroundColor: mist,
-      appBarTheme: const AppBarTheme(
-        backgroundColor: Colors.white,
+      appBarTheme: AppBarTheme(
+        backgroundColor: surfaceCard,
         foregroundColor: ink,
         centerTitle: false,
         scrolledUnderElevation: 0,
@@ -176,19 +173,17 @@ class UCloud extends StatelessWidget {
           minimumSize: const Size(44, 42),
         ),
       ),
-      listTileTheme: const ListTileThemeData(
+      listTileTheme: ListTileThemeData(
         titleTextStyle: strong,
         subtitleTextStyle: TextStyle(color: muted, fontSize: 13),
       ),
 
-      inputDecorationTheme: const InputDecorationTheme(
+      inputDecorationTheme: InputDecorationTheme(
         isDense: true,
         border: OutlineInputBorder(),
-        enabledBorder: OutlineInputBorder(
-          borderSide: BorderSide(color: Color(0xffc7d0de)),
-        ),
+        enabledBorder: OutlineInputBorder(borderSide: BorderSide(color: line)),
         filled: true,
-        fillColor: Colors.white,
+        fillColor: surfaceCard,
       ),
     ),
     home: const Entry(),
@@ -428,7 +423,7 @@ class _EntryState extends State<Entry> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const Row(
+                  Row(
                     children: [
                       ClipRRect(
                         borderRadius: BorderRadius.all(Radius.circular(13)),
@@ -536,7 +531,7 @@ class _EntryState extends State<Entry> {
       icon: const Icon(Icons.arrow_forward),
     ),
     const SizedBox(height: 8),
-    const Text(
+    Text(
       'WAYF opens in the app. Your password and verification codes are never saved.',
       style: small,
     ),
@@ -551,7 +546,7 @@ class _EntryState extends State<Entry> {
         onPressed: () => start(external: true),
         child: const Text('Sign in with system browser'),
       ),
-      const Text(
+      Text(
         'External browser sign-in lasts for this app session.',
         style: small,
       ),
@@ -1064,6 +1059,42 @@ class _HomeState extends State<Home> {
     load(quiet: true);
   }
 
+  bool split = false, paneFits = false;
+  String? selectedJob;
+  bool get sideBySide => split && tab == 1 && jobFilter != 'Past' && paneFits;
+  Widget detailPane() {
+    final active = [
+      ...jobs,
+      ...queue,
+    ].where((j) => j['id'] == selectedJob).firstOrNull;
+    if (active == null) {
+      return Center(
+        child: Text(
+          selectedJob == null
+              ? 'Select a job to view details'
+              : loading
+              ? 'Refreshing job…'
+              : 'This job is no longer in the active list.',
+        ),
+      );
+    }
+    return JobView(
+      api,
+      project,
+      active,
+      connectionsFor(active),
+      title,
+      key: ValueKey((project, selectedJob)),
+      paneClose: (changed) {
+        setState(() => selectedJob = null);
+        if (changed) {
+          board.checked = null;
+          load(quiet: true);
+        }
+      },
+    );
+  }
+
   final board = _Board();
   final localSearch = TextEditingController();
   final localFocus = FocusNode();
@@ -1074,6 +1105,10 @@ class _HomeState extends State<Home> {
     Json job,
     JobConnections info,
   ) async {
+    if (sideBySide && scope == project) {
+      setState(() => selectedJob = job['id']);
+      return;
+    }
     final created = await Navigator.push<bool>(
       context,
       MaterialPageRoute(builder: (_) => JobView(api, scope, job, info, label)),
@@ -1093,6 +1128,7 @@ class _HomeState extends State<Home> {
     final changed = project != id || tab == 3;
     rememberView();
     setState(() {
+      if (project != id) selectedJob = null;
       project = id;
       title = label;
       tab = dest;
@@ -1146,7 +1182,7 @@ class _HomeState extends State<Home> {
           suffixIconConstraints: const BoxConstraints(maxHeight: 32),
           enabledBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(8),
-            borderSide: const BorderSide(color: line),
+            borderSide: BorderSide(color: line),
           ),
         ),
       );
@@ -1165,6 +1201,7 @@ class _HomeState extends State<Home> {
       notice(context, 'Submitted job $id');
       setState(() {
         rememberView();
+        if (project != selected) selectedJob = null;
         project = selected;
         title = name;
         tab = 1;
@@ -1181,7 +1218,7 @@ class _HomeState extends State<Home> {
       key: PageStorageKey((project, tab)),
       padding: EdgeInsets.all(wide ? 22 : 12),
       children: [
-        for (final e in errors) Text(e, style: const TextStyle(color: amber)),
+        for (final e in errors) Text(e, style: TextStyle(color: amber)),
         if (tab == 0) workspaceOverview(),
         if (tab == 4) ...allocationPage(q, admin),
         if (tab == 2) ...membersPage(q),
@@ -1192,6 +1229,7 @@ class _HomeState extends State<Home> {
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, c) {
+      paneFits = c.maxWidth >= 1200;
       final wide = c.maxWidth >= 760;
       final compact = c.maxWidth - (wide ? 206 : 0) < 650;
       final global = tab == 3;
@@ -1216,7 +1254,7 @@ class _HomeState extends State<Home> {
         dense: true,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
         selected: tab == n,
-        selectedTileColor: const Color(0xffd7e6fb),
+        selectedTileColor: selectionTint,
         selectedColor: blue,
         contentPadding: const EdgeInsets.symmetric(horizontal: 12),
         horizontalTitleGap: 8,
@@ -1250,21 +1288,21 @@ class _HomeState extends State<Home> {
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
-                const Icon(Icons.unfold_more, size: 17, color: muted),
+                Icon(Icons.unfold_more, size: 17, color: muted),
               ],
             ),
           ),
         ),
       );
       final nav = Material(
-        color: const Color(0xffebeff5),
+        color: groupTint,
         child: Column(
           children: [
             Expanded(
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(10, 18, 10, 12),
                 children: [
-                  const Padding(
+                  Padding(
                     padding: EdgeInsets.only(left: 9, bottom: 22),
                     child: Row(
                       children: [
@@ -1282,7 +1320,7 @@ class _HomeState extends State<Home> {
                       ],
                     ),
                   ),
-                  const Padding(
+                  Padding(
                     padding: EdgeInsets.only(left: 8, bottom: 4),
                     child: Text('Across workspaces', style: small),
                   ),
@@ -1302,14 +1340,14 @@ class _HomeState extends State<Home> {
                           },
                   ),
                   const Divider(height: 24),
-                  const Padding(
+                  Padding(
                     padding: EdgeInsets.only(left: 8),
                     child: Text('Workspace', style: small),
                   ),
                   spacePicker(),
                   for (final n in [0, 1, 4, if (project != null) 2]) navItem(n),
                   const Divider(height: 26),
-                  const Padding(
+                  Padding(
                     padding: EdgeInsets.only(left: 8),
                     child: Text("Tools and access", style: small),
                   ),
@@ -1340,7 +1378,7 @@ class _HomeState extends State<Home> {
                       contentPadding: const EdgeInsets.symmetric(
                         horizontal: 10,
                       ),
-                      leading: const Icon(
+                      leading: Icon(
                         Icons.vpn_key_outlined,
                         size: 18,
                         color: muted,
@@ -1366,11 +1404,7 @@ class _HomeState extends State<Home> {
                       contentPadding: const EdgeInsets.symmetric(
                         horizontal: 10,
                       ),
-                      leading: const Icon(
-                        Icons.qr_code_2,
-                        size: 18,
-                        color: muted,
-                      ),
+                      leading: Icon(Icons.qr_code_2, size: 18, color: muted),
                       horizontalTitleGap: 8,
                       minLeadingWidth: 20,
                       title: const Text('Connect another device'),
@@ -1420,6 +1454,9 @@ class _HomeState extends State<Home> {
       final shortcut = Platform.isMacOS;
       return CallbackShortcuts(
         bindings: {
+          if (sideBySide && selectedJob != null)
+            const SingleActivator(LogicalKeyboardKey.escape): () =>
+                setState(() => selectedJob = null),
           SingleActivator(
             LogicalKeyboardKey.keyR,
             meta: shortcut,
@@ -1504,7 +1541,7 @@ class _HomeState extends State<Home> {
                     child: Column(
                       children: [
                         Material(
-                          color: Colors.white,
+                          color: surfaceCard,
                           child: Padding(
                             padding: EdgeInsets.symmetric(
                               horizontal: wide ? 22 : 6,
@@ -1561,7 +1598,7 @@ class _HomeState extends State<Home> {
                                 if (api.demo &&
                                     tab != 0 &&
                                     (!labelled || c.maxWidth >= 360))
-                                  const Padding(
+                                  Padding(
                                     padding: EdgeInsets.only(right: 6),
                                     child: Text(
                                       'DEMO',
@@ -1585,6 +1622,20 @@ class _HomeState extends State<Home> {
                                     ),
                                     tooltip: 'Agent access · $agentLabel',
                                     onPressed: agentSettings,
+                                  ),
+                                if (c.maxWidth >= 1200 &&
+                                    tab == 1 &&
+                                    jobFilter != 'Past')
+                                  IconButton(
+                                    tooltip: split
+                                        ? 'Single pane'
+                                        : 'Split view',
+                                    isSelected: split,
+                                    onPressed: () =>
+                                        setState(() => split = !split),
+                                    icon: const Icon(
+                                      Icons.vertical_split_outlined,
+                                    ),
                                   ),
                                 IconButton(
                                   tooltip: shortcut ? 'Refresh  ⌘R' : 'Refresh',
@@ -1650,9 +1701,20 @@ class _HomeState extends State<Home> {
                         else
                           const SizedBox(height: 2),
                         Expanded(
-                          child: global
-                              ? activity(compact)
-                              : workspacePage(wide, admin),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                flex: 5,
+                                child: global
+                                    ? activity(compact)
+                                    : workspacePage(wide && !sideBySide, admin),
+                              ),
+                              if (sideBySide) ...[
+                                const VerticalDivider(width: 1),
+                                Expanded(flex: 6, child: detailPane()),
+                              ],
+                            ],
+                          ),
                         ),
                       ],
                     ),

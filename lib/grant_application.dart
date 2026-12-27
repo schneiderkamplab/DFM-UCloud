@@ -371,7 +371,7 @@ class _GrantApplicationState extends State<GrantApplication>
             alignment: WrapAlignment.spaceBetween,
             spacing: 10,
             children: [
-              const Text('Allocation period', style: strong),
+              Text('Allocation period', style: strong),
               DropdownButtonHideUnderline(
                 child: DropdownButton<int>(
                   value: months ?? 0,
@@ -417,11 +417,7 @@ class _GrantApplicationState extends State<GrantApplication>
                       style: small,
                     ),
                   ),
-                  const Icon(
-                    Icons.edit_calendar_outlined,
-                    size: 18,
-                    color: blue,
-                  ),
+                  Icon(Icons.edit_calendar_outlined, size: 18, color: blue),
                 ],
               ),
             ),
@@ -442,7 +438,7 @@ class _GrantApplicationState extends State<GrantApplication>
       }
     }
     return Material(
-      color: Colors.white,
+      color: surfaceCard,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
         child: Column(
@@ -480,7 +476,7 @@ class _GrantApplicationState extends State<GrantApplication>
                   ],
                 ),
               ),
-            if (saved) const Text('Draft saved locally', style: small),
+            if (saved) Text('Draft saved locally', style: small),
             if (error != null)
               Text(error!, style: strong.copyWith(color: amber)),
             Text(

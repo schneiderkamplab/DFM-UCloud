@@ -590,10 +590,10 @@ class _AssistantChatState extends State<AssistantChat> {
                               padding: const EdgeInsets.all(12),
                               decoration: BoxDecoration(
                                 color: l.role == 'You'
-                                    ? const Color(0xffe6f0ff)
+                                    ? selectionTint
                                     : l.role == 'Stopped'
-                                    ? const Color(0xffffefe4)
-                                    : Colors.white,
+                                    ? warningTint
+                                    : surfaceCard,
                                 borderRadius: BorderRadius.circular(12),
                               ),
                               child: Column(

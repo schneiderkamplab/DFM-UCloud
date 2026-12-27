@@ -372,7 +372,7 @@ class _RuntimeState extends State<_RuntimeDialog> {
                     ],
                   ),
                 if (!t.reductions)
-                  const Text(
+                  Text(
                     'Shortening is not confirmed for this backend.',
                     style: small,
                   ),

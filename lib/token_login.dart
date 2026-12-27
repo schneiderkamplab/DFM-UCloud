@@ -288,7 +288,7 @@ class _TokenLoginState extends State<TokenLogin> {
       ),
       trailing: PopupMenuButton<String>(
         tooltip: 'Options for ${t.title}',
-        child: const Padding(
+        child: Padding(
           padding: EdgeInsets.symmetric(vertical: 12, horizontal: 4),
           child: Text(
             'Manage',
@@ -326,7 +326,7 @@ class _TokenLoginState extends State<TokenLogin> {
         if (received > 0) ...[
           Text(
             'Received ${_count(received, "API token")}',
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 18,
               fontWeight: FontWeight.bold,
               color: navy,
@@ -340,7 +340,7 @@ class _TokenLoginState extends State<TokenLogin> {
           LinearProgressIndicator(value: total == 0 ? null : done / total),
         ] else ...[
           if (failed)
-            const Text(
+            Text(
               'Nothing was added. Your existing workspaces are unchanged.',
               style: strong,
             )
@@ -423,7 +423,7 @@ class _TokenLoginState extends State<TokenLogin> {
                 children: [
                   for (final (i, issue) in api.issues.indexed)
                     ListTile(
-                      leading: const Icon(Icons.info_outline, color: amber),
+                      leading: Icon(Icons.info_outline, color: amber),
                       title: Text(
                         'Token ${i + 1} · ${switch (issue) {
                           TokenIssue.expired => 'Expired',
@@ -480,8 +480,8 @@ class _TokenLoginState extends State<TokenLogin> {
   }
 
   Widget footer() => Material(
-    color: Colors.white,
-    shape: const Border(top: BorderSide(color: line)),
+    color: surfaceCard,
+    shape: Border(top: BorderSide(color: line)),
     child: SafeArea(
       top: false,
       child: Center(

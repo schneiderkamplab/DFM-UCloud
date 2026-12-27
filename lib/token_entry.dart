@@ -160,7 +160,7 @@ class _TokenEntryState extends State<_TokenEntry> {
           ),
         ),
         const SizedBox(height: 10),
-        const Text(
+        Text(
           'This token grants your account permissions. Keep it private.',
           style: small,
         ),

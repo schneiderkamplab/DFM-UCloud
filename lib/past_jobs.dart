@@ -264,7 +264,7 @@ class _PastJobsState extends State<_PastJobs> {
             color: const Color(0xffe8f0fc),
             borderRadius: BorderRadius.circular(10),
           ),
-          child: const Text(
+          child: Text(
             'Review & rerun opens a copy you can edit. You choose when to submit it.',
             style: small,
           ),
@@ -307,7 +307,7 @@ class _PastJobsState extends State<_PastJobs> {
         if (loading)
           const LinearProgressIndicator()
         else if (error != null) ...[
-          Text(error!, style: const TextStyle(color: amber)),
+          Text(error!, style: TextStyle(color: amber)),
           TextButton(onPressed: loadPage, child: const Text('Retry history')),
         ] else ...[
           if (matches.isEmpty)
@@ -324,7 +324,7 @@ class _PastJobsState extends State<_PastJobs> {
               child: const Text('Load older jobs'),
             )
           else if (matches.isNotEmpty)
-            const Center(child: Text('End of history', style: small)),
+            Center(child: Text('End of history', style: small)),
         ],
       ],
     );
@@ -453,7 +453,7 @@ class _PastSettingsState extends State<_PastSettings> {
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const Divider(color: line, height: 1),
+                Divider(color: line, height: 1),
                 for (final entry in settings.entries)
                   Padding(
                     padding: const EdgeInsets.symmetric(vertical: 4),
@@ -472,7 +472,7 @@ class _PastSettingsState extends State<_PastSettings> {
                       ],
                     ),
                   ),
-                const Text(
+                Text(
                   'Review & rerun shows parameter values and lets you edit them.',
                   style: small,
                 ),

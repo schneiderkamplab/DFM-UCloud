@@ -58,6 +58,7 @@ class JobView extends StatefulWidget {
   final Cloud api;
   final String? project;
   final Json job;
+  final ValueChanged<bool>? paneClose;
   final JobConnections connections;
   final String title;
   const JobView(
@@ -66,6 +67,7 @@ class JobView extends StatefulWidget {
     this.job,
     this.connections,
     this.title, {
+    this.paneClose,
     super.key,
   });
   @override
@@ -74,7 +76,7 @@ class JobView extends StatefulWidget {
 
 class _JobViewState extends State<JobView> {
   JobFeed? socket;
-  Timer? timer;
+  Timer? timer, ageTimer;
   Metrics metrics = Metrics();
   int? adjustedExpiry;
   String get id => widget.job['id'];
@@ -85,12 +87,18 @@ class _JobViewState extends State<JobView> {
   @override
   void initState() {
     super.initState();
+    if (!widget.api.demo) {
+      ageTimer = Timer.periodic(const Duration(seconds: 10), (_) {
+        if (mounted && metrics.samples.isNotEmpty) setState(() {});
+      });
+    }
     connect();
   }
 
   @override
   void dispose() {
     epoch++;
+    ageTimer?.cancel();
     timer?.cancel();
     socket?.close();
     super.dispose();
@@ -194,7 +202,7 @@ class _JobViewState extends State<JobView> {
             padding: const EdgeInsets.fromLTRB(12, 6, 12, 6),
             child: Row(
               children: [
-                const Expanded(child: Text('Connect', style: strong)),
+                Expanded(child: Text('Connect', style: strong)),
                 Flexible(
                   flex: 3,
                   child: Wrap(
@@ -214,11 +222,11 @@ class _JobViewState extends State<JobView> {
               ],
             ),
           ),
-          const Divider(height: 1, color: line),
+          Divider(height: 1, color: line),
           ExpansionTile(
             key: ValueKey(('connections', id)),
             tilePadding: const EdgeInsets.symmetric(horizontal: 12),
-            title: const Text('Connection details', style: strong),
+            title: Text('Connection details', style: strong),
             childrenPadding: const EdgeInsets.fromLTRB(12, 0, 6, 12),
             children: connectionRows(
               context,
@@ -242,7 +250,13 @@ class _JobViewState extends State<JobView> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Text('Manage job', style: strong),
+          _ConnectionRow('Job ID', id),
+          if ((widget.job['specification']['hostname'] ?? '')
+              .toString()
+              .isNotEmpty)
+            _ConnectionRow('Hostname', widget.job['specification']['hostname']),
+          const Divider(),
+          Text('Manage job', style: strong),
           const SizedBox(height: 8),
           Wrap(
             alignment: WrapAlignment.spaceBetween,
@@ -261,15 +275,17 @@ class _JobViewState extends State<JobView> {
                       widget.job,
                     );
                     if (context.mounted && result != null) {
-                      Navigator.pop(context, true);
+                      if (widget.paneClose != null) {
+                        widget.paneClose!(true);
+                      } else {
+                        Navigator.pop(context, true);
+                      }
                     }
                   },
                 ),
               if (state == 'RUNNING' || state == 'IN_QUEUE')
                 OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: const Color(0xffae342e),
-                  ),
+                  style: OutlinedButton.styleFrom(foregroundColor: danger),
                   icon: const Icon(Icons.stop_circle_outlined),
                   label: Text(
                     state == 'RUNNING' ? 'Stop job' : 'Cancel queued job',
@@ -288,7 +304,11 @@ class _JobViewState extends State<JobView> {
                         context,
                         '${state == "IN_QUEUE" ? "Cancellation" : "Stop"} requested for job $id. Check Jobs for the final state.',
                       );
-                      Navigator.pop(context, true);
+                      if (widget.paneClose != null) {
+                        widget.paneClose!(true);
+                      } else {
+                        Navigator.pop(context, true);
+                      }
                     }
                   },
                 ),
@@ -404,10 +424,10 @@ class _JobViewState extends State<JobView> {
             ],
           ),
           if (metrics.samples.isEmpty && !disconnected && running)
-            const Text('Waiting for provider metrics…', style: small)
+            Text('Waiting for provider metrics…', style: small)
           else if (metrics.samples.isNotEmpty && !widget.api.demo)
             Text(
-              'Last sample · ${DateTime.fromMillisecondsSinceEpoch(metrics.samples.last.first.toInt()).toLocal()}',
+              'Last sample · ${DateTime.fromMillisecondsSinceEpoch(metrics.samples.last.first.toInt()).toLocal()} · ${math.max(0, (DateTime.now().millisecondsSinceEpoch - metrics.samples.last.first) ~/ 1000)} s ago',
               style: small,
             ),
           TelemetryCharts(
@@ -454,6 +474,14 @@ class _JobViewState extends State<JobView> {
     );
     return Scaffold(
       appBar: AppBar(
+        automaticallyImplyLeading: widget.paneClose == null,
+        leading: widget.paneClose == null
+            ? null
+            : IconButton(
+                tooltip: 'Close details',
+                icon: const Icon(Icons.close),
+                onPressed: () => widget.paneClose!(false),
+              ),
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -553,7 +581,7 @@ class _ConnectionRow extends StatelessWidget {
       if (canCopy)
         IconButton(
           tooltip: 'Copy $label',
-          icon: const Icon(Icons.copy_outlined, size: 17, color: blue),
+          icon: Icon(Icons.copy_outlined, size: 17, color: blue),
           onPressed:
               action ??
               () async {

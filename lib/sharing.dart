@@ -138,7 +138,7 @@ class _SharingOptionsState extends State<SharingOptions> {
             ),
           ),
           if (permitted.isEmpty)
-            const Text(
+            Text(
               'Choose at least one workspace.',
               style: TextStyle(color: amber),
             ),
@@ -342,7 +342,7 @@ Widget _accessDialog(
       ? amber
       : muted;
   return Dialog(
-    backgroundColor: Colors.white,
+    backgroundColor: surfaceCard,
     clipBehavior: Clip.antiAlias,
     insetPadding: const EdgeInsets.all(12),
     child: ConstrainedBox(

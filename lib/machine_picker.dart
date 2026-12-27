@@ -82,9 +82,9 @@ class _MachinePickerState extends State<MachinePicker> {
       statuses[machineKey(p)] ?? const MachineStatus(Capacity.unknown);
   Color color(Capacity c) => switch (c) {
     Capacity.available => sea,
-    Capacity.busy => const Color(0xff925000),
-    Capacity.full || Capacity.maintenance => const Color(0xffa52b38),
-    Capacity.unknown => const Color(0xff526377),
+    Capacity.busy => amber,
+    Capacity.full || Capacity.maintenance => danger,
+    Capacity.unknown => muted,
   };
   Future<void> compare() async {
     if (!checking &&
@@ -311,7 +311,7 @@ class _CompareMachinesState extends State<_CompareMachines> {
           panel(
             ListTile(
               selected: choice == option,
-              selectedTileColor: const Color(0xffeaf2fe),
+              selectedTileColor: selectionTint,
               contentPadding: const EdgeInsets.symmetric(horizontal: 10),
               horizontalTitleGap: 8,
               leading: Icon(

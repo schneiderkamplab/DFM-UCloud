@@ -22,6 +22,8 @@ class _TelemetryChartsState extends State<TelemetryCharts> {
   final selected = <_Metric>{};
   bool expanded = false, changed = false;
   int? focus;
+  int minutes = 15;
+  double? inspect;
   @override
   void initState() {
     super.initState();
@@ -33,8 +35,17 @@ class _TelemetryChartsState extends State<TelemetryCharts> {
       final value = widget.preferences!.load(
         await SharedPreferences.getInstance(),
       );
-      if (mounted && !changed && value == 'expanded') {
-        setState(() => expanded = true);
+      if (mounted && !changed && value != null) {
+        final fields = value.split(',');
+        setState(() {
+          expanded = fields.contains('expanded');
+          selected.addAll(_Metric.values.where((m) => fields.contains(m.name)));
+          minutes = [
+            1,
+            5,
+            15,
+          ].firstWhere((m) => fields.contains('$m'), orElse: () => 15);
+        });
       }
     } catch (_) {}
   }
@@ -45,10 +56,19 @@ class _TelemetryChartsState extends State<TelemetryCharts> {
       focus = null;
       changed = true;
     });
+    await remember();
+  }
+
+  Future<void> remember() async {
+    changed = true;
     try {
       await widget.preferences?.save(
         await SharedPreferences.getInstance(),
-        expanded ? 'expanded' : 'summary',
+        [
+          expanded ? 'expanded' : 'summary',
+          minutes,
+          ...selected.map((m) => m.name),
+        ].join(','),
       );
     } catch (_) {}
   }
@@ -56,7 +76,13 @@ class _TelemetryChartsState extends State<TelemetryCharts> {
   @override
   Widget build(BuildContext context) {
     if (widget.samples.isEmpty) return const SizedBox.shrink();
-    final data = TelemetrySeries(widget.samples);
+    final span = widget.samples.last.first - widget.samples.first.first;
+    final data = TelemetrySeries(
+      widget.samples
+          .where((v) => widget.samples.last.first - v.first <= minutes * 60000)
+          .toList(),
+    );
+    final at = inspect == null ? null : data.times.indexOf(inspect!);
     bool valid(Series s) => s.any((v) => v.isFinite);
     final available = <_Metric>{
       if (valid(data.cpu)) _Metric.cpu,
@@ -70,35 +96,77 @@ class _TelemetryChartsState extends State<TelemetryCharts> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (span >= 60000)
+          Wrap(
+            spacing: 6,
+            children: [
+              for (final n in [1, 5, 15])
+                if (n == 1 || span > (n == 5 ? 60000 : 300000))
+                  ChoiceChip(
+                    label: Text('$n min'),
+                    selected:
+                        n ==
+                        math.min(
+                          minutes,
+                          span <= 60000
+                              ? 1
+                              : span <= 300000
+                              ? 5
+                              : 15,
+                        ),
+                    onSelected: (_) {
+                      setState(() {
+                        minutes = n;
+                        inspect = null;
+                      });
+                      remember();
+                    },
+                  ),
+            ],
+          ),
+        if (at != null && at >= 0)
+          TextButton.icon(
+            onPressed: () => setState(() => inspect = null),
+            icon: const Icon(Icons.close),
+            label: Text(
+              'Sample · ${DateTime.fromMillisecondsSinceEpoch(inspect!.round()).toLocal()}',
+            ),
+          ),
         Wrap(
           spacing: 6,
           children: [
             FilterChip(
-              showCheckmark: false,
+              showCheckmark: true,
               labelStyle: small,
               padding: EdgeInsets.zero,
               labelPadding: const EdgeInsets.symmetric(horizontal: 6),
               label: const Text('All'),
               selected: active.isEmpty,
-              onSelected: (_) => setState(selected.clear),
+              onSelected: (_) {
+                setState(selected.clear);
+                remember();
+              },
             ),
             for (final type in available)
               FilterChip(
-                showCheckmark: false,
+                showCheckmark: true,
                 labelStyle: small,
                 padding: EdgeInsets.zero,
                 labelPadding: const EdgeInsets.symmetric(horizontal: 6),
                 label: Text(type.label),
                 selected: active.contains(type),
-                onSelected: (v) => setState(() {
-                  selected.retainAll(available);
-                  if (v) {
-                    selected.add(type);
-                  } else {
-                    selected.remove(type);
-                  }
-                  if (selected.length == available.length) selected.clear();
-                }),
+                onSelected: (v) {
+                  setState(() {
+                    selected.retainAll(available);
+                    if (v) {
+                      selected.add(type);
+                    } else {
+                      selected.remove(type);
+                    }
+                    if (selected.length == available.length) selected.clear();
+                  });
+                  remember();
+                },
               ),
           ],
         ),
@@ -107,7 +175,7 @@ class _TelemetryChartsState extends State<TelemetryCharts> {
         const SizedBox(height: 10),
         pair([
           if (show(_Metric.cpu))
-            panel(chart(data, 1, 'CPU', [data.cpu], const Color(0xff724ab1))),
+            panel(chart(data, 1, 'CPU', [data.cpu], chartPurple)),
           if (show(_Metric.memory))
             panel(chart(data, 2, 'System memory', [data.memory], blue)),
         ]),
@@ -143,7 +211,7 @@ class _TelemetryChartsState extends State<TelemetryCharts> {
             children: [
               Row(
                 children: [
-                  const Icon(Icons.memory, color: sea, size: 21),
+                  Icon(Icons.memory, color: sea, size: 21),
                   const SizedBox(width: 6),
                   Expanded(
                     child: Text(
@@ -160,14 +228,14 @@ class _TelemetryChartsState extends State<TelemetryCharts> {
                 ],
               ),
               if (d.reporting < d.count)
-                const Text(
+                Text(
                   'Incomplete sample · Missing values shown as gaps',
                   style: TextStyle(color: amber, fontSize: 12),
                 )
               else if (d.idle.isNotEmpty)
                 Text(
                   '0% compute now · GPU ${d.idle.join(', ')}',
-                  style: const TextStyle(color: amber, fontSize: 12),
+                  style: TextStyle(color: amber, fontSize: 12),
                 ),
               if (multi)
                 TextButton.icon(
@@ -191,7 +259,7 @@ class _TelemetryChartsState extends State<TelemetryCharts> {
                           backgroundColor: gpuColors[i % gpuColors.length],
                         ),
                         label: Text('GPU ${i + 1}', style: small),
-                        showCheckmark: false,
+                        showCheckmark: true,
                         selected: chosen == i,
                         onSelected: (v) => setState(() => focus = v ? i : null),
                         padding: EdgeInsets.zero,
@@ -269,19 +337,32 @@ class _TelemetryChartsState extends State<TelemetryCharts> {
     final ceiling = percent && maximum <= 100
         ? 100.0
         : math.max(1.0, (maximum * 1.08).ceilToDouble());
+    final pos = inspect == null ? -1 : d.times.indexOf(inspect!);
+    final t = pos < 0 ? d.times.length - 1 : pos;
+    void point(double x, double width) {
+      if (width <= 0) return;
+      final timestamp =
+          d.times.first +
+          (d.times.last - d.times.first) * (x / width).clamp(0, 1);
+      final nearest = d.times.reduce(
+        (a, b) => (a - timestamp).abs() < (b - timestamp).abs() ? a : b,
+      );
+      if (nearest != inspect) setState(() => inspect = nearest);
+    }
+
     final double value = highlight != null
-        ? series[highlight].last
+        ? series[highlight][t]
         : switch (index) {
-            7 => d.minimum.last,
-            8 => d.total.last,
-            _ => series.first.last,
+            7 => d.minimum[t],
+            8 => d.total[t],
+            _ => series.first[t],
           };
     String fmt(double v) =>
         v.toStringAsFixed(percent && v == v.roundToDouble() ? 0 : 2);
-    final range = index == 7 && highlight == null && value != d.maximum.last;
+    final range = index == 7 && highlight == null && value != d.maximum[t];
     final reading = !value.isFinite
         ? '—'
-        : '${fmt(value)}${range ? "–${fmt(d.maximum.last)}" : ""}${percent ? "%" : " GiB"}';
+        : '${fmt(value)}${range ? "–${fmt(d.maximum[t])}" : ""}${percent ? "%" : " GiB"}';
     return Padding(
       key: ValueKey('chart-$index'),
       padding: EdgeInsets.symmetric(
@@ -321,15 +402,44 @@ class _TelemetryChartsState extends State<TelemetryCharts> {
           const SizedBox(height: 4),
           SizedBox(
             height: index < 7 ? 55 : 100,
-            child: CustomPaint(
-              painter: TelemetryPlot(
-                d.times,
-                series,
-                color,
-                ceiling: ceiling,
-                devices: devices,
-                band: band,
-                highlight: highlight,
+            child: Semantics(
+              label: '$label · ${reading == "—" ? "no sample" : reading}',
+              value: 'Sample ${t + 1} of ${d.times.length}',
+              increasedValue: t + 1 < d.times.length
+                  ? 'Sample ${t + 2} of ${d.times.length}'
+                  : null,
+              decreasedValue: t > 0 ? 'Sample $t of ${d.times.length}' : null,
+              onIncrease: t + 1 < d.times.length
+                  ? () => setState(() => inspect = d.times[t + 1])
+                  : null,
+              onDecrease: t > 0
+                  ? () => setState(() => inspect = d.times[t - 1])
+                  : null,
+              child: LayoutBuilder(
+                builder: (_, c) => MouseRegion(
+                  cursor: SystemMouseCursors.precise,
+                  onHover: (e) => point(e.localPosition.dx, c.maxWidth),
+                  onExit: (_) => setState(() => inspect = null),
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTapUp: (e) => point(e.localPosition.dx, c.maxWidth),
+                    onHorizontalDragUpdate: (e) =>
+                        point(e.localPosition.dx, c.maxWidth),
+                    child: CustomPaint(
+                      painter: TelemetryPlot(
+                        d.times,
+                        series,
+                        color,
+                        cursor: pos < 0 ? null : t,
+                        dark: Theme.of(context).brightness == Brightness.dark,
+                        ceiling: ceiling,
+                        devices: devices,
+                        band: band,
+                        highlight: highlight,
+                      ),
+                    ),
+                  ),
+                ),
               ),
             ),
           ),

@@ -72,7 +72,7 @@ extension _Members on _HomeState {
       Container(
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
-          color: const Color(0xffe6eefb),
+          color: selectionTint,
           borderRadius: BorderRadius.circular(12),
         ),
         child: Column(
@@ -100,7 +100,7 @@ extension _Members on _HomeState {
         ],
       ),
       if (status['invitesUnavailable'] == true)
-        const Text('Pending invitations unavailable', style: small),
+        Text('Pending invitations unavailable', style: small),
       if (status['pendingInvitations'] is List &&
           (status['pendingInvitations'] as List).isNotEmpty)
         ExpansionTile(
@@ -202,7 +202,7 @@ extension _Members on _HomeState {
             children: [
               CircleAvatar(
                 radius: 17,
-                backgroundColor: const Color(0xffeef3fb),
+                backgroundColor: groupTint,
                 child: Text(initials, style: small),
               ),
               const SizedBox(width: 10),

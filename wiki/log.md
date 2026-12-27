@@ -2,6 +2,8 @@
 
 ## 2026-12-27
 
+* 2.3.0 — Add interactive telemetry, optional desktop job details and system dark styling. Verified 232 fixture tests, analysis and a local macOS release build. No live operations.
+
 * 2.2.0 — Guide Assistant configuration and isolate opt-in history from model context. Verified 227 fixture tests, analysis and a local macOS release build. No live operations.
 
 * 2.1.2 — Review signed runtime adjustments across the UI and MCP. Verified 226 fixture tests, analysis and a local macOS release build. No live operations.

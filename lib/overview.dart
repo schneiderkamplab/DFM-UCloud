@@ -75,7 +75,7 @@ extension _Overview on _HomeState {
         Container(
           padding: const EdgeInsets.all(10),
           decoration: BoxDecoration(
-            color: const Color(0xffebf1fa),
+            color: groupTint,
             borderRadius: BorderRadius.circular(10),
           ),
           child: Wrap(

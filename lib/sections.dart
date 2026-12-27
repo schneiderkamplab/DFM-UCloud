@@ -77,7 +77,9 @@ class SettingNotice extends StatelessWidget {
     padding: const EdgeInsets.all(12),
     margin: const EdgeInsets.only(bottom: 10),
     decoration: BoxDecoration(
-      color: warning ? const Color(0xffffece4) : const Color(0xffeaf3ff),
+      color: warning
+          ? Theme.of(context).colorScheme.errorContainer
+          : Theme.of(context).colorScheme.secondaryContainer,
       borderRadius: BorderRadius.circular(10),
     ),
     child: Text(
@@ -85,7 +87,9 @@ class SettingNotice extends StatelessWidget {
       style: TextStyle(
         height: 1.35,
         fontSize: 13,
-        color: warning ? const Color(0xff8a310f) : const Color(0xff22476c),
+        color: warning
+            ? Theme.of(context).colorScheme.onErrorContainer
+            : Theme.of(context).colorScheme.onSecondaryContainer,
       ),
     ),
   );

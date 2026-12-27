@@ -48,11 +48,11 @@ List<Widget> jobActions(
           )
         : OutlinedButton(
             style: OutlinedButton.styleFrom(
-              minimumSize: const Size(48, 34),
+              minimumSize: Size(48, _hitHeight(context, 34)),
               padding: const EdgeInsets.symmetric(horizontal: 10),
               foregroundColor: sea,
               side: const BorderSide(color: Color(0xffb6ded8)),
-              backgroundColor: const Color(0xffeffaf7),
+              backgroundColor: successTint,
             ),
             onPressed: show,
             child: Text(label),
@@ -319,9 +319,8 @@ class _JobWebDialogState extends State<JobWebDialog> {
                   ]),
                 ],
                 if (widget.api.demo)
-                  const Text('Demo jobs have no web interface.', style: small),
-                if (error != null)
-                  Text(error!, style: const TextStyle(color: amber)),
+                  Text('Demo jobs have no web interface.', style: small),
+                if (error != null) Text(error!, style: TextStyle(color: amber)),
               ],
             ],
           ),
@@ -401,7 +400,7 @@ List<Widget> connectionRows(
     for (final entry in info.fields.entries)
       if (entry.key.startsWith('Firewall'))
         _ConnectionRow(entry.key, entry.value),
-    const Text(
+    Text(
       'App ports are internal. Firewall rules alone cannot confirm a listening service.',
       style: small,
     ),

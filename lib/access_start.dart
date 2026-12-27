@@ -16,7 +16,7 @@ Widget _caption(String label) => Padding(
   padding: const EdgeInsets.only(top: 20, bottom: 9),
   child: Text(
     label.toUpperCase(),
-    style: const TextStyle(
+    style: TextStyle(
       fontSize: 12,
       letterSpacing: 1.2,
       fontWeight: FontWeight.bold,
@@ -28,7 +28,7 @@ Widget _accessError(String text) => Padding(
   padding: const EdgeInsets.symmetric(vertical: 10),
   child: Semantics(
     liveRegion: true,
-    child: Text(text, style: const TextStyle(color: Color(0xffa12626))),
+    child: Text(text, style: TextStyle(color: danger)),
   ),
 );
 Widget _option(
@@ -241,7 +241,7 @@ class _AccessStartState extends State<_AccessStart> {
         _caption('Other ways to connect'),
         actions,
         if (!busy && !saved)
-          const Padding(
+          Padding(
             padding: EdgeInsets.only(top: 12),
             child: Text('No API tokens saved on this device.', style: small),
           ),

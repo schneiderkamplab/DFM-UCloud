@@ -205,6 +205,8 @@ LFM 2.5 · On device
 
 ### 2.3.0 · Monitoring, desktop and accessibility
 
+> Local checkpoint — Added synchronized chart inspection, time windows, saved metric filters, sample age, copy actions, a keyboard-dismissible split Jobs view at 1200 px and system light and dark colors. Fixtures cover 320 px at 160% text on both mobile targets, desktop selection and contrast. Real hardware and native assistive technology remain unverified.
+
 - [ ] Keep side-by-side GPU compute and memory panels where space allows, aggregate ranges, individual trajectories and per-GPU selection highlighting both charts. Show reporting counts, missing samples versus zero, connection state and sample age.
 - [ ] Offer 1, 5 and 15 minute windows when samples permit, touch or hover inspection and accessible numeric summaries. Remember metric filters and expanded GPU preferences. Keep connection details, job IDs and hostnames directly copyable and Stop visually separated.
 

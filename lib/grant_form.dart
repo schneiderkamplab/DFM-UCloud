@@ -170,7 +170,7 @@ class _GrantInputs extends StatelessWidget {
             key: anchors[1],
             child: heading('Resources by provider'),
           ),
-          const Text(
+          Text(
             'Enter totals for the whole period. Request at least one resource per grant giver. Leave other amounts blank.',
             style: small,
           ),

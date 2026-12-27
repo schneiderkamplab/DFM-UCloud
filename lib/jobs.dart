@@ -38,13 +38,13 @@ extension _WorkspaceJobs on _HomeState {
       key: PageStorageKey((project, tab, jobFilter)),
       padding: EdgeInsets.all(wide ? 22 : 12),
       children: [
-        for (final e in errors) Text(e, style: const TextStyle(color: amber)),
+        for (final e in errors) Text(e, style: TextStyle(color: amber)),
         Align(
           alignment: Alignment.centerLeft,
           child: Container(
             constraints: const BoxConstraints(maxWidth: 540),
             decoration: BoxDecoration(
-              color: const Color(0xffe6edf6),
+              color: groupTint,
               borderRadius: BorderRadius.circular(12),
             ),
             padding: const EdgeInsets.all(4),
@@ -133,7 +133,7 @@ extension _WorkspaceJobs on _HomeState {
       selected: selected,
       child: TextButton(
         style: TextButton.styleFrom(
-          backgroundColor: selected ? Colors.white : null,
+          backgroundColor: selected ? surfaceCard : null,
           foregroundColor: selected ? blue : muted,
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
           padding: const EdgeInsets.symmetric(horizontal: 8),
@@ -203,7 +203,9 @@ extension _WorkspaceJobs on _HomeState {
                           children: [
                             Expanded(
                               child: Text(
-                                jobName(job),
+                                sideBySide && id == selectedJob
+                                    ? '✓ ${jobName(job)}'
+                                    : jobName(job),
                                 maxLines: 2,
                                 overflow: TextOverflow.ellipsis,
                                 style: strong.copyWith(fontSize: 16),
@@ -229,9 +231,7 @@ extension _WorkspaceJobs on _HomeState {
                             vertical: 2,
                           ),
                           decoration: BoxDecoration(
-                            color: running
-                                ? const Color(0xffe1f6ef)
-                                : const Color(0xfffff1dc),
+                            color: running ? successTint : warningTint,
                             borderRadius: BorderRadius.circular(7),
                           ),
                           child: Text(
@@ -303,7 +303,7 @@ extension _WorkspaceJobs on _HomeState {
                           ),
                         OutlinedButton(
                           style: OutlinedButton.styleFrom(
-                            minimumSize: const Size(48, 34),
+                            minimumSize: Size(48, _hitHeight(context, 34)),
                             padding: const EdgeInsets.symmetric(horizontal: 8),
                           ),
                           onPressed: () async {
@@ -324,7 +324,10 @@ extension _WorkspaceJobs on _HomeState {
                       ],
                     ),
                     TextButton(
-                      style: TextButton.styleFrom(padding: EdgeInsets.zero),
+                      style: TextButton.styleFrom(
+                        padding: EdgeInsets.zero,
+                        minimumSize: Size(48, _hitHeight(context, 34)),
+                      ),
                       onPressed: () => updateHome(() {
                         if (expanded) {
                           expandedSet.remove(id);
@@ -361,7 +364,7 @@ extension _WorkspaceJobs on _HomeState {
                 ),
               ],
               if (expanded) ...[
-                const Divider(height: 1, color: line),
+                Divider(height: 1, color: line),
                 if (running)
                   ...connectionRows(
                     context,

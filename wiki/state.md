@@ -5,6 +5,8 @@ description: Implementation and verification evidence.
 ---
 # Current state
 
+**2026-12-27 · 2.3.0 local checkpoint.** Added synchronized chart inspection, time windows, saved metric filters, sample age, copy actions, a keyboard-dismissible split Jobs view at 1200 px and system light and dark colors. Fixtures cover 320 px at 160% text on both mobile targets, desktop selection and contrast. macOS analysis, 232 Flutter fixture tests and release build passed. Real hardware and native assistive technology remain unverified.
+
 **2026-12-27 · 2.2.0 local checkpoint.** Added provider guidance, an explicit model check, storage information, tool progress, verified MCP links, warnings near the composer and optional account-scoped history. macOS analysis, 227 Flutter fixture tests and release build passed. System availability, free-space reporting and inference still require device verification.
 
 **2026-12-27 · 2.1.2 local checkpoint.** Added Adjust time, signed presets and custom durations, preflight and expiry reconciliation, and independent extension and shortening permissions for automatic actions. macOS analysis, 226 Flutter fixture tests and release build passed. Only the fixture explicitly advertises shortening. No production reduction support was assumed.

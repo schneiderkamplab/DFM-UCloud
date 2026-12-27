@@ -7,6 +7,8 @@ description: Ordered work and acceptance checks.
 
 ## Product roadmap
 
+- **2.3.0 local checkpoint** — Real hardware and native assistive technology remain unverified.
+
 - **2.2.0 local checkpoint** — System availability, free-space reporting and inference still require device verification.
 
 - **2.1.2 local checkpoint** — Only the fixture explicitly advertises shortening. No production reduction support was assumed.

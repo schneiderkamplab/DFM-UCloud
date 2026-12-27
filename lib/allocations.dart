@@ -184,7 +184,7 @@ extension _AllocationPage on _HomeState {
               );
             },
           ),
-        const ExpansionTile(
+        ExpansionTile(
           key: PageStorageKey('balance-help'),
           tilePadding: EdgeInsets.zero,
           title: Text('How balances are calculated', style: strong),
@@ -210,7 +210,7 @@ class _BalanceCard extends StatelessWidget {
     final color = left == null
         ? muted
         : left <= 0
-        ? const Color(0xffaf3237)
+        ? danger
         : a.nearLimit
         ? amber
         : sea;

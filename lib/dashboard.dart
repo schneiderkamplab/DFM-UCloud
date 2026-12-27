@@ -1,13 +1,5 @@
 part of 'main.dart';
 
-const ink = Color(0xff1a273b),
-    muted = Color(0xff53667d),
-    blue = Color(0xff1762c6),
-    amber = Color(0xff995300),
-    line = Color(0xffdfe5ec);
-const small = TextStyle(fontSize: 12, color: muted);
-const strong = TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: ink);
-
 String jobName(Json j) {
   final spec = j['specification'];
   final name = spec['name']?.toString().trim() ?? '';
@@ -286,7 +278,7 @@ extension _Global on _HomeState {
           selected: selected,
           button: true,
           child: Material(
-            color: selected ? Colors.white : Colors.transparent,
+            color: selected ? surfaceCard : Colors.transparent,
             borderRadius: BorderRadius.circular(9),
             child: InkWell(
               onTap: () => change(f),
@@ -321,7 +313,7 @@ extension _Global on _HomeState {
     final segments = Container(
       padding: const EdgeInsets.all(3),
       decoration: BoxDecoration(
-        color: const Color(0xffdfe7f1),
+        color: groupTint,
         borderRadius: BorderRadius.circular(11),
       ),
       child: Row(
@@ -409,7 +401,7 @@ extension _Global on _HomeState {
                                     padding: const EdgeInsets.all(12),
                                     child: Row(
                                       children: [
-                                        const Icon(
+                                        Icon(
                                           Icons.layers_outlined,
                                           color: blue,
                                           size: 19,
@@ -458,7 +450,7 @@ extension _Global on _HomeState {
                               ),
                             ],
                           ),
-                          const Divider(height: 1, color: line),
+                          Divider(height: 1, color: line),
                           Align(
                             alignment: Alignment.centerLeft,
                             child: Wrap(
@@ -523,7 +515,7 @@ extension _Global on _HomeState {
                     ),
                     if (!api.demo) const ServiceStatus(),
                     for (final e in errors)
-                      Text(e, style: const TextStyle(color: amber)),
+                      Text(e, style: TextStyle(color: amber)),
                     const SizedBox(height: 6),
                     Row(
                       children: [

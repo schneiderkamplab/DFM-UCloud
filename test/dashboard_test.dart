@@ -1,3 +1,4 @@
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ucloud_app/main.dart';
@@ -290,4 +291,98 @@ void main() {
     expect(home.board.search.text, '#41');
     await t.pumpWidget(const SizedBox());
   });
+
+  testWidgets(
+    'Optional desktop details select the right job, refresh and close',
+    (t) async {
+      await start(t, Preview(), const Size(1520, 980));
+      await tap(t, 'Jobs');
+      await t.tap(find.byTooltip('Split view'));
+      await t.pumpAndSettle();
+      await tap(t, 'Model training');
+      expect(t.widget<JobView>(find.byType(JobView)).job['id'], '41');
+      final dynamic home = t.state(find.byType(Home));
+      home.refreshWorkspace();
+      await t.pumpAndSettle();
+      expect(t.widget<JobView>(find.byType(JobView)).job['id'], '41');
+      await tap(t, 'Data preparation');
+      expect(t.widget<JobView>(find.byType(JobView)).job['id'], '42');
+      await t.tap(find.byTooltip('Close details'));
+      await t.pumpAndSettle();
+      expect(find.byType(JobView), findsNothing);
+      await t.pumpWidget(const SizedBox());
+    },
+  );
+  testWidgets(
+    'System dark and light palettes maintain readable primary and secondary text',
+    (t) async {
+      FlutterSecureStorage.setMockInitialValues({});
+      t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        loginChannel,
+        (_) async => null,
+      );
+      addTearDown(
+        () => t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          loginChannel,
+          null,
+        ),
+      );
+      addTearDown(t.platformDispatcher.clearPlatformBrightnessTestValue);
+      for (final b in [Brightness.dark, Brightness.light]) {
+        t.platformDispatcher.platformBrightnessTestValue = b;
+        await t.pumpWidget(const UCloud());
+        await t.pumpAndSettle();
+        expect(Theme.of(t.element(find.byType(Entry))).brightness, b);
+        final x = surfaceCard.computeLuminance();
+        for (final c in [ink, muted, blue, sea, amber, danger]) {
+          final y = c.computeLuminance();
+          expect(
+            (x > y ? x + .05 : y + .05) / (x > y ? y + .05 : x + .05),
+            greaterThanOrEqualTo(4.5),
+            reason: '$c on $surfaceCard',
+          );
+        }
+      }
+      await t.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'Narrow Jobs with scaled text keeps mobile controls usable',
+    (t) async {
+      t.platformDispatcher.textScaleFactorTestValue = 1.6;
+      addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
+      await start(t, Preview(), const Size(320, 680));
+      final dynamic home = t.state(find.byType(Home));
+      home.goSpace(
+        'vision',
+        'Medical imaging and data analysis with a long workspace title',
+        1,
+      );
+      await t.pumpAndSettle();
+      expect(find.byTooltip('Start app'), findsOneWidget);
+      for (final label in ['SSH', 'Clone', 'Addresses', 'Past', 'Details ›']) {
+        final target = find
+            .ancestor(
+              of: find.text(label).first,
+              matching: find.byType(InkWell),
+            )
+            .first;
+        expect(
+          t.getSize(target).height,
+          greaterThanOrEqualTo(
+            Theme.of(t.element(target)).platform == TargetPlatform.android
+                ? 48
+                : 44,
+          ),
+          reason: label,
+        );
+      }
+      await t.pumpWidget(const SizedBox());
+    },
+    variant: const TargetPlatformVariant({
+      TargetPlatform.android,
+      TargetPlatform.iOS,
+    }),
+  );
 }

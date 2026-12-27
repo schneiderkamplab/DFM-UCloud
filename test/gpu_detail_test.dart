@@ -101,4 +101,50 @@ void main() {
       expect(plot(8).lines.length, 1);
     },
   );
+
+  testWidgets(
+    'Chart inspection follows time across metrics and saves filter preferences',
+    (t) async {
+      SharedPreferences.setMockInitialValues({});
+      final samples = [
+        for (int i = 0; i <= 15; i++)
+          <double>[60000.0 * i, 1.0 * i, 1073741824.0 * i],
+      ];
+      Future<void> show(int n) async {
+        await t.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: TelemetryCharts(
+                samples,
+                key: ValueKey(n),
+                preferences: JobChoices('alice', '98', 'gpu-view'),
+              ),
+            ),
+          ),
+        );
+        await t.pumpAndSettle();
+      }
+
+      await show(1);
+      await t.tap(find.text('5 min'));
+      await t.pumpAndSettle();
+      final plot = find
+          .byWidgetPredicate(
+            (w) => w is CustomPaint && w.painter is TelemetryPlot,
+          )
+          .first;
+      expect(
+        (t.widget<CustomPaint>(plot).painter as TelemetryPlot).times.length,
+        6,
+      );
+      await t.tapAt(t.getTopLeft(plot) + const Offset(1, 10));
+      await t.pumpAndSettle();
+      expect(find.text('10%'), findsOneWidget);
+      expect(find.text('10.00 GiB'), findsOneWidget);
+      await t.tap(find.widgetWithText(FilterChip, 'CPU'));
+      await t.pumpAndSettle();
+      await show(2);
+      expect(find.byKey(const ValueKey('chart-2')), findsNothing);
+    },
+  );
 }

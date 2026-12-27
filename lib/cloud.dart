@@ -353,7 +353,11 @@ class Metrics {
               continue;
             }
             samples.add(values);
-            if (samples.length > 120) samples.removeAt(0);
+            while (samples.length > 3600 ||
+                samples.length > 1 &&
+                    values.first - samples.first.first > 900000) {
+              samples.removeAt(0);
+            }
           }
         case null:
           logs.add(content.substring(0, min(2048, content.length)));

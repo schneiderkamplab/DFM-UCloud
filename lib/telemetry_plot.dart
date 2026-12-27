@@ -20,7 +20,8 @@ class TelemetryPlot extends CustomPainter {
   final List<Series> lines;
   final double ceiling;
   final Color color;
-  final int? highlight;
+  final bool dark;
+  final int? highlight, cursor;
   final bool devices, band;
   TelemetryPlot(
     this.times,
@@ -30,16 +31,27 @@ class TelemetryPlot extends CustomPainter {
     this.devices = false,
     this.band = false,
     this.highlight,
+    this.dark = false,
+    this.cursor,
   });
 
   @override
   void paint(Canvas canvas, Size size) {
-    final grid = Paint()..color = const Color(0xffe6edf5);
+    final grid = Paint()
+      ..color = dark ? const Color(0xff465068) : const Color(0xffe6edf5);
     for (var i = 0; i <= 4; i++) {
       final y = size.height * i / 4;
       canvas.drawLine(Offset(0, y), Offset(size.width, y), grid);
     }
     final span = times.last - times.first;
+    if (cursor != null && span > 0) {
+      final x = (times[cursor!] - times.first) / span * size.width;
+      canvas.drawLine(
+        Offset(x, 0),
+        Offset(x, size.height),
+        Paint()..color = dark ? Colors.white : Colors.black87,
+      );
+    }
     Offset point(Series line, int t) => Offset(
       span > 0 ? (times[t] - times.first) / span * size.width : size.width - 2,
       size.height * (1 - line[t] / ceiling),
@@ -67,7 +79,8 @@ class TelemetryPlot extends CustomPainter {
       ?highlight,
     ]) {
       final line = lines[j];
-      final tint = devices ? gpuColors[j % gpuColors.length] : color;
+      final base = devices ? gpuColors[j % gpuColors.length] : color;
+      final tint = dark ? Color.lerp(base, Colors.white, .32)! : base;
       final dim = highlight != null && j != highlight;
       final stroke = Paint()
         ..style = PaintingStyle.stroke

@@ -224,7 +224,7 @@ class _ServiceStatusState extends State<ServiceStatus> {
             Icon(
               count > 0 ? Icons.warning_amber : Icons.info_outline,
               size: 17,
-              color: count > 0 ? const Color(0xff995300) : null,
+              color: count > 0 ? Theme.of(context).colorScheme.error : null,
             ),
             const SizedBox(width: 8),
             Expanded(

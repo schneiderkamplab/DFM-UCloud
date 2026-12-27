@@ -290,7 +290,7 @@ class _ConfigurationState extends State<Configuration> {
           alignment: WrapAlignment.spaceBetween,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            const Text('Advanced settings', style: strong),
+            Text('Advanced settings', style: strong),
             TextButton.icon(
               icon: const Icon(Icons.code),
               label: const Text('Edit JSON'),

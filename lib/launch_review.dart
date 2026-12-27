@@ -5,16 +5,12 @@ Widget _launchNote(String text, {bool warning = false}) => Container(
   margin: const EdgeInsets.symmetric(vertical: 8),
   padding: const EdgeInsets.all(12),
   decoration: BoxDecoration(
-    color: warning ? const Color(0xfffff1dc) : const Color(0xffeaf2fe),
+    color: warning ? warningTint : selectionTint,
     borderRadius: BorderRadius.circular(10),
   ),
   child: Text(
     text,
-    style: TextStyle(
-      color: warning ? const Color(0xff834608) : navy,
-      fontSize: 13,
-      height: 1.4,
-    ),
+    style: TextStyle(color: warning ? amber : navy, fontSize: 13, height: 1.4),
   ),
 );
 
@@ -123,7 +119,7 @@ Widget _launchBody(List<Widget> content, {Widget? summary, Key? scrollKey}) =>
 
 Widget _launchFooter(String text, Widget action, {bool warning = false}) =>
     Material(
-      color: Colors.white,
+      color: surfaceCard,
       child: SafeArea(
         top: false,
         child: Padding(
@@ -204,7 +200,7 @@ class _LaunchReview extends StatelessWidget {
       Text('$nodes node(s) · $time'),
       Text(hardware(machine, nodes)),
       _launchNote(impact),
-      const Text('Start time depends on the queue.', style: small),
+      Text('Start time depends on the queue.', style: small),
     ];
     return Scaffold(
       appBar: _launchBar('Review launch', workspace, 2),
@@ -214,7 +210,7 @@ class _LaunchReview extends StatelessWidget {
           _launchCard(label, [
             Text('Run and charge to · $workspace'),
             if (attachments.any((a) => a['readOnly'] == true))
-              const Text(
+              Text(
                 'Requested read only. The provider may use your drive permissions instead.',
                 style: small,
               ),

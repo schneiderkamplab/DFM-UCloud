@@ -19,7 +19,7 @@ extension _LaunchEditor on _LaunchState {
         ),
       ),
       const SizedBox(height: 8),
-      const Text('Search by name or enter an exact app:version.', style: small),
+      Text('Search by name or enter an exact app:version.', style: small),
       TextButton.icon(
         onPressed: busy ? null : () => search('terminal-ubuntu'),
         icon: const Icon(Icons.terminal),
@@ -48,7 +48,7 @@ extension _LaunchEditor on _LaunchState {
     padding: const EdgeInsets.only(bottom: 8),
     child: panel(
       ListTile(
-        leading: const Icon(Icons.apps, color: blue),
+        leading: Icon(Icons.apps, color: blue),
         title: Text(title, style: strong),
         subtitle: Text(subtitle),
         trailing: const Icon(Icons.chevron_right),
@@ -154,7 +154,7 @@ extension _LaunchEditor on _LaunchState {
               widget.proposal != null ||
               options.warning.isNotEmpty ||
               options.fields(product!).values.any((d) => d['optional'] != true),
-          title: const Text('Folders and app settings', style: strong),
+          title: Text('Folders and app settings', style: strong),
           children: [
             Configuration(
               options,

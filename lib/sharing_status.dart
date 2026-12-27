@@ -105,7 +105,7 @@ class _SharingStatusState extends State<SharingStatus>
         ),
       IconButton(
         tooltip: secret ? 'Copy MCP key' : 'Copy server URL',
-        icon: const Icon(Icons.copy_outlined, color: blue, size: 19),
+        icon: Icon(Icons.copy_outlined, color: blue, size: 19),
         onPressed: () => copy(secret),
       ),
     ],
@@ -169,7 +169,7 @@ class _SharingStatusState extends State<SharingStatus>
                 : '$remaining min left',
           ),
           _accessCard('Connect your client', [
-            const Text('Streamable HTTP · Bearer authentication', style: small),
+            Text('Streamable HTTP · Bearer authentication', style: small),
             field(server!, false),
             const Divider(),
             field(server, true),
@@ -179,7 +179,7 @@ class _SharingStatusState extends State<SharingStatus>
                 child: Text(feedback, style: small.copyWith(color: sea)),
               ),
             const SizedBox(height: 8),
-            const Text(
+            Text(
               'Use the key only in a trusted client’s secure credential field. Clipboard history may retain it.',
               style: TextStyle(color: amber, fontSize: 13),
             ),
@@ -195,7 +195,7 @@ class _SharingStatusState extends State<SharingStatus>
             for (final e in workspaces.entries)
               Text('${e.value} · ${e.key}', style: strong),
             const SizedBox(height: 6),
-            const Text(_basicRead, style: small),
+            Text(_basicRead, style: small),
             for (final (label, value) in [
               ('Job details and connections', details ? 'Shared' : 'Off'),
               (
@@ -246,7 +246,7 @@ class _SharingStatusState extends State<SharingStatus>
             ],
           ]),
         if (active)
-          const Padding(
+          Padding(
             padding: EdgeInsets.only(bottom: 12),
             child: Text(
               'Stop access before changing workspaces or permissions.',
