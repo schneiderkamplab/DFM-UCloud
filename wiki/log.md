@@ -2,6 +2,8 @@
 
 ## 2026-12-27
 
+* Published [2.0.0](https://github.com/schneiderkamplab/DFM-UCloud/releases/tag/v2.0.0) with checksums, verified the local Mac installation and uploaded the SDU TestFlight build. See [release evidence](state.md).
+
 * Added [downloadable and system models](chat.md) to the Assistant with optional llama.cpp assets, pinned Liquid AI weights, public GGUF discovery and verified storage. Integrated on-device Apple Intelligence and availability-gated Private Cloud Compute. Kept MCP as the action and approval boundary. Qualified the Apple framework metadata and recorded [fixture evidence and remaining gaps](state.md).
 
 * Added the [Assistant](chat.md) on five clients with UCloud AI and a single OpenAI-compatible option for local and remote models. Shared the MCP dispatcher and permission checks with desktop access, added grant tools and enabled confirmation by default for each write with individually warned exceptions. Verified with fixtures and local Gemma 4 E4B. See [build evidence](state.md) for signing and platform limits.
