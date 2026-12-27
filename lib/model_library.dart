@@ -16,6 +16,45 @@ class _ModelLibraryState extends State<ModelLibrary> {
   bool working = false;
   ModelDownload? transfer;
   double progress = 0;
+  int? free;
+  Future<int?> availableBytes() async {
+    if (appleTransport) {
+      final call = AppleCall();
+      try {
+        return await call.send('freeSpace', {}) as int?;
+      } finally {
+        call.close(cancel: false);
+      }
+    }
+    if (Platform.environment.containsKey('FLUTTER_TEST')) return null;
+    try {
+      final dir = await ModelFile.directory();
+      if (Platform.isWindows) {
+        final drive = dir.path.substring(0, 1);
+        if (!RegExp(r'^[A-Za-z]$').hasMatch(drive)) return null;
+        final result = await Process.run('powershell.exe', [
+          '-NoProfile',
+          '-NonInteractive',
+          '-Command',
+          '(Get-PSDrive -Name $drive).Free',
+        ]);
+        return int.tryParse(result.stdout.toString().trim());
+      }
+      final result = await Process.run(
+        Platform.isAndroid ? '/system/bin/df' : '/bin/df',
+        ['-kP', dir.path],
+      );
+      final cols = result.stdout
+          .toString()
+          .trim()
+          .split('\n')
+          .last
+          .split(RegExp(r'\s+'));
+      return int.parse(cols[3]) * 1024;
+    } catch (_) {
+      return null;
+    }
+  }
 
   @override
   void initState() {
@@ -34,6 +73,7 @@ class _ModelLibraryState extends State<ModelLibrary> {
 
   Future<void> refresh(String? selected) async {
     files = await ModelFile.installed();
+    free = await availableBytes();
     if (!mounted) return;
     widget.onChanged(
       files.where((f) => f.digest == selected).firstOrNull ??
@@ -88,6 +128,12 @@ class _ModelLibraryState extends State<ModelLibrary> {
   @override
   Widget build(BuildContext context) => Column(
     children: [
+      Text(
+        free == null
+            ? 'Available storage unknown'
+            : '${(free! / 1000000000).toStringAsFixed(1)} GB available on this device',
+        style: small,
+      ),
       if (files.isNotEmpty)
         SettingsSection('On this device', [
           for (final f in files)

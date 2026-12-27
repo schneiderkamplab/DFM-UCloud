@@ -67,8 +67,13 @@ class ChatProfile {
   EmbeddedChat? _local;
   SystemChat? _system;
   int _epoch = 0;
+  final _pending = <RequestClient>{};
   Future<void> release() async {
     _epoch++;
+    for (final client in _pending) {
+      client.close();
+    }
+    _pending.clear();
     _system?.cancel();
     _system = null;
     final local = _local;
@@ -139,6 +144,7 @@ class ChatProfile {
       throw Problem('Inference token expired. Replace it in model settings.');
     }
     final transport = RequestClient(model: true);
+    _pending.add(transport);
     try {
       final uri = base.replace(
         path: '${base.path}/${payload == null ? "models" : "chat/completions"}',
@@ -172,6 +178,7 @@ class ChatProfile {
         'Model unavailable or response invalid. Check the endpoint and connection.',
       );
     } finally {
+      _pending.remove(transport);
       transport.close();
     }
   }

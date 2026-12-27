@@ -161,12 +161,39 @@ class _ModelSettingsState extends State<ModelSettings> {
     }
   }
 
+  ChatProfile destination() => remote
+      ? profile()
+      : provider == 'gguf'
+      ? ChatProfile.builtin('gguf', selected!.name, digest: selected!.digest)
+      : ChatProfile.builtin(provider, systemModels[provider]!);
+  Future<void> testConnection() async {
+    final v = destination();
+    if (!await confirm(
+      context,
+      'Test connection?',
+      'Send “Reply with OK” to ${v.source} · ${v.model}? No conversation or tools are included. Provider charges may apply.',
+    )) {
+      return;
+    }
+    try {
+      final result = await v.request({
+        'model': v.model,
+        'messages': [
+          {'role': 'user', 'content': 'Reply with OK'},
+        ],
+      });
+      if (rows(result['choices']).firstOrNull?['message']?['content']
+          is! String) {
+        throw Problem('No text response. Check model compatibility.');
+      }
+      if (mounted) notice(context, 'Model responded · ${v.source}');
+    } finally {
+      await v.release();
+    }
+  }
+
   Future<void> save() async {
-    final v = remote
-        ? profile()
-        : provider == 'gguf'
-        ? ChatProfile.builtin('gguf', selected!.name, digest: selected!.digest)
-        : ChatProfile.builtin(provider, systemModels[provider]!);
+    final v = destination();
     if (!widget.api.demo) await v.save(widget.api.user);
     if (mounted) Navigator.pop(context, v);
   }
@@ -186,7 +213,22 @@ class _ModelSettingsState extends State<ModelSettings> {
               child: ListView(
                 padding: const EdgeInsets.all(16),
                 children: [
-                  SettingsSection('Provider', [
+                  SettingsSection('Choose how to run your assistant', [
+                    if (!widget.api.demo)
+                      const Text(
+                        'UCloud AI · Uses an eligible project allowance.',
+                      ),
+                    Text(
+                      'On device · ${(defaultFile.size / 1000000).ceil()} MB default download. No inference charges.',
+                    ),
+                    if (appleTransport)
+                      Text(
+                        'Apple Intelligence · ${available.isEmpty ? "No supported system model currently available" : "Select on-device or an available cloud model below."}',
+                      ),
+                    const Text(
+                      'OpenAI compatible · Local or remote endpoint. Remote processing may be billable.',
+                    ),
+                    const SizedBox(height: 12),
                     DropdownButtonFormField<String>(
                       initialValue: provider,
                       isExpanded: true,
@@ -362,7 +404,7 @@ class _ModelSettingsState extends State<ModelSettings> {
                         ? 'Inference runs on this device. MCP actions still use your configured workspace access.'
                         : widget.api.demo
                         ? 'Demo · Synthetic MCP data only. Your messages go to the configured endpoint. Settings last until you leave chat.'
-                        : 'Saving replaces the model settings in secure storage and clears this conversation. Your messages and permitted tool results go to the selected endpoint.',
+                        : 'Saving replaces the model settings in secure storage and starts a separate model context. Your messages and permitted tool results go to the selected endpoint.',
                   ),
                   if (widget.current != null && !libraryBusy)
                     TextButton(
@@ -388,16 +430,32 @@ class _ModelSettingsState extends State<ModelSettings> {
             children: [
               if (busy) const LinearProgressIndicator(),
               if (error != null) SettingNotice(error!, warning: true),
-              FilledButton(
-                onPressed:
-                    busy ||
-                        libraryBusy ||
-                        provider == 'gguf' && selected == null ||
-                        systemModels.containsKey(provider) &&
-                            !available.contains(provider)
-                    ? null
-                    : () => run(save),
-                child: const Text('Use model'),
+              Wrap(
+                alignment: WrapAlignment.center,
+                children: [
+                  OutlinedButton(
+                    onPressed:
+                        busy ||
+                            libraryBusy ||
+                            provider == 'gguf' && selected == null ||
+                            systemModels.containsKey(provider) &&
+                                !available.contains(provider)
+                        ? null
+                        : () => run(testConnection),
+                    child: const Text('Test connection'),
+                  ),
+                  FilledButton(
+                    onPressed:
+                        busy ||
+                            libraryBusy ||
+                            provider == 'gguf' && selected == null ||
+                            systemModels.containsKey(provider) &&
+                                !available.contains(provider)
+                        ? null
+                        : () => run(save),
+                    child: const Text('Use model'),
+                  ),
+                ],
               ),
             ],
           ),

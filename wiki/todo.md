@@ -7,6 +7,8 @@ description: Ordered work and acceptance checks.
 
 ## Product roadmap
 
+- **2.2.0 local checkpoint** — System availability, free-space reporting and inference still require device verification.
+
 - **2.1.2 local checkpoint** — Only the fixture explicitly advertises shortening. No production reduction support was assumed.
 
 - **2.1.1 local checkpoint** — Provider-specific upload and mount behavior remain unverified. Favorites, member shortcuts and device usability checks remain open.

@@ -74,6 +74,7 @@ part 'advanced_settings.dart';
 part 'sharing.dart';
 part 'mcp_router.dart';
 part 'chat.dart';
+part 'chat_history.dart';
 part 'chat_settings.dart';
 part 'model_library.dart';
 part 'sharing_status.dart';

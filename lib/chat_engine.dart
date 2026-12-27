@@ -13,6 +13,7 @@ class ChatEngine {
   final CompleteChat complete;
   final bool Function() active;
   final void Function(String) report;
+  final void Function(String tool, String project, Set<String> ids)? references;
   final List<String> protected;
   late final session = router?.initialize() ?? '';
   final _history = <Json>[];
@@ -24,6 +25,7 @@ class ChatEngine {
     this.active,
     this.report, {
     this.protected = const [],
+    this.references,
   });
 
   String clean(String value) {
@@ -193,7 +195,7 @@ class ChatEngine {
           final ticket = a.args['requestId'];
           report(
             clean(
-              '${a.name} · ${a.args["projectId"] ?? router!.selected(session)}',
+              'Pending · ${a.name} · ${a.args["projectId"] ?? router!.selected(session)}',
             ),
           );
           var data = await invoke(a.name, a.args);
@@ -219,6 +221,29 @@ class ChatEngine {
             throw Problem(
               'MCP rejected the request. Remaining actions stopped. Check permissions and input.',
             );
+          }
+          check();
+          if (!write) {
+            report(
+              clean(
+                '${data.containsKey("error") ? "Failed" : "Completed"} · ${a.name}',
+              ),
+            );
+          }
+          final scope = data['projectId'];
+          if (scope is String &&
+              !data.containsKey('error') &&
+              router!.allowed.containsKey(scope)) {
+            final ids = <String>{
+              if (a.name == 'ucloud_jobs')
+                for (final j in rows(data['jobs']))
+                  if (j['id'] is String) j['id'],
+              if (a.name == AgentJobs.detail && a.args['jobId'] is String)
+                a.args['jobId'],
+              if (data['state'] == 'submitted' && data['jobId'] is String)
+                data['jobId'],
+            };
+            references?.call(a.name, scope, ids);
           }
           final result = clean(jsonEncode(data));
           messages.add({

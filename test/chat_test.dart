@@ -147,6 +147,7 @@ void main() {
     () async {
       final router = fixture();
       int turn = 0;
+      final verified = <(String, String, Set<String>)>[];
       final chat = ChatEngine(
         router,
         'demo',
@@ -172,10 +173,15 @@ void main() {
         },
         () => true,
         (_) {},
+        references: (tool, scope, ids) => verified.add((tool, scope, ids)),
         protected: ['synthetic-secret'],
       );
       expect(await chat.send('Check workspaces'), 'Done [redacted]');
       await expectLater(chat.send('synthetic-secret'), throwsA(isA<Problem>()));
+      expect(verified.last.$1, 'ucloud_jobs');
+      expect(verified.last.$2, 'b');
+      expect(verified.last.$3, {'42'});
+      expect(verified.any((r) => r.$2 == 'outside'), false);
       expect(turn, 2);
     },
   );
@@ -614,4 +620,35 @@ void main() {
       );
     });
   }
+
+  testWidgets(
+    'Saved history is display only and deletion removes it from secure storage',
+    (t) async {
+      FlutterSecureStorage.setMockInitialValues({});
+      final api = _Cloud();
+      final key = '${ChatProfile.key(api.user)}.history';
+      await ChatProfile.storage.write(
+        key: key,
+        value: jsonEncode({
+          'updated': DateTime.now().toIso8601String(),
+          'lines': [
+            {'role': 'You', 'text': 'Earlier question'},
+          ],
+        }),
+      );
+      await t.pumpWidget(
+        MaterialApp(
+          home: AssistantChat(api, {'a': 'Lab'}, 'a', null, (_, _, _) {}),
+        ),
+      );
+      await t.pumpAndSettle();
+      expect(find.text('Earlier question'), findsOneWidget);
+      expect(find.textContaining('Restored for viewing'), findsOneWidget);
+      await t.tap(find.byTooltip('Local conversation history'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Delete and turn off'));
+      await t.pumpAndSettle();
+      expect(await ChatProfile.storage.read(key: key), isNull);
+    },
+  );
 }

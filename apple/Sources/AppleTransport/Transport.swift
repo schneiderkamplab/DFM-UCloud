@@ -85,6 +85,10 @@ public final class Transport {
         let rows = args["rows"] as? Int ?? 0
         let sizeOK = (1...1000).contains(cols) && (1...500).contains(rows)
         switch method {
+        case "freeSpace":
+            let attrs = try? FileManager.default.attributesOfFileSystem(forPath: NSHomeDirectory())
+            reply(attrs?[.systemFreeSize])
+            return
         case "appleModels": reply(AppleModels.available()); return
         case "appleChat":
             inference[id] = Task { @MainActor [weak self] in

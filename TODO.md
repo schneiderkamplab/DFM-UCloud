@@ -172,6 +172,8 @@ Remaining after change                  37 min
 
 ### 2.2.0 · Assistant and MCP
 
+> Local checkpoint — Added provider guidance, an explicit model check, storage information, tool progress, verified MCP links, warnings near the composer and optional account-scoped history. System availability, free-space reporting and inference still require device verification.
+
 - [ ] Guide first use with provider choices before credentials or tool permissions. Default to UCloud AI where available. Explain local versus remote processing, eligibility, availability, download size and billing before selection.
 
 ```text
