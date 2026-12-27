@@ -2,6 +2,8 @@
 
 ## 2.0.0 usability review and follow-up
 
+**Public release 2.1.0** combines all five checkpoints below. The numbers in the table identify implementation stages only.
+
 Local implementation checkpoints through 2.3.0. Checked items track implementation and fixture work. The original findings and design targets are preserved below. Unchecked items include further acceptance checks. See [test evidence](wiki/state.md) for what ran on macOS and what still needs device verification. Keep the visual identity, dense job cards, clearly grouped settings and explicit reviews. Prioritize continuity, recovery and readable mobile controls. The completed work below this backlog describes the 2.0 baseline.
 
 | Checkpoint | Priority | Outcome |
