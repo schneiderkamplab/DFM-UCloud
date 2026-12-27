@@ -51,6 +51,8 @@ part 'launch_review.dart';
 part 'machine_picker.dart';
 part 'job_access.dart';
 part 'jobs.dart';
+part 'view_memory.dart';
+part 'editor_drafts.dart';
 part 'past_jobs.dart';
 part 'overview.dart';
 part 'members.dart';
@@ -160,7 +162,7 @@ class UCloud extends StatelessWidget {
         ),
       ),
       dividerColor: line,
-      visualDensity: VisualDensity.compact,
+      visualDensity: VisualDensity.adaptivePlatformDensity,
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
@@ -414,7 +416,7 @@ class _EntryState extends State<Entry> {
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(
-            padding: const EdgeInsets.all(22),
+            padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 10),
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 432),
               child: Column(
@@ -454,7 +456,7 @@ class _EntryState extends State<Entry> {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 24),
+                  const SizedBox(height: 16),
                   if (waiting) ...[
                     const LinearProgressIndicator(),
                     const Text('Waiting for UCloud…'),
@@ -572,7 +574,34 @@ class _HomeState extends State<Home> {
   Json status = {};
   int get workspaceCount => projects.length + (api.personalAvailable ? 1 : 0);
   DateTime? workspaceUpdated;
-  final expandedJobs = <String>{};
+  final _views = <String?, _WorkspaceView>{};
+  _WorkspaceView get viewMemory =>
+      _views.putIfAbsent(project, _WorkspaceView.new);
+  Set<String> get expandedJobs => viewMemory.expanded;
+  void rememberView() {
+    if (tab == 3) return;
+    final v = viewMemory;
+    v.search[tab] = localSearch.text;
+    v.past = pastSearch.text;
+    v.jobs = jobFilter;
+    v.members = memberFilter;
+    v.balance = balanceFilter;
+    v.provider = providerFilter;
+    v.visited = historyVisited;
+    v.tab = tab;
+  }
+
+  void restoreView() {
+    final v = viewMemory;
+    localSearch.text = v.search[tab] ?? '';
+    pastSearch.text = v.past;
+    jobFilter = v.jobs;
+    memberFilter = v.members;
+    balanceFilter = v.balance;
+    providerFilter = v.provider;
+    historyVisited = v.visited;
+  }
+
   int generation = 0, tab = 3;
   bool loading = false, busy = false;
   List<String> errors = [];
@@ -1004,7 +1033,10 @@ class _HomeState extends State<Home> {
   int historyRefresh = 0;
   void refreshWorkspace() {
     if (loading || busy) return;
-    if (jobFilter == 'Past') historyRefresh++;
+    if (tab == 1 && jobFilter == 'Past') {
+      historyRefresh++;
+      viewMemory.history = _History();
+    }
     load(quiet: true);
   }
 
@@ -1035,12 +1067,12 @@ class _HomeState extends State<Home> {
   void goSpace(String? id, String label, int dest) {
     if (busy || starting) return;
     final changed = project != id || tab == 3;
-    if (changed) expandedJobs.clear();
+    rememberView();
     setState(() {
       project = id;
       title = label;
       tab = dest;
-      resetSearch();
+      restoreView();
     });
     if (changed) load();
   }
@@ -1052,6 +1084,7 @@ class _HomeState extends State<Home> {
       return;
     }
     setState(() {
+      rememberView();
       tab = 3;
       resetSearch();
     });
@@ -1105,6 +1138,7 @@ class _HomeState extends State<Home> {
       board.checked = null;
       notice(context, 'Submitted job $id');
       setState(() {
+        rememberView();
         project = selected;
         title = name;
         tab = 1;
@@ -1135,6 +1169,9 @@ class _HomeState extends State<Home> {
       final wide = c.maxWidth >= 760;
       final compact = c.maxWidth - (wide ? 206 : 0) < 650;
       final global = tab == 3;
+      final smallHeader =
+          c.maxWidth < 360 ||
+          (compact && MediaQuery.textScalerOf(context).scale(16) > 20);
       final labelled = !global;
       const tabs = ['Overview', 'Jobs', 'Members', 'Dashboard', 'Allocations'];
       const icons = [
@@ -1430,15 +1467,23 @@ class _HomeState extends State<Home> {
                                         overflow: TextOverflow.ellipsis,
                                       ),
                                       if (!global)
-                                        Text(
-                                          api.demo &&
-                                                  labelled &&
-                                                  c.maxWidth < 360
-                                              ? 'DEMO · $title'
-                                              : title,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: small,
+                                        InkWell(
+                                          onTap: busy || starting
+                                              ? null
+                                              : () => switchWorkspace(() {}),
+                                          child: Tooltip(
+                                            message: title,
+                                            child: Text(
+                                              api.demo &&
+                                                      labelled &&
+                                                      c.maxWidth < 360
+                                                  ? 'DEMO · $title'
+                                                  : title,
+                                              maxLines: smallHeader ? 2 : 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: small,
+                                            ),
+                                          ),
                                         ),
                                     ],
                                   ),
@@ -1496,7 +1541,13 @@ class _HomeState extends State<Home> {
                                           : invite,
                                     ),
                                   ),
-                                if (tab != 2)
+                                if (tab != 2 && smallHeader)
+                                  IconButton.filled(
+                                    tooltip: 'Start app',
+                                    onPressed: busy ? null : startApp,
+                                    icon: const Icon(Icons.add),
+                                  )
+                                else if (tab != 2)
                                   ConstrainedBox(
                                     constraints: BoxConstraints(
                                       maxWidth: c.maxWidth < 360

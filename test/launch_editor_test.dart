@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ucloud_app/allocation.dart';
@@ -5,6 +7,8 @@ import 'package:ucloud_app/cloud.dart';
 import 'package:ucloud_app/main.dart';
 
 class _LaunchFixture extends Preview {
+  Completer<Json>? delayed;
+  int calls = 0;
   bool unknown = false;
   bool pagination = false, failedOnce = false;
   @override
@@ -57,6 +61,10 @@ class _LaunchFixture extends Preview {
         {'type': 'file', 'path': '/77/inputs', 'readOnly': true},
       ];
       return job;
+    }
+    if (path == 'jobs' && delayed != null) {
+      calls++;
+      return delayed!.future;
     }
     if (path == 'jobs' && unknown) throw Problem('Response unavailable.');
     return super.request(path, project: project, body: body, query: query);
@@ -269,4 +277,90 @@ void main() {
       expect(find.text('Review launch'), findsNothing);
     },
   );
+
+  for (final success in [true, false]) {
+    testWidgets('Back while submitting preserves result $success', (t) async {
+      final api = _LaunchFixture()..delayed = Completer<Json>();
+      await t.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (c) => TextButton(
+                onPressed: () => Navigator.push(
+                  c,
+                  MaterialPageRoute(
+                    builder: (_) =>
+                        Launch(api, 'lab', 'Example lab', sourceId: '74'),
+                  ),
+                ),
+                child: const Text('Go'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tap(t, 'Go');
+      await tap(t, 'Review launch');
+      await tap(t, 'Confirm');
+      await t.tap(find.text('Start job'));
+      await t.pump();
+      await t.pump(const Duration(seconds: 1));
+      await t.pump();
+      await t.binding.handlePopRoute();
+      await t.pump();
+      expect(find.textContaining('Submitting'), findsOneWidget);
+      if (success) {
+        api.delayed!.complete({
+          'responses': [
+            {'id': '89'},
+          ],
+        });
+      } else {
+        api.delayed!.completeError(Problem('Response unavailable.'));
+      }
+      await t.pumpAndSettle();
+      expect(api.calls, 1);
+      expect(
+        find.textContaining(
+          success ? 'Submitted' : 'Check Jobs before retrying',
+        ),
+        findsOneWidget,
+      );
+    });
+  }
+
+  testWidgets('Clone saves and restores unsent settings only on request', (
+    t,
+  ) async {
+    final api = _LaunchFixture();
+    await t.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (c) => TextButton(
+              onPressed: () => Navigator.push(
+                c,
+                MaterialPageRoute(
+                  builder: (_) =>
+                      Launch(api, 'lab', 'Example lab', sourceId: '74'),
+                ),
+              ),
+              child: const Text('Go'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tap(t, 'Go');
+    await t.enterText(find.widgetWithText(TextFormField, 'Hours'), '7');
+    await t.binding.handlePopRoute();
+    await t.pumpAndSettle();
+    await tap(t, 'Save draft');
+    await tap(t, 'Go');
+    await tap(t, 'Resume draft');
+    await tap(t, 'Review launch');
+    await tap(t, 'Confirm');
+    expect(find.textContaining('7h 15m 0s'), findsWidgets);
+    expect(api.jobs, isEmpty);
+  });
 }

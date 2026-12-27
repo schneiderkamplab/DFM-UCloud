@@ -16,6 +16,8 @@ Proposed sequence, not release commitments. Start the first two passes together.
 
 ### 2.1.0 · Protect pending work
 
+> Local checkpoint — Added guarded submission, receipt and uncertain-outcome checks, local draft recovery, isolated Assistant context changes, mobile sizing and workspace search memory. Still verify native gestures, device storage, screen readers and suspension on devices.
+
 - [ ] **Keep submission outcomes visible.** A delayed clone fixture reproduced Back leaving the editor while a request was outstanding. The eventual failure lost its warning. Guard system Back, swipe, keyboard dismissal and the app bar during submission, as in Stop. Allow leaving an ordinary review before submission. Cover new jobs, clones, reruns and MCP requests.
   - [ ] Show **Submitting** with progress, job name and destination workspace. Prevent repeat taps and duplicate requests.
   - [ ] Show **Submitted** with a copyable job ID, **View job** and **Return to jobs**. Refresh the correct workspace.

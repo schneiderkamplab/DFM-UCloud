@@ -59,6 +59,10 @@ Future<String?> login() async {
   }
 }
 
+class RejectedJob extends Problem {
+  RejectedJob(super.text);
+}
+
 class DuplicateJob extends Problem {
   DuplicateJob()
     : super('A job with the same configuration is already running.');
@@ -145,12 +149,16 @@ class Cloud {
     }
     if (path == '/api/jobs' && code == 409) throw DuplicateJob();
     if (code < 200 || code >= 300) {
-      throw Problem(switch (code) {
+      final reason = switch (code) {
         402 => 'Insufficient allocation for this job. Check the machine and duration.',
         403 => 'Access denied for this workspace.',
         429 => 'Rate limit reached. Try again later.',
         _ => 'UCloud returned HTTP $code for $path. Check your selection.',
-      });
+      };
+      if (path == '/api/jobs' && code >= 400 && code < 500 && code != 408) {
+        throw RejectedJob(reason);
+      }
+      throw Problem(reason);
     }
     return text.trim().isEmpty ? {} : jsonDecode(text) as Json;
   }

@@ -19,7 +19,9 @@ extension _WorkspaceJobs on _HomeState {
       if (jobFilter != 'Queued') ...jobs,
       if (jobFilter != 'Running') ...queue,
     ];
-    final matches = active.where((job) => _jobMatches(job, query)).toList();
+    final matches = active
+        .where((job) => _jobMatches(job, query, title, connectionsFor(job)))
+        .toList();
     final partial =
         (jobFilter != 'Queued' && failed('Jobs')) ||
         (jobFilter != 'Running' && failed('Queue'));
@@ -33,7 +35,7 @@ extension _WorkspaceJobs on _HomeState {
       'Past': '',
     };
     return ListView(
-      key: PageStorageKey((project, tab)),
+      key: PageStorageKey((project, tab, jobFilter)),
       padding: EdgeInsets.all(wide ? 22 : 12),
       children: [
         for (final e in errors) Text(e, style: const TextStyle(color: amber)),
@@ -71,6 +73,8 @@ extension _WorkspaceJobs on _HomeState {
             visible: past,
             maintainState: true,
             child: _PastJobs(
+              viewMemory.history,
+              () => updateHome(pastSearch.clear),
               api,
               project,
               title,
@@ -110,6 +114,13 @@ extension _WorkspaceJobs on _HomeState {
                   ? 'No active jobs to display'
                   : 'No matching jobs',
             ),
+          if (matches.isEmpty &&
+              !loading &&
+              (query.isNotEmpty || jobFilter != null))
+            TextButton(
+              onPressed: () => updateHome(resetSearch),
+              child: const Text('Clear all filters'),
+            ),
           for (final j in matches) activeJob(j),
         ],
       ],
@@ -126,14 +137,18 @@ extension _WorkspaceJobs on _HomeState {
           foregroundColor: selected ? blue : muted,
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
           padding: const EdgeInsets.symmetric(horizontal: 8),
-          minimumSize: const Size(48, 38),
+          minimumSize: Size(48, _hitHeight(context, 38)),
           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
           textStyle: small.copyWith(fontWeight: FontWeight.w600, fontSize: 13),
         ),
         onPressed: choose,
         child: Row(
           mainAxisSize: MainAxisSize.min,
-          children: [Text(name), if (count.isNotEmpty) Text(' $count')],
+          children: [
+            if (selected) const Icon(Icons.check, size: 14),
+            Text(name),
+            if (count.isNotEmpty) Text(' $count'),
+          ],
         ),
       ),
     );
@@ -172,7 +187,9 @@ extension _WorkspaceJobs on _HomeState {
                     InkWell(
                       onTap: details,
                       child: ConstrainedBox(
-                        constraints: const BoxConstraints(minHeight: 34),
+                        constraints: BoxConstraints(
+                          minHeight: _hitHeight(context, 34),
+                        ),
                         child: Row(
                           children: [
                             Expanded(

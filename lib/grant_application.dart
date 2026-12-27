@@ -51,7 +51,52 @@ class GrantApplication extends StatefulWidget {
   State<GrantApplication> createState() => _GrantApplicationState();
 }
 
-class _GrantApplicationState extends State<GrantApplication> {
+class _GrantApplicationState extends State<GrantApplication>
+    with _DraftEditor<GrantApplication> {
+  @override
+  Json snapshot() => {
+    'name': 'Resource application',
+    'start': start.toIso8601String(),
+    'end': end.toIso8601String(),
+    'months': months,
+    'forms': [
+      for (final g in givers ?? <_GrantGiver>[])
+        if (g.selected || g.answers.isNotEmpty || g.amounts.isNotEmpty)
+          {
+            'id': g.id,
+            'revision': g.revision,
+            'selected': g.selected,
+            'answers': {for (final e in g.answers.entries) '${e.key}': e.value},
+            'amounts': {
+              for (final e in g.amounts.entries)
+                g.resourceKey(g.categories[e.key]): e.value,
+            },
+          },
+    ],
+  };
+  @override
+  Future<void> restoreDraft(Json data) async {
+    final forms = rows(data['forms']);
+    for (final f in forms) {
+      final g = givers!.singleWhere(
+        (v) => v.id == f['id'] && v.revision == f['revision'],
+      );
+      if (!(f['amounts'] as Json).keys.every(
+        (k) => g.categories.any((c) => g.resourceKey(c) == k),
+      )) {
+        throw const FormatException();
+      }
+    }
+    for (final f in forms) {
+      final g = givers!.singleWhere((v) => v.id == f['id']);
+      g.apply(f);
+      g.selected = f['selected'];
+    }
+    start = DateTime.parse(data['start']);
+    end = DateTime.parse(data['end']);
+    months = data['months'];
+  }
+
   final form = GlobalKey<FormState>();
   late final account = widget.api.user;
   late final now = DateTime.now().toUtc();
@@ -65,6 +110,7 @@ class _GrantApplicationState extends State<GrantApplication> {
     setState(() {
       error = null;
       update();
+      autosave();
     });
   }
 
@@ -104,6 +150,9 @@ class _GrantApplicationState extends State<GrantApplication> {
         end = DateTime.utc(start.year, start.month + months!, 0);
       }
       givers = options;
+      if (proposal == null) {
+        await offer(widget.api, widget.project, widget.title, 'Grant');
+      }
     } catch (e) {
       error = e is Problem
           ? e.text
@@ -280,6 +329,7 @@ class _GrantApplicationState extends State<GrantApplication> {
         if (mounted) Navigator.pop(context, id);
         return;
       }
+      if (store != null) await persist(null);
       receipt = widget.api.demo
           ? 'Demo complete · No application sent'
           : 'Application submitted · #$id';
@@ -398,6 +448,7 @@ class _GrantApplicationState extends State<GrantApplication> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            if (saved) const Text('Draft saved locally', style: small),
             if (error != null)
               Text(error!, style: strong.copyWith(color: amber)),
             Text(
@@ -419,7 +470,15 @@ class _GrantApplicationState extends State<GrantApplication> {
 
   @override
   Widget build(BuildContext context) => PopScope(
-    canPop: !busy && (widget.proposal?.automatic != true || receipt != null),
+    canPop:
+        !busy &&
+        (receipt != null ||
+            (widget.proposal != null
+                ? widget.proposal!.automatic != true
+                : !changed)),
+    onPopInvokedWithResult: (didPop, _) {
+      if (!didPop && !busy && widget.proposal == null) leaveEditor();
+    },
     child: Scaffold(
       appBar: AppBar(title: const Text('Apply for resources')),
       body: SafeArea(

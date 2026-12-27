@@ -5,6 +5,8 @@ description: Implementation and verification evidence.
 ---
 # Current state
 
+**2026-12-27 · 2.1.0 local checkpoint.** Added guarded submission, receipt and uncertain-outcome checks, local draft recovery, isolated Assistant context changes, mobile sizing and workspace search memory. macOS analysis, 219 Flutter fixture tests and release build passed. Still verify native gestures, device storage, screen readers and suspension on devices.
+
 **2026-12-27 · [2.0 usability review](../TODO.md).** Temporary Flutter widget fixtures on macOS reproduced lost submission feedback after Back, cleared search and filters after switching sections, inconsistent #ID matching and compact touch targets. Narrow and scaled layouts used substitute fonts. A synthetic clone in workspace A listed drives 1 and 2, warned about unlisted drive 77 and submitted the fixture request in A with /77/inputs and readOnly true after confirmation. This simulates a separate drive, without establishing its owner or proving server acceptance. No physical devices, live requests or workloads were used.
 
 Read-only source inspection of sibling UCloud revision `74a8a8aab2` found separate workspace filtering for browse and drive permission checks for job file inputs. See `core2/pkg/orchestrator/resources.go` (resourcesReadEx and browse), `job.go` (jobsValidateWithApplication and jobValidateValue) and `provider-integration/im2/pkg/integrations/k8s/containers/mounts.go`. The core sets read-only according to edit permission, potentially replacing an explicit read-only request. Deployed behavior, credential scope and provider support remain unverified.

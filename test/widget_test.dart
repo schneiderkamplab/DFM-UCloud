@@ -511,6 +511,7 @@ void main() {
     await t.ensureVisible(find.text('Review launch'));
     await tap('Review launch');
     await tap('Start job');
+    await tap('Return to jobs');
     expect(find.text('Ubuntu'), findsOneWidget);
     await t.pumpWidget(const SizedBox());
   });

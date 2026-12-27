@@ -22,7 +22,97 @@ class Launch extends StatefulWidget {
   State<Launch> createState() => _LaunchState();
 }
 
-class _LaunchState extends State<Launch> {
+class _LaunchState extends State<Launch> with _DraftEditor<Launch> {
+  bool sending = false, accepted = false;
+  @override
+  Json? snapshot() {
+    final meta = app?['metadata'];
+    if (meta == null) return null;
+    return {
+      'name': name,
+      'app': meta['name'],
+      'version': meta['version'],
+      'machine': product == null
+          ? null
+          : [
+              product!['category']['provider'],
+              product!['category']['name'],
+              product!['name'],
+            ],
+      'hours': hours,
+      'minutes': minutes,
+      'seconds': seconds,
+      'nodes': replicas,
+      'ssh': ssh,
+      'host': host,
+      'openedFile': openedFile,
+      'values': options.values,
+      'resources': options.resources,
+    };
+  }
+
+  Future<void> startEditor() async {
+    if (cloning) await loadSource();
+    if (!mounted || cloning && app == null) return;
+    await offer(
+      widget.api,
+      widget.project,
+      widget.title,
+      cloning
+          ? '${widget.rerun ? "Rerun" : "Clone"} #${widget.sourceId}'
+          : 'New job',
+    );
+  }
+
+  @override
+  Future<void> restoreDraft(Json data) async {
+    setState(() => busy = true);
+    try {
+      final meta = app?['metadata'];
+      final match =
+          cloning &&
+              meta?['name'] == data['app'] &&
+              meta?['version'] == data['version']
+          ? app!
+          : (await catalogMatches(
+              widget.api,
+              widget.project,
+              '${data["app"]}:${data["version"]}',
+            )).single;
+      final next = JobOptions();
+      await next.load(widget.api, widget.project, match);
+      if (next.warning.isNotEmpty) throw Problem(next.warning);
+      await loadProducts();
+      if (!mounted) return;
+      final m = data['machine'];
+      final chosen = m == null
+          ? null
+          : products
+                .where((v) => machineKey(v) == (m[0], m[1], m[2]))
+                .firstOrNull;
+      next.values.addAll(data['values'] as Json);
+      next.resources.addAll(rows(data['resources']));
+      setState(() {
+        app = match;
+        product = chosen;
+        options = next;
+        name = data['name'];
+        host = data['host'];
+        openedFile = data['openedFile'];
+        ssh = data['ssh'];
+        replicas = data['nodes'];
+        hours = data['hours'];
+        minutes = data['minutes'];
+        seconds = data['seconds'];
+        if (m != null && chosen == null) {
+          error = 'Saved machine unavailable. Choose a machine.';
+        }
+      });
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
   List<Json> apps = [], products = [];
   Json? app, product;
   String query = '', name = '', hours = '1', error = '';
@@ -38,8 +128,8 @@ class _LaunchState extends State<Launch> {
     super.initState();
     if (widget.proposal != null) {
       prepare();
-    } else if (cloning) {
-      loadSource();
+    } else {
+      startEditor();
     }
     loadDrives();
     loadBalances();
@@ -353,6 +443,7 @@ class _LaunchState extends State<Launch> {
     }
     if (!mounted || !checkAccess()) return;
     widget.proposal?.state = 'submitting';
+    sending = true;
     setState(() {
       busy = true;
       error = '';
@@ -378,6 +469,7 @@ class _LaunchState extends State<Launch> {
       try {
         result = await widget.api.bulk('jobs', widget.project, item);
       } on DuplicateJob {
+        sending = false;
         if (!mounted) return;
         if (automatic) {
           widget.proposal!.state = "failed";
@@ -396,23 +488,133 @@ class _LaunchState extends State<Launch> {
         }
         if (!mounted || !checkAccess()) return;
         widget.proposal?.state = 'submitting';
+        sending = true;
         setState(() => busy = true);
         result = await widget.api.bulk('jobs', widget.project, {
           ...item,
           'allowDuplicateJob': true,
         });
       }
-      if (result['id'] == null) throw Problem('No job ID returned.');
+      if (result['id'] is! String || (result['id'] as String).trim().isEmpty) {
+        throw Problem('No job ID returned.');
+      }
+      if (mounted) setState(() => accepted = true);
+      if (saved) await persist(null);
+      if (mounted && widget.proposal == null) await receipt(result['id']);
       if (mounted) Navigator.pop(context, result['id']);
+    } on RejectedJob catch (e) {
+      if (!mounted) return;
+      widget.proposal?.state = 'failed';
+      if (automatic) {
+        Navigator.pop(context);
+        return;
+      }
+      setState(() {
+        sending = false;
+        busy = false;
+        error = e.text;
+      });
     } catch (e) {
       if (mounted) {
         setState(() {
+          sending = false;
           widget.proposal?.state = 'outcome_unknown';
           invalid = true;
           error = '${message(e)} Check Jobs before retrying.';
           busy = false;
         });
       }
+    }
+  }
+
+  Future<void> receipt(String id) async {
+    final view = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('Submitted'),
+        scrollable: true,
+        content: SelectableText('${widget.title} · $name · #$id'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(c, false),
+            child: const Text('Return to jobs'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(c, true),
+            child: const Text('View job'),
+          ),
+        ],
+      ),
+    );
+    if (view != true || !mounted) return;
+    try {
+      final job = await widget.api.request(
+        'jobs/retrieve',
+        project: widget.project,
+        query: {
+          'id': id,
+          'includeApplication': 'true',
+          'includeUpdates': 'true',
+          'includeProduct': 'true',
+        },
+      );
+      if (job['id'] != id) throw Problem('Job unavailable');
+      if (mounted) {
+        await Navigator.push<bool>(
+          context,
+          MaterialPageRoute(
+            builder: (_) => JobView(
+              widget.api,
+              widget.project,
+              job,
+              JobConnections(job, const []),
+              widget.title,
+            ),
+          ),
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        notice(context, 'Submitted #$id. Refresh Jobs to see details.');
+      }
+    }
+  }
+
+  Future<void> checkJobs() async {
+    setState(() => busy = true);
+    try {
+      final data = await widget.api.request(
+        'jobs/browse',
+        project: widget.project,
+        query: {'itemsPerPage': '25'},
+      );
+      final jobs = rows(data['items']);
+      if (mounted) {
+        await showDialog<void>(
+          context: context,
+          builder: (c) => AlertDialog(
+            scrollable: true,
+            title: Text('Recent jobs · ${widget.title}'),
+            content: SelectableText(
+              [
+                'Look for $name. A missing job does not rule out a delayed submission.',
+                for (final j in jobs)
+                  '#${j["id"]} · ${j["specification"]?["name"] ?? ""} · ${j["status"]?["state"] ?? ""}',
+              ].join('\n'),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(c),
+                child: const Text('Close'),
+              ),
+            ],
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) notice(context, message(e));
+    } finally {
+      if (mounted) setState(() => busy = false);
     }
   }
 
@@ -604,6 +806,42 @@ class _LaunchState extends State<Launch> {
         child: Scaffold(body: Center(child: Text('MCP · Preparing job…'))),
       );
     }
+    if (accepted) {
+      return const PopScope(
+        canPop: false,
+        child: Scaffold(body: Center(child: Icon(Icons.check_circle))),
+      );
+    }
+    if (sending) {
+      return PopScope(
+        canPop: false,
+        child: Scaffold(
+          body: SafeArea(
+            child: Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    'Submitting ${name.isEmpty ? app!["metadata"]["name"] : name} · ${widget.title}',
+                  ),
+                  const LinearProgressIndicator(),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+    return PopScope(
+      canPop: widget.proposal != null || invalid || app == null,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && !busy) leaveEditor();
+      },
+      child: editorPage(),
+    );
+  }
+
+  Widget editorPage() {
     final p = product;
     final n = int.tryParse(replicas) ?? 0;
     final configured = app != null && !invalid && !preparing;
@@ -648,54 +886,75 @@ class _LaunchState extends State<Launch> {
           ? Center(
               child: Padding(
                 padding: const EdgeInsets.all(18),
-                child: Text(error),
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(error),
+                      if (error.contains('Check Jobs')) ...[
+                        const Text('Outcome unknown'),
+                        Text('${widget.title} · $name'),
+                        const Text(
+                          'A second submission may create a duplicate.',
+                        ),
+                        FilledButton(
+                          onPressed: busy ? null : checkJobs,
+                          child: const Text('Check Jobs'),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
               ),
             )
           : AbsorbPointer(
               absorbing: busy,
-              child: _launchBody(
-                [
-                  if (widget.proposal != null)
-                    _launchNote(
-                      'Agent request ${widget.proposal!.arguments["requestId"]} · Check hardware, scripts and shared files. Back cancels the request.',
-                    ),
-                  if (cloning) ...[
-                    _launchNote(
-                      '$origin · New job, no runtime state copied. Shared files reference their original paths.',
-                    ),
-                    if (draft != null && draft!.omitted.isNotEmpty)
+              child: KeyedSubtree(
+                key: ObjectKey(options),
+                child: _launchBody(
+                  [
+                    if (widget.proposal != null)
                       _launchNote(
-                        'Excluded bindings: ${draft!.omitted.join(", ")}. Review required resources before launch.',
-                        warning: true,
+                        'Agent request ${widget.proposal!.arguments["requestId"]} · Check hardware, scripts and shared files. Back cancels the request.',
                       ),
-                    if (!busy && app == null)
-                      OutlinedButton(
-                        onPressed: loadSource,
-                        child: const Text('Retry source lookup'),
+                    if (cloning) ...[
+                      _launchNote(
+                        '$origin · New job, no runtime state copied. Shared files reference their original paths.',
                       ),
+                      if (draft != null && draft!.omitted.isNotEmpty)
+                        _launchNote(
+                          'Excluded bindings: ${draft!.omitted.join(", ")}. Review required resources before launch.',
+                          warning: true,
+                        ),
+                      if (!busy && app == null)
+                        OutlinedButton(
+                          onPressed: loadSource,
+                          child: const Text('Retry source lookup'),
+                        ),
+                    ],
+                    if (busy) const LinearProgressIndicator(),
+                    if (error.isNotEmpty && app == null)
+                      _launchNote(error, warning: true),
+                    if (!cloning && app == null) ...discovery(),
+                    if (app != null) ...editor(),
                   ],
-                  if (busy) const LinearProgressIndicator(),
-                  if (error.isNotEmpty && app == null)
-                    _launchNote(error, warning: true),
-                  if (!cloning && app == null) ...discovery(),
-                  if (app != null) ...editor(),
-                ],
-                scrollKey: ValueKey(configured),
-                summary: !configured
-                    ? null
-                    : _launchCard('Current request', [
-                        Text(widget.title, style: strong),
-                        Text(appLabel),
-                        const Divider(),
-                        if (p != null) ...[
-                          Text(_productLabel(p)),
-                          if (n > 0) Text(hardware(p, n)),
-                          _launchNote(impact(p)),
-                        ] else
-                          const Text('Choose a machine'),
-                        Text('$replicas node(s) · $durationLabel'),
-                        Text('SSH ${ssh ? "on" : "off"}'),
-                      ]),
+                  scrollKey: ValueKey(configured),
+                  summary: !configured
+                      ? null
+                      : _launchCard('Current request', [
+                          Text(widget.title, style: strong),
+                          Text(appLabel),
+                          const Divider(),
+                          if (p != null) ...[
+                            Text(_productLabel(p)),
+                            if (n > 0) Text(hardware(p, n)),
+                            _launchNote(impact(p)),
+                          ] else
+                            const Text('Choose a machine'),
+                          Text('$replicas node(s) · $durationLabel'),
+                          Text('SSH ${ssh ? "on" : "off"}'),
+                        ]),
+                ),
               ),
             ),
     );

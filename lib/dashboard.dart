@@ -149,6 +149,9 @@ extension _Global on _HomeState {
     };
     updateHome(() {
       projects = list;
+      if (errors.isEmpty) {
+        _views.removeWhere((id, _) => !directory.containsKey(id));
+      }
       if (!directory.containsKey(project) && errors.isEmpty) {
         project = null;
         title = 'My workspace';
@@ -259,10 +262,7 @@ extension _Global on _HomeState {
     bool fits(String text) => text.toLowerCase().contains(query);
     bool matches(_Space s, Json j) {
       if (board.mine && j['owner']?['createdBy'] != api.user) return false;
-      return query.isEmpty ||
-          fits(
-            "${s.name} ${jobName(j)} ${j['id']} ${j['specification']['application']['name']} ${machineLabel(j)} ${j['owner']?['createdBy'] ?? ''} ${s.connection(j).publicIps}",
-          );
+      return _jobMatches(j, query, s.name, s.connection(j));
     }
 
     final running = <_Run>[
@@ -595,6 +595,21 @@ extension _Global on _HomeState {
                         ],
                       ),
                     const SizedBox(height: 10),
+                    if (!loading &&
+                        (directory ? shown.isEmpty : groups.isEmpty) &&
+                        (query.isNotEmpty ||
+                            board.mine ||
+                            filter != _Filter.all ||
+                            board.scope != null))
+                      TextButton(
+                        onPressed: () => updateHome(() {
+                          board.search.clear();
+                          board.mine = false;
+                          board.filter = _Filter.all;
+                          board.scope = null;
+                        }),
+                        child: const Text('Clear all filters'),
+                      ),
                     if (directory ? shown.isEmpty : groups.isEmpty)
                       Padding(
                         padding: const EdgeInsets.all(24),

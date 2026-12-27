@@ -1,13 +1,29 @@
 part of 'main.dart';
 
-bool _jobMatches(Json job, String query) => [
-  jobName(job),
-  machineLabel(job),
-  job['specification']['application']['name'],
-  job['id'],
-  job['status']['state'],
-  _pastStates[job['status']['state']] ?? '',
-].join(' ').toLowerCase().contains(query.replaceFirst(RegExp(r'^#(?=\d)'), ''));
+bool _jobMatches(
+  Json job,
+  String query,
+  String workspace, [
+  JobConnections? connection,
+]) => RegExp(r'^#\d+$').hasMatch(query)
+    ? '${job['id']}' == query.substring(1)
+    : [
+            workspace,
+            job['owner']?['createdBy'] ?? '',
+            job['specification']?['hostname'] ?? '',
+            job['specification']?['application']?['version'] ?? '',
+            connection?.ssh ?? '',
+            connection?.publicIps ?? '',
+            jobName(job),
+            machineLabel(job),
+            job['specification']['application']['name'],
+            job['id'],
+            job['status']['state'],
+            _pastStates[job['status']['state']] ?? '',
+          ]
+          .join(' ')
+          .toLowerCase()
+          .contains(query.replaceFirst(RegExp(r'^#(?=\d)'), ''));
 
 const _pastStates = {
   'SUCCESS': 'Completed',
@@ -16,12 +32,16 @@ const _pastStates = {
 };
 
 class _PastJobs extends StatefulWidget {
+  final _History history;
+  final VoidCallback clear;
   final Cloud api;
   final String? project;
   final String title, query;
   final Widget search;
   final VoidCallback submitted;
   const _PastJobs(
+    this.history,
+    this.clear,
     this.api,
     this.project,
     this.title,
@@ -36,15 +56,25 @@ class _PastJobs extends StatefulWidget {
 }
 
 class _PastJobsState extends State<_PastJobs> {
-  final jobs = <String, Json>{};
-  final cursors = <String>{};
-  String? next, error;
+  Map<String, Json> get jobs => widget.history.jobs;
+  Set<String> get cursors => widget.history.cursors;
+  String? get next => widget.history.next;
+  String? error;
+  bool scanning = false;
+  Future<void> scan() async {
+    setState(() => scanning = true);
+    do {
+      await loadPage();
+    } while (mounted && scanning && next != null && error == null);
+    if (mounted) setState(() => scanning = false);
+  }
+
   bool loading = false;
 
   @override
   void initState() {
     super.initState();
-    loadPage();
+    if (!widget.history.loaded) loadPage();
   }
 
   Future<void> loadPage() async {
@@ -72,7 +102,9 @@ class _PastJobsState extends State<_PastJobs> {
         throw Problem('Repeated history page. Refresh to reload past jobs.');
       }
       jobs.addAll(entries);
-      next = cursor == '' ? null : cursor;
+      widget.history
+        ..loaded = true
+        ..next = cursor == '' ? null : cursor;
     } catch (e) {
       error = message(e);
     } finally {
@@ -92,7 +124,8 @@ class _PastJobsState extends State<_PastJobs> {
     if (mounted && id != null) widget.submitted();
   }
 
-  String outcome = 'All outcomes';
+  String get outcome => widget.history.outcome;
+  set outcome(String s) => widget.history.outcome = s;
 
   Widget tile(Json job) {
     final created = job['createdAt'];
@@ -186,7 +219,12 @@ class _PastJobsState extends State<_PastJobs> {
           (job) =>
               (outcome == 'All outcomes' ||
                   _pastStates[job['status']['state']] == outcome) &&
-              _jobMatches(job, widget.query),
+              _jobMatches(
+                job,
+                widget.query,
+                widget.title,
+                JobConnections(job, const []),
+              ),
         )
         .toList();
     final filter = DropdownButtonHideUnderline(
@@ -242,6 +280,29 @@ class _PastJobsState extends State<_PastJobs> {
             ],
           ),
         ),
+        if (matches.isEmpty &&
+            !loading &&
+            (widget.query.isNotEmpty || outcome != 'All outcomes'))
+          TextButton(
+            onPressed: () {
+              setState(() => outcome = 'All outcomes');
+              widget.clear();
+            },
+            child: const Text('Clear all filters'),
+          ),
+        if (scanning)
+          TextButton(
+            onPressed: () => setState(() => scanning = false),
+            child: Text('Cancel search · ${jobs.length} loaded'),
+          )
+        else if (!loading &&
+            next != null &&
+            error == null &&
+            widget.query.isNotEmpty)
+          TextButton(
+            onPressed: scan,
+            child: const Text('Search all older jobs'),
+          ),
         for (final job in matches) tile(job),
         if (loading)
           const LinearProgressIndicator()

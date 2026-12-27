@@ -9,7 +9,21 @@ extension _Overview on _HomeState {
     Widget section(String name, String link, int dest) => Row(
       children: [
         Expanded(child: Text(name, style: strong.copyWith(fontSize: 18))),
-        TextButton(onPressed: () => navigate(dest), child: Text(link)),
+        TextButton(
+          onPressed: () {
+            viewMemory.search.remove(dest);
+            if (dest == 4) {
+              viewMemory.provider = null;
+              viewMemory.balance = _BalanceFilter.all;
+            }
+            if (dest == 1) {
+              viewMemory.jobs = null;
+              viewMemory.visited = false;
+            }
+            navigate(dest);
+          },
+          child: Text(link),
+        ),
       ],
     );
     final runs = Column(

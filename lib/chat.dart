@@ -76,19 +76,26 @@ class _AssistantChatState extends State<AssistantChat> {
     super.dispose();
   }
 
-  void reset() {
+  void reset({bool preserve = false}) {
     epoch++;
     profile?.release();
     engine = null;
     busy = false;
     error = null;
-    lines.clear();
-    input.clear();
+    if (!preserve) {
+      lines.clear();
+      input.clear();
+    } else if (lines.isNotEmpty || input.text.isNotEmpty) {
+      line(
+        'New context',
+        'Model or permissions changed. Earlier messages stay here and are excluded from future requests. Review your draft before sending.',
+      );
+    }
   }
 
   void stopAccess() {
     setState(() {
-      reset();
+      reset(preserve: true);
       ledger = null;
       access = null;
       timer?.cancel();
@@ -105,7 +112,7 @@ class _AssistantChatState extends State<AssistantChat> {
       (expires == null || expires!.isAfter(DateTime.now()));
   void grant(SharingChoice choice, {bool linked = false}) {
     setState(() {
-      reset();
+      reset(preserve: true);
       ledger = linked ? widget.server?.projects : null;
       access = choice;
       inherited = linked;

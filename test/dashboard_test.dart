@@ -255,4 +255,28 @@ void main() {
       await t.pumpWidget(const SizedBox());
     },
   );
+
+  testWidgets('Exact ID search and independent saved Jobs filters', (t) async {
+    await start(t, Preview());
+    final dynamic home = t.state(find.byType(Home));
+    await t.enterText(find.byType(TextField).first, '#41');
+    await t.pumpAndSettle();
+    expect(find.textContaining('#41'), findsWidgets);
+    expect(find.textContaining('#23'), findsNothing);
+    home.goSpace('vision', 'Medical imaging', 1);
+    await t.pumpAndSettle();
+    await tap(t, 'Running');
+    await t.enterText(find.byType(TextField).first, 'Seg');
+    await t.pumpAndSettle();
+    home.navigate(4);
+    await t.pumpAndSettle();
+    home.navigate(1);
+    await t.pumpAndSettle();
+    expect(home.jobFilter, 'Running');
+    expect(home.localSearch.text, 'Seg');
+    home.navigate(3);
+    await t.pumpAndSettle();
+    expect(home.board.search.text, '#41');
+    await t.pumpWidget(const SizedBox());
+  });
 }

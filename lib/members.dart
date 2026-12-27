@@ -123,6 +123,14 @@ extension _Members on _HomeState {
               ? 'No members to display'
               : 'No matching members',
         ),
+      if (shown.isEmpty && (q.isNotEmpty || memberFilter != _MemberFilter.all))
+        TextButton(
+          onPressed: () => updateHome(() {
+            localSearch.clear();
+            memberFilter = _MemberFilter.all;
+          }),
+          child: const Text('Clear all filters'),
+        ),
       for (final person in shown)
         _memberCard(person['username'], person['role'] ?? ''),
     ];

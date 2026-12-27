@@ -410,6 +410,11 @@ void main() {
       await t.pumpAndSettle();
       expect(find.text('Remove credentials before sending.'), findsOneWidget);
       await tap('Stop access');
+      expect(
+        t.widget<TextField>(find.byType(TextField)).controller!.text,
+        'synthetic',
+      );
+      expect(find.textContaining('New context'), findsOneWidget);
       expect(find.textContaining('MCP off'), findsOneWidget);
       await t.pumpWidget(const SizedBox());
     },

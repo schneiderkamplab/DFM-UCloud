@@ -121,7 +121,7 @@ extension _Navigation on _HomeState {
                 ),
               if (!api.demo)
                 const SettingNotice(
-                  'Signing out clears the current sign-in on this device. SSH keys remain saved. Running jobs continue.',
+                  'Signing out clears the current sign-in on this device. SSH keys and saved drafts stay on this device. Reopen an editor to discard its draft. Running jobs continue.',
                 ),
             ],
           ),
