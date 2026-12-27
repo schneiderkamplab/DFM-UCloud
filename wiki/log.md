@@ -2,6 +2,12 @@
 
 ## 2026-12-27
 
+* Scheduled [job runtime changes](plan.md#212--job-runtime-changes) for 2.1.2. Included negative hours where supported and independent default MCP confirmations for extensions and reductions. Planning only.
+
+* Added [runtime extension requirements](../TODO.md) including custom durations and default MCP review. Inspected sibling UCloud revision `74a8a8aab2` (web Jobs/View.tsx, core JobsExtendBulk and Kubernetes container and Slurm handlers). No supported shortening control identified. No live requests.
+
+* Recorded the [2.0 usability backlog](../TODO.md), including mockups and acceptance checks. Traced project-scoped folder browsing and unlisted drive submission against local UCloud source and [synthetic fixtures](state.md). No application changes.
+
 * Published [2.0.0](https://github.com/schneiderkamplab/DFM-UCloud/releases/tag/v2.0.0) with checksums, verified the local Mac installation and uploaded the SDU TestFlight build. See [release evidence](state.md).
 
 * Added [downloadable and system models](chat.md) to the Assistant with optional llama.cpp assets, pinned Liquid AI weights, public GGUF discovery and verified storage. Integrated on-device Apple Intelligence and availability-gated Private Cloud Compute. Kept MCP as the action and approval boundary. Qualified the Apple framework metadata and recorded [fixture evidence and remaining gaps](state.md).

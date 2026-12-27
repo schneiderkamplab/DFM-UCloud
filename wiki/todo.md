@@ -7,6 +7,10 @@ description: Ordered work and acceptance checks.
 
 ## Product roadmap
 
+- [ ] **[2.1.2 job runtime changes](../TODO.md#212--job-runtime-changes)** — presets, custom durations, negative hours on supporting backends and MCP confirmation by default for both directions. Use fixtures only.
+
+- [ ] Follow the [detailed 2.0 usability review](../TODO.md) starting with pending submissions, draft recovery, Assistant access transitions and mobile usability. Check cross-project drive permissions and effective read-only behavior before expanding the folder picker. See [fixture evidence](state.md).
+
 See [screen reviews and the in-app MCP chatbot](../TODO.md) for the UI sequence, UCloud AI project and token selection, compatible model endpoints and reviewed job actions.
 
 - [x] Implement the [in-app assistant](chat.md), project-scoped inference setup, shared MCP permissions, reviewed and automatic job actions and resource requests.
