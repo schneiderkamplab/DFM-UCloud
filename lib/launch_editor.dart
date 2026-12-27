@@ -163,6 +163,8 @@ extension _LaunchEditor on _LaunchState {
               project: widget.project,
               workspace: widget.title,
               drives: drives,
+              storage: storage,
+              mounts: mountsAllowed,
               key: ObjectKey(options),
             ),
           ],

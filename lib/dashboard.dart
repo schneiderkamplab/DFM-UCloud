@@ -164,6 +164,7 @@ extension _Global on _HomeState {
       board.done = 0;
       dashboardReady = errors.isEmpty;
     });
+    if (errors.isEmpty && await resumeLocation(directory, ticket)) return;
     await resumeSharing();
     final tasks = directory.entries.toList()
       ..sort(
@@ -198,42 +199,15 @@ extension _Global on _HomeState {
     }
   }
 
-  Future<_Space?> chooseDestination() {
-    final options = board.spaces.values.toList()
-      ..sort((a, b) => a.name.compareTo(b.name));
-    final preferred = board.scope?.id ?? project;
-    final first = board.scope ?? board.spaces[preferred];
-    if (first != null) {
-      options.remove(first);
-      options.insert(0, first);
-    }
-    return showDialog<_Space>(
-      context: context,
-      builder: (ctx) => SimpleDialog(
-        title: const Text('Where should it run?'),
-        children: [
-          for (final s in options)
-            ListTile(
-              leading: Icon(
-                s.id == null ? Icons.person_outline : Icons.layers_outlined,
-              ),
-              title: Text(s.name),
-              subtitle: s == first
-                  ? Text(
-                      board.scope == null
-                          ? 'Current workspace'
-                          : 'Selected on dashboard',
-                    )
-                  : null,
-              onTap: () => Navigator.pop(ctx, s),
-            ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
-          ),
-        ],
-      ),
+  Future<_Space?> chooseDestination() async {
+    final id = await _workspacePicker(
+      context,
+      {for (final s in board.spaces.values) s.id ?? '': s.name},
+      board.scope?.id ?? (board.scope != null ? '' : project ?? ''),
+      'Where should it run?',
+      note: board.scope == null ? 'Current workspace' : 'Selected on dashboard',
     );
+    return id == null ? null : board.spaces[id.isEmpty ? null : id];
   }
 
   Widget activity(bool narrow) {
@@ -394,6 +368,7 @@ extension _Global on _HomeState {
         ('Queued', waiting, amber, missing('Queue')),
     ];
     return CustomScrollView(
+      scrollCacheExtent: const ScrollCacheExtent.pixels(1200),
       slivers: [
         SliverPadding(
           padding: EdgeInsets.symmetric(horizontal: narrow ? 12 : 22),
@@ -655,7 +630,7 @@ extension _Global on _HomeState {
                     itemCount: runs.length,
                     itemBuilder: (_, i) => Padding(
                       padding: const EdgeInsets.only(bottom: 4),
-                      child: panel(runRow(runs[i], narrow)),
+                      child: activeJob(runs[i].$2, space: runs[i].$1),
                     ),
                   ),
                 ],
@@ -685,116 +660,4 @@ extension _Global on _HomeState {
     trailing: const Icon(Icons.chevron_right),
     onTap: () => goSpace(s.id, s.name, filter == _Filter.limits ? 4 : 0),
   );
-  Widget runRow(_Run r, bool narrow) {
-    final (s, j) = r;
-    final spec = j['specification'];
-    final live = j['status']['state'] == 'RUNNING';
-    final info = s.connection(j);
-    final timing = live ? remaining(j) : '';
-    final extra = [
-      if (info.ports.isNotEmpty) info.appPorts,
-      if (info.ssh != null) 'SSH ${info.ssh!.split(':').last}',
-      if (info.addresses.isNotEmpty) info.publicIps,
-    ].join('   ·   ');
-
-    final owner = j['owner']?['createdBy'];
-    final identity = [
-      if (owner is String) owner == api.user ? 'You' : owner.split('#').first,
-      '#${j['id']}',
-    ].join('  ·  ');
-    final dense = board.dense;
-
-    final key = (s.id, j['id'] as String);
-    final expanded = board.expanded.contains(key);
-    JobConnections? current() {
-      if (!mounted) return null;
-      final space = board.spaces[s.id];
-      final fresh = space?.running.where((e) => e['id'] == key.$2).firstOrNull;
-      return fresh == null ? null : space!.connection(fresh);
-    }
-
-    final actions = live
-        ? jobActions(context, api, s.id, j, info, current)
-        : <Widget>[];
-    final details = [
-      spec['application']['name'],
-      machineLabel(j),
-      if (timing.isNotEmpty) timing,
-    ].join(' · ');
-    final controls = Wrap(
-      spacing: 6,
-      children: [
-        ...actions,
-        if (extra.isNotEmpty || dense)
-          IconButton(
-            tooltip: expanded ? 'Hide details' : 'Show details',
-            icon: Icon(
-              expanded ? Icons.expand_less : Icons.expand_more,
-              size: 19,
-            ),
-            onPressed: () => updateHome(() {
-              if (expanded) {
-                board.expanded.remove(key);
-              } else {
-                board.expanded.add(key);
-              }
-            }),
-          )
-        else
-          const Icon(Icons.chevron_right, size: 19, color: muted),
-      ],
-    );
-    final stack =
-        narrow && MediaQuery.sizeOf(context).width < 355 && actions.isNotEmpty;
-    return InkWell(
-      key: ValueKey(('open', s.id, j['id'])),
-      onTap: () => openRun(s.id, s.name, j, info),
-      child: Padding(
-        padding: EdgeInsets.symmetric(
-          horizontal: narrow ? 10 : 16,
-          vertical: dense ? 3 : 10,
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        jobName(j),
-                        style: strong,
-                        maxLines: dense ? 1 : 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      Text(
-                        '${s.name} · $identity',
-                        style: small,
-                        maxLines: dense ? 1 : 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      if (!dense && !narrow) Text(details, style: small),
-                    ],
-                  ),
-                ),
-                if (!stack) controls,
-              ],
-            ),
-            if (stack) controls,
-            if (expanded) ...[
-              const Divider(color: line),
-              if (dense || narrow) Text(details, style: small),
-              if (extra.isNotEmpty) Text(extra, style: small),
-              TextButton(
-                onPressed: () => goSpace(s.id, s.name, 0),
-                child: Text('Open ${s.name}'),
-              ),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
 }

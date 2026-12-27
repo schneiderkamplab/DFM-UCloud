@@ -150,10 +150,16 @@ public final class Transport {
             guard let ws = tasks[id] as? URLSessionWebSocketTask,
                   ws.originalRequest?.url?.path == "/api/tasks", pending[id] == nil else { reply(nil); return }
             transmit("READY", id, ws)
-        case "http", "follow", "model":
+        case "http", "follow", "model", "upload":
             guard let text = args["url"] as? String, let url = URL(string: text),
                   url.user == nil, url.password == nil, tasks[id] == nil else { reply(nil); return }
-            if method == "model", url.scheme == "https", url.host == "huggingface.co",
+            if method == "upload" {
+                guard url.scheme == "https", url.host != nil, args["body"] == nil,
+                      let headers = args["headers"] as? [String:String],
+                      Set(headers.keys) == Set(["Chunked-Upload-Token", "Chunked-Upload-Offset", "Chunked-Upload-Total-Size", "UCloud-Username"]),
+                      let chunk = args["chunk"] as? String, chunk.count <= 1400000
+                else { reply(nil); return }
+            } else if method == "model", url.scheme == "https", url.host == "huggingface.co",
                url.path.hasPrefix("/api/models/"), url.query == "blobs=true",
                args["body"] as? String == nil, (args["headers"] as? [String:String])?.isEmpty == true {
                 // Public GGUF metadata only.
@@ -178,7 +184,11 @@ public final class Transport {
                     guard value.rangeOfCharacter(from: .newlines) == nil else { reply(nil); return }
                     request.setValue(value, forHTTPHeaderField: key)
                 }
-                if let body = args["body"] as? String {
+                if method == "upload", let chunk = args["chunk"] as? String {
+                    guard let data = Data(base64Encoded: chunk) else { reply(nil); return }
+                    request.httpMethod = "POST"
+                    request.httpBody = data
+                } else if let body = args["body"] as? String {
                     request.httpMethod = "POST"
                     request.httpBody = Data(body.utf8)
                 }

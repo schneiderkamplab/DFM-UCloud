@@ -5,6 +5,8 @@ description: Implementation and verification evidence.
 ---
 # Current state
 
+**2026-12-27 · 2.1.1 local checkpoint.** Added shared job cards, a phone navigation bar, workspace picker, SSH disconnect guards and zoom reset, application section links, allocation grouping and expiry, outgoing invitations and workspace-aware folder selection. Storage writes require separate confirmation. macOS analysis, 220 Flutter fixture tests and release build passed. Provider-specific upload and mount behavior remain unverified. Favorites, member shortcuts and device usability checks remain open.
+
 **2026-12-27 · 2.1.0 local checkpoint.** Added guarded submission, receipt and uncertain-outcome checks, local draft recovery, isolated Assistant context changes, mobile sizing and workspace search memory. macOS analysis, 219 Flutter fixture tests and release build passed. Still verify native gestures, device storage, screen readers and suspension on devices.
 
 **2026-12-27 · [2.0 usability review](../TODO.md).** Temporary Flutter widget fixtures on macOS reproduced lost submission feedback after Back, cleared search and filters after switching sections, inconsistent #ID matching and compact touch targets. Narrow and scaled layouts used substitute fonts. A synthetic clone in workspace A listed drives 1 and 2, warned about unlisted drive 77 and submitted the fixture request in A with /77/inputs and readOnly true after confirmation. This simulates a separate drive, without establishing its owner or proving server acceptance. No physical devices, live requests or workloads were used.

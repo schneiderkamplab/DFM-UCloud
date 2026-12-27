@@ -48,6 +48,8 @@ class _LaunchState extends State<Launch> with _DraftEditor<Launch> {
       'openedFile': openedFile,
       'values': options.values,
       'resources': options.resources,
+      'sources': storage.sources,
+      'sourceNames': storage.names,
     };
   }
 
@@ -90,6 +92,8 @@ class _LaunchState extends State<Launch> with _DraftEditor<Launch> {
           : products
                 .where((v) => machineKey(v) == (m[0], m[1], m[2]))
                 .firstOrNull;
+      storage.sources.addAll((data['sources'] as Map).cast<String, String>());
+      storage.names.addAll((data['sourceNames'] as Map).cast<String, String>());
       next.values.addAll(data['values'] as Json);
       next.resources.addAll(rows(data['resources']));
       setState(() {
@@ -136,25 +140,28 @@ class _LaunchState extends State<Launch> with _DraftEditor<Launch> {
     if (!cloning && widget.proposal == null) loadRecent();
   }
 
+  late final storage = StorageSources(
+    widget.api,
+    widget.project,
+    widget.title,
+    widget.proposal != null,
+  );
+  bool get mountsAllowed {
+    final inv = app?['invocation'];
+    final backend = inv?['tool']?['tool']?['description']?['backend'];
+    return inv?['allowAdditionalMounts'] ??
+        (backend == null ||
+            backend == 'DOCKER' && inv?['applicationType'] != 'BATCH');
+  }
+
   Map<String, String> drives = {};
   Future<void> loadDrives() async {
     try {
-      final list = await widget.api.list(
-        'files/collections/browse',
-        project: widget.project,
-      );
+      await storage.read(widget.project ?? '');
       if (mounted) {
-        setState(
-          () => drives = {
-            for (final d in list)
-              if (d['id'] is String && d['specification']?['title'] is String)
-                d['id']: d['specification']['title'],
-          },
-        );
+        setState(() => drives = storage.titles(widget.project ?? ''));
       }
-    } catch (_) {
-      /* Absolute paths remain editable without drive listing permission. */
-    }
+    } catch (_) {}
   }
 
   bool preparing = false, invalid = false;
@@ -343,6 +350,19 @@ class _LaunchState extends State<Launch> with _DraftEditor<Launch> {
     }
   }
 
+  Future<bool> validateStorage(List<Json> files) async {
+    setState(() => busy = true);
+    try {
+      await storage.validate(files, product!['category']['provider']);
+      return mounted && checkAccess();
+    } catch (e) {
+      if (mounted) setState(() => error = 'Storage access · ${message(e)}');
+      return false;
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
   Future<void> submit() async {
     if (busy || product == null || invalid || !checkAccess()) return;
     final nodes = int.tryParse(replicas);
@@ -363,6 +383,27 @@ class _LaunchState extends State<Launch> with _DraftEditor<Launch> {
       setState(() => error = e.text);
       return;
     }
+    final files = <Json>[
+      for (final v in [...values.values, ...attachments])
+        if (v['type'] == 'file') v,
+      if (openedFile.isNotEmpty) {'path': openedFile},
+    ];
+    if (!mountsAllowed && attachments.any((v) => v['type'] == 'file')) {
+      setState(
+        () => error = 'This application does not allow additional mounts.',
+      );
+      return;
+    }
+    final paths = attachments
+        .where((a) => a['type'] == 'file')
+        .map((a) => a['path'])
+        .toList();
+    if (paths.toSet().length != paths.length) {
+      setState(() => error = 'Check duplicate folders before review.');
+      return;
+    }
+    if (!await validateStorage(files)) return;
+    if (!mounted) return;
     final missing = <String>{};
     if (drives.isNotEmpty) {
       for (final item in [
@@ -372,7 +413,10 @@ class _LaunchState extends State<Launch> with _DraftEditor<Launch> {
       ]) {
         if (item['type'] != 'file') continue;
         final path = item['path'] as String;
-        if (!drives.containsKey(path.split('/')[1])) missing.add(path);
+        if (!storage.sources.containsKey(path.split('/')[1]) &&
+            !drives.containsKey(path.split('/')[1])) {
+          missing.add(path);
+        }
       }
     }
     final automatic = widget.proposal?.automatic == true;
@@ -401,6 +445,7 @@ class _LaunchState extends State<Launch> with _DraftEditor<Launch> {
             context,
             MaterialPageRoute(
               builder: (c) => _LaunchReview(
+                storage: storage,
                 workspace: widget.title,
                 label: label,
                 metadata: m,
@@ -442,6 +487,7 @@ class _LaunchState extends State<Launch> with _DraftEditor<Launch> {
       return;
     }
     if (!mounted || !checkAccess()) return;
+    if (!await validateStorage(files) || !mounted) return;
     widget.proposal?.state = 'submitting';
     sending = true;
     setState(() {

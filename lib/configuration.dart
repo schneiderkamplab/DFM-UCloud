@@ -6,6 +6,8 @@ class Configuration extends StatefulWidget {
   final String workspace;
   final JobOptions options;
   final Json product;
+  final StorageSources? storage;
+  final bool mounts;
   final Map<String, String> drives;
   const Configuration(
     this.options,
@@ -14,6 +16,8 @@ class Configuration extends StatefulWidget {
     required this.project,
     required this.workspace,
     this.drives = const {},
+    this.storage,
+    this.mounts = true,
     super.key,
   });
   @override
@@ -70,6 +74,8 @@ class _ConfigurationState extends State<Configuration> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(source, style: strong),
+              if (widget.storage != null)
+                Text('${widget.storage!.label(path)} · $path', style: small),
               Text(
                 'In job → ${item["mountPath"] ?? "Provider default"}',
                 style: small,
@@ -255,7 +261,7 @@ class _ConfigurationState extends State<Configuration> {
             TextButton.icon(
               icon: const Icon(Icons.create_new_folder_outlined),
               label: const Text('Add folder'),
-              onPressed: () => editMount(),
+              onPressed: widget.mounts ? () => editMount() : null,
             ),
           ],
         ),

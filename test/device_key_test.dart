@@ -77,7 +77,11 @@ void main() {
       expect(await KeyRing('tester').list(), isEmpty);
       await tap('Generate device key');
       await tap('Save key');
-      await t.drag(find.byType(ListView), const Offset(0, -450));
+      await t.scrollUntilVisible(
+        find.text('Register public key'),
+        -100,
+        scrollable: find.byType(Scrollable).first,
+      );
       await t.pumpAndSettle();
       await tap('Register public key');
       await tap('Cancel');

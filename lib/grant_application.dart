@@ -103,6 +103,7 @@ class _GrantApplicationState extends State<GrantApplication>
   late DateTime start = DateTime.utc(now.year, now.month),
       end = DateTime.utc(now.year, now.month + 3, 0);
   List<_GrantGiver>? givers;
+  final anchors = List.generate(3, (_) => GlobalKey());
   final collapsed = <String>{};
   int? months = 3;
   bool busy = false;
@@ -448,6 +449,37 @@ class _GrantApplicationState extends State<GrantApplication>
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            if (chosen.isNotEmpty &&
+                MediaQuery.viewInsetsOf(context).bottom == 0)
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    for (final (i, label) in [
+                      'Providers',
+                      'Resources',
+                      'Questions',
+                    ].indexed)
+                      TextButton(
+                        onPressed: () {
+                          final where = anchors[i].currentContext;
+                          if (where != null) {
+                            Scrollable.ensureVisible(
+                              where,
+                              alignment: 0,
+                              duration: const Duration(milliseconds: 200),
+                            );
+                          }
+                        },
+                        child: Text(label),
+                      ),
+                    Text(
+                      '${chosen.fold<int>(0, (n, g) => n + g.fields.length)} questions · $missing required left',
+                      style: small,
+                    ),
+                  ],
+                ),
+              ),
             if (saved) const Text('Draft saved locally', style: small),
             if (error != null)
               Text(error!, style: strong.copyWith(color: amber)),
@@ -526,7 +558,12 @@ class _GrantApplicationState extends State<GrantApplication>
                                       'Agent application · ${widget.proposal!.arguments["requestId"]}',
                                     ),
                                   periodCard,
-                                  _GrantInputs(givers!, collapsed, edit),
+                                  _GrantInputs(
+                                    givers!,
+                                    collapsed,
+                                    edit,
+                                    anchors,
+                                  ),
                                 ],
                               ),
                             ),

@@ -74,6 +74,8 @@ class _EmbeddedShellState extends State<EmbeddedShell>
   late final ring = KeyRing(widget.account);
   List<DeviceKey> deviceKeys = [];
   DeviceKey? selected;
+  bool returning = false;
+  int resetZoom = 0;
   double zoom = 1;
   Timer? zoomTimer;
   String get host => 'ssh.pin.$hostId';
@@ -108,6 +110,7 @@ class _EmbeddedShellState extends State<EmbeddedShell>
                   .firstOrNull;
             }
             if (name.trim().isNotEmpty) {
+              returning = key && (selected != null || stored);
               user.text = name;
               useKey = key;
             }
@@ -140,7 +143,7 @@ class _EmbeddedShellState extends State<EmbeddedShell>
   }
 
   void zoomChanged(double scale) {
-    zoom = scale;
+    setState(() => zoom = scale);
     zoomTimer?.cancel();
     zoomTimer = Timer(const Duration(milliseconds: 350), saveZoom);
   }
@@ -478,7 +481,11 @@ class _EmbeddedShellState extends State<EmbeddedShell>
               onPressed: SshTarget.validSession(value)
                   ? () => Navigator.pop(c, value)
                   : null,
-              child: const Text('Connect'),
+              child: Text(
+                returning && useKey && (selected != null || stored)
+                    ? 'Reconnect'
+                    : 'Connect',
+              ),
             ),
           ],
         ),
@@ -790,85 +797,125 @@ class _EmbeddedShellState extends State<EmbeddedShell>
         MediaQuery.sizeOf(context).height -
                 MediaQuery.viewInsetsOf(context).bottom <
             195;
-    return Scaffold(
-      backgroundColor: live ? Colors.black : null,
-      bottomNavigationBar: live || busy || loading
-          ? null
-          : SafeArea(
-              top: false,
-              child: Padding(
-                padding: const EdgeInsets.all(12),
-                child: FilledButton(
-                  onPressed: () => connect(),
-                  child: const Text('Connect'),
+    return PopScope(
+      canPop: !live,
+      onPopInvokedWithResult: (didPop, _) async {
+        if (didPop || !live) return;
+        final leave = await showDialog<bool>(
+          context: context,
+          builder: (c) => AlertDialog(
+            title: Text(control == null ? 'Disconnect SSH?' : 'Detach tmux?'),
+            content: Text(
+              control == null
+                  ? 'Foreground programs may exit. Disconnecting does not stop the job.'
+                  : 'The tmux session and job will keep running.',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(c),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(c, true),
+                child: Text(control == null ? 'Disconnect' : 'Detach'),
+              ),
+            ],
+          ),
+        );
+        if (leave == true && context.mounted) Navigator.pop(context);
+      },
+      child: Scaffold(
+        backgroundColor: live ? Colors.black : null,
+        bottomNavigationBar: live || busy || loading
+            ? null
+            : SafeArea(
+                top: false,
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: FilledButton(
+                    onPressed: () => connect(),
+                    child: const Text('Connect'),
+                  ),
                 ),
               ),
-            ),
-      appBar: compact
-          ? null
-          : AppBar(
-              title: Text(
-                control?.prefix == true
-                    ? 'Ctrl+B · tmux'
-                    : live
-                    ? widget.target.host
-                    : 'SSH connection',
-              ),
-              actions: [
-                if (live)
-                  IconButton(
-                    tooltip: 'View SSH log',
-                    onPressed: showLog,
-                    icon: const Icon(Icons.receipt_long_outlined),
-                  ),
-                if (live) TmuxMenu(control, c!.input),
-                if (live)
-                  IconButton(
-                    tooltip: 'Disconnect',
-                    onPressed: () => Navigator.pop(context),
-                    icon: const Icon(Icons.link_off),
-                  ),
-              ],
-            ),
-      body: SafeArea(
-        child: loading || busy
-            ? const Center(child: CircularProgressIndicator())
-            : c == null
-            ? Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 620),
-                  child: form(),
+        appBar: compact
+            ? null
+            : AppBar(
+                title: Text(
+                  control?.prefix == true
+                      ? 'Ctrl+B · tmux'
+                      : live
+                      ? widget.target.host
+                      : 'SSH connection',
                 ),
-              )
-            : Column(
-                children: [
-                  if (!compact && control != null)
-                    TmuxTabs(control, attached?.name ?? sessionName),
-                  Expanded(
-                    child: TerminalViewport(
-                      c.terminal,
-                      initialZoom: zoom,
-                      onZoom: zoomChanged,
-                      minCols: cols,
-                      minRows: rows,
-                      resize: (w, h) {
-                        c.resize(w, h);
-                        if (mounted) setState(() {});
-                      },
+                actions: [
+                  if (live)
+                    IconButton(
+                      tooltip: 'View SSH log',
+                      onPressed: showLog,
+                      icon: const Icon(Icons.receipt_long_outlined),
                     ),
-                  ),
-                  if (!isDesktopShell || compact)
-                    Material(
-                      child: Row(
-                        children: [
-                          if (compact) TmuxMenu(control, c.input),
-                          if (!isDesktopShell)
-                            Expanded(child: KeyBar(c.terminal)),
-                        ],
+                  if (live)
+                    TextButton(
+                      onPressed: () {
+                        zoomChanged(1);
+                        setState(() => resetZoom++);
+                      },
+                      child: Tooltip(
+                        message: 'Reset zoom',
+                        child: Text('${(zoom * 100).round()}%'),
                       ),
+                    ),
+                  if (live) TmuxMenu(control, c!.input),
+                  if (live)
+                    IconButton(
+                      tooltip: control == null ? 'Disconnect' : 'Detach tmux',
+                      onPressed: () => Navigator.maybePop(context),
+                      icon: const Icon(Icons.link_off),
                     ),
                 ],
               ),
+        body: SafeArea(
+          child: loading || busy
+              ? const Center(child: CircularProgressIndicator())
+              : c == null
+              ? Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 620),
+                    child: form(),
+                  ),
+                )
+              : Column(
+                  children: [
+                    if (!compact && control != null)
+                      TmuxTabs(control, attached?.name ?? sessionName),
+                    Expanded(
+                      child: TerminalViewport(
+                        c.terminal,
+                        key: ValueKey(resetZoom),
+                        initialZoom: zoom,
+                        onZoom: zoomChanged,
+                        minCols: cols,
+                        minRows: rows,
+                        resize: (w, h) {
+                          c.resize(w, h);
+                          if (mounted) setState(() {});
+                        },
+                      ),
+                    ),
+                    if (!isDesktopShell || compact)
+                      Material(
+                        child: Row(
+                          children: [
+                            if (compact) TmuxMenu(control, c.input),
+                            if (!isDesktopShell)
+                              Expanded(child: KeyBar(c.terminal)),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+        ),
       ),
     );
   }

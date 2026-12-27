@@ -23,39 +23,7 @@ Widget _launchCard(
   List<Widget> children, {
   Widget? action,
   Key? key,
-}) => Padding(
-  key: key,
-  padding: const EdgeInsets.only(bottom: 12),
-  child: panel(
-    Padding(
-      padding: const EdgeInsets.all(14),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (title.isNotEmpty) ...[
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    title,
-                    style: const TextStyle(
-                      fontWeight: FontWeight.bold,
-                      fontSize: 16,
-                      color: navy,
-                    ),
-                  ),
-                ),
-                ?action,
-              ],
-            ),
-            const SizedBox(height: 8),
-          ],
-          ...children,
-        ],
-      ),
-    ),
-  ),
-);
+}) => SettingsSection(title, children, action: action, key: key);
 
 PreferredSizeWidget _launchBar(String title, String workspace, int step) =>
     AppBar(
@@ -202,7 +170,9 @@ class _LaunchReview extends StatelessWidget {
   final List<String> omitted;
   final int nodes;
   final bool ssh, agent;
+  final StorageSources storage;
   const _LaunchReview({
+    required this.storage,
     required this.workspace,
     required this.label,
     required this.metadata,
@@ -221,7 +191,7 @@ class _LaunchReview extends StatelessWidget {
     required this.warning,
   });
   String describe(Json entry) => entry['type'] == 'file'
-      ? '${entry["path"]} (${entry["readOnly"] == true ? "read only" : "writable"})${entry["mountPath"] == null ? "" : " → ${entry["mountPath"]}"}'
+      ? '${storage.label(entry["path"])} › ${entry["path"]} (${entry["readOnly"] == true ? "read only" : "writable"})${entry["mountPath"] == null ? "" : " → ${entry["mountPath"]}"}'
       : '${entry["value"] ?? entry["id"] ?? entry["type"]}';
   @override
   Widget build(BuildContext context) {
@@ -242,7 +212,12 @@ class _LaunchReview extends StatelessWidget {
         [
           if (agent) _launchNote('Approve agent job “$label”?', warning: true),
           _launchCard(label, [
-            Text('Workspace · $workspace'),
+            Text('Run and charge to · $workspace'),
+            if (attachments.any((a) => a['readOnly'] == true))
+              const Text(
+                'Requested read only. The provider may use your drive permissions instead.',
+                style: small,
+              ),
             Text(
               '${metadata["name"]} · ${metadata["version"] ?? "Default version"}',
             ),

@@ -7,71 +7,11 @@ extension _Navigation on _HomeState {
       if (api.personalAvailable) '': 'My workspace',
       for (final p in projects) p['id']: p['specification']['title'],
     };
-    var query = '';
-    final id = await showDialog<String>(
-      context: context,
-      builder: (c) => StatefulBuilder(
-        builder: (c, update) {
-          final matches =
-              [
-                    if (spaces.containsKey(current)) current,
-                    ...spaces.keys.where((id) => id != current),
-                  ]
-                  .where(
-                    (id) => '${spaces[id]} $id'.toLowerCase().contains(query),
-                  )
-                  .toList();
-          return AlertDialog(
-            title: const Text('Switch workspace'),
-            content: SizedBox(
-              width: 430,
-              height: 400,
-              child: Column(
-                children: [
-                  TextField(
-                    decoration: const InputDecoration(
-                      hintText: 'Find a workspace',
-                      prefixIcon: Icon(Icons.search),
-                    ),
-                    onChanged: (v) =>
-                        update(() => query = v.trim().toLowerCase()),
-                  ),
-                  if (matches.isEmpty)
-                    const Padding(
-                      padding: EdgeInsets.all(14),
-                      child: Text('No matching workspaces'),
-                    ),
-                  Expanded(
-                    child: ListView.builder(
-                      itemCount: matches.length,
-                      itemBuilder: (_, i) {
-                        final id = matches[i];
-                        return ListTile(
-                          selected: id == current,
-                          title: Text(spaces[id]!),
-                          subtitle: id == current
-                              ? const Text('Current workspace')
-                              : null,
-                          trailing: Icon(
-                            id == current ? Icons.check : Icons.chevron_right,
-                          ),
-                          onTap: () => Navigator.pop(c, id),
-                        );
-                      },
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(c),
-                child: const Text('Cancel'),
-              ),
-            ],
-          );
-        },
-      ),
+    final id = await _workspacePicker(
+      context,
+      spaces,
+      current,
+      'Switch workspace',
     );
     if (!mounted || id == null || busy || starting) return;
     final name = id.isEmpty
@@ -84,7 +24,11 @@ extension _Navigation on _HomeState {
     goSpace(
       id.isEmpty ? null : id,
       name,
-      tab == 3 || id.isEmpty && tab == 2 ? 0 : tab,
+      tab == 3
+          ? (_views[id.isEmpty ? null : id]?.tab ?? 0)
+          : id.isEmpty && tab == 2
+          ? 0
+          : tab,
     );
   }
 
@@ -145,4 +89,77 @@ extension _Navigation on _HomeState {
       widget.logout();
     }
   }
+}
+
+Future<String?> _workspacePicker(
+  BuildContext context,
+  Map<String, String> spaces,
+  String current,
+  String heading, {
+  String note = 'Current workspace',
+}) {
+  var query = '';
+  return showDialog<String>(
+    context: context,
+    builder: (c) => StatefulBuilder(
+      builder: (c, update) {
+        final matches =
+            [
+                  if (spaces.containsKey(current)) current,
+                  ...spaces.keys.where((id) => id != current),
+                ]
+                .where(
+                  (id) => '${spaces[id]} $id'.toLowerCase().contains(query),
+                )
+                .toList();
+        return AlertDialog(
+          title: Text(heading),
+          content: SizedBox(
+            width: 430,
+            height: 400,
+            child: Column(
+              children: [
+                TextField(
+                  decoration: const InputDecoration(
+                    hintText: 'Find a workspace',
+                    prefixIcon: Icon(Icons.search),
+                  ),
+                  onChanged: (v) =>
+                      update(() => query = v.trim().toLowerCase()),
+                ),
+                if (matches.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.all(14),
+                    child: Text('No matching workspaces'),
+                  ),
+                Expanded(
+                  child: ListView.builder(
+                    itemCount: matches.length,
+                    itemBuilder: (_, i) {
+                      final id = matches[i];
+                      return ListTile(
+                        selected: id == current,
+                        title: Text(spaces[id]!),
+                        subtitle: id == current ? Text(note) : Text(id),
+                        trailing: Icon(
+                          id == current ? Icons.check : Icons.chevron_right,
+                        ),
+                        onTap: () => Navigator.pop(c, id),
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(c),
+              child: const Text('Cancel'),
+            ),
+          ],
+        );
+      },
+    ),
+  );
 }

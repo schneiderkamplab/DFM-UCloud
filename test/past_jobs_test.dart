@@ -74,7 +74,7 @@ void main() {
   Future<void> open(WidgetTester t, History api) async {
     await t.pumpWidget(MaterialApp(home: Home(api, () {})));
     await t.pumpAndSettle();
-    if (find.byTooltip('Navigation').evaluate().isNotEmpty) {
+    if (find.text('Jobs').evaluate().isEmpty) {
       await t.tap(find.byTooltip('Navigation'));
       await t.pumpAndSettle();
     }

@@ -26,6 +26,9 @@ extension _AllocationPage on _HomeState {
         )
         .toList();
     final shown = scoped.where(balanceFilter.matches).toList();
+    final group = viewMemory.group;
+    String by(Allocation a) => group == 'Provider' ? a.provider : a.name;
+    if (group != 'Usage') shown.sort((a, b) => by(a).compareTo(by(b)));
     final search = searchBox(localSearch, localFocus, 'Find resource');
     final provider = DropdownButtonFormField<String>(
       key: ValueKey(providerFilter),
@@ -80,6 +83,13 @@ extension _AllocationPage on _HomeState {
         ],
       ),
       const SizedBox(height: 8),
+      if (scope != null && !admin)
+        Text(
+          status['myRole'] == null
+              ? 'Application eligibility unavailable. Refresh project access.'
+              : 'Only the project PI or administrators can apply for resources.',
+          style: small,
+        ),
       if (failed('Allocations'))
         OutlinedButton(
           onPressed: loading ? null : refreshWorkspace,
@@ -126,6 +136,16 @@ extension _AllocationPage on _HomeState {
             _BalanceFilter.unknown => 'Balance unavailable',
           }, style: strong),
         ),
+        Wrap(
+          children: [
+            for (final g in ['Usage', 'Provider', 'Resource'])
+              ChoiceChip(
+                label: Text(g),
+                selected: group == g,
+                onSelected: (_) => updateHome(() => viewMemory.group = g),
+              ),
+          ],
+        ),
         if (shown.isEmpty)
           panel(
             Column(
@@ -154,8 +174,12 @@ extension _AllocationPage on _HomeState {
               return Wrap(
                 spacing: 12,
                 children: [
-                  for (final a in shown)
+                  for (final (i, a) in shown.indexed) ...[
+                    if (group != 'Usage' &&
+                        (i == 0 || by(a) != by(shown[i - 1])))
+                      SizedBox(width: c.maxWidth, child: heading(by(a))),
                     SizedBox(width: width, child: _BalanceCard(a)),
+                  ],
                 ],
               );
             },
@@ -225,6 +249,12 @@ class _BalanceCard extends StatelessWidget {
               ),
               const SizedBox(height: 3),
               pair(Text(a.provider, style: small), ifStatus(status, color)),
+              Text(
+                a.nextExpiry == null
+                    ? 'No expiry reported'
+                    : 'Next expiry · ${MaterialLocalizations.of(context).formatMediumDate(a.nextExpiry!)}',
+                style: small,
+              ),
               if (ratio != null)
                 Padding(
                   padding: const EdgeInsets.only(top: 7),

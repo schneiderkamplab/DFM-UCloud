@@ -55,6 +55,8 @@ Proposed sequence, not release commitments. Start the first two passes together.
 
 ### 2.1.1 · Navigation and job cards
 
+> Local checkpoint — Added shared job cards, a phone navigation bar, workspace picker, SSH disconnect guards and zoom reset, application section links, allocation grouping and expiry, outgoing invitations and workspace-aware folder selection. Storage writes require separate confirmation. Provider-specific upload and mount behavior remain unverified. Favorites, member shortcuts and device usability checks remain open.
+
 - [ ] Make the scope of Dashboard versus Overview explicit. Retain the desktop grouping below. Use the same searchable workspace picker in the header, navigation and **Start app** destination dialog. Clearly identify the destination even when Dashboard is filtered to another project.
 - [ ] Remember the last visited screen and authorized workspace. Always provide a direct route back to Dashboard. Make Assistant reachable without repeatedly opening the drawer.
 - [ ] Prototype persistent phone navigation with **Dashboard**, **Jobs**, **Assistant** and **More**. Put workspace switching, Overview, Allocations, Members, SSH keys, device transfer and account settings within easy reach. Retain platform-specific availability. Compare against the drawer before deciding.

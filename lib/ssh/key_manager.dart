@@ -128,6 +128,10 @@ class _KeyManagerState extends State<KeyManager> {
                 'On this device · ${keys.length}',
                 style: Theme.of(context).textTheme.titleMedium,
               ),
+              const Text(
+                'Saved keys',
+                style: TextStyle(fontWeight: FontWeight.bold),
+              ),
               const Text('Saved keys stay in secure storage after sign-out.'),
               const SizedBox(height: 12),
               if (busy) const Text('Working…'),
@@ -214,6 +218,26 @@ class _KeyManagerState extends State<KeyManager> {
                     onPressed: busy ? null : () => run(() => add(chooseFile())),
                     child: const Text('Import key file'),
                   ),
+                ],
+                TextButton(
+                  onPressed: busy
+                      ? null
+                      : () => run(
+                          () => add(
+                            Clipboard.getData(Clipboard.kTextPlain)
+                                .then((v) => v?.text),
+                          ),
+                        ),
+                  child: const Text('Paste private key'),
+                ),
+                const Text(
+                  'If you paste a key, clear the clipboard after import.',
+                ),
+              ]),
+              SettingsSection('Transfer between devices', [
+                if (Platform.isMacOS ||
+                    Platform.isLinux ||
+                    Platform.isWindows) ...[
                   OutlinedButton(
                     onPressed: busy
                         ? null
@@ -229,20 +253,6 @@ class _KeyManagerState extends State<KeyManager> {
                   label: const Text('Receive SSH key'),
                 ),
                 const Text('Pair with the sending device by QR or text.'),
-                TextButton(
-                  onPressed: busy
-                      ? null
-                      : () => run(
-                          () => add(
-                            Clipboard.getData(Clipboard.kTextPlain)
-                                .then((v) => v?.text),
-                          ),
-                        ),
-                  child: const Text('Paste private key'),
-                ),
-                const Text(
-                  'If you paste a key, clear the clipboard after import.',
-                ),
               ]),
             ],
           ),

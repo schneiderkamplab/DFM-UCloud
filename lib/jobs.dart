@@ -154,23 +154,31 @@ extension _WorkspaceJobs on _HomeState {
     );
   }
 
-  Widget activeJob(Json job) {
-    final scope = project;
+  Widget activeJob(Json job, {_Space? space}) {
+    final scope = space == null ? project : space.id;
+    final label = space?.name ?? title;
     final String id = job['id'];
     final spec = job['specification'];
     final running = job['status']['state'] == 'RUNNING';
-    final info = connectionsFor(job);
+    final info = space?.connection(job) ?? connectionsFor(job);
     JobConnections? current() {
-      if (!mounted || scope != project || api.closed) return null;
+      if (!mounted || api.closed) return null;
+      if (space != null) {
+        final fresh = board.spaces[scope];
+        final match = fresh?.running.where((j) => j['id'] == id).firstOrNull;
+        return match == null ? null : fresh!.connection(match);
+      }
+      if (scope != project) return null;
       for (final j in jobs) {
         if (j['id'] == id) return connectionsFor(j);
       }
       return null;
     }
 
-    void details() => openRun(scope, title, job, info);
+    void details() => openRun(scope, label, job, info);
     final time = remaining(job);
-    final expanded = expandedJobs.contains(id);
+    final expandedSet = _views.putIfAbsent(scope, _WorkspaceView.new).expanded;
+    final expanded = expandedSet.contains(id);
     return Padding(
       key: ValueKey((scope, id, running)),
       padding: const EdgeInsets.only(bottom: 7),
@@ -185,6 +193,7 @@ extension _WorkspaceJobs on _HomeState {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     InkWell(
+                      key: ValueKey(('open', scope, id)),
                       onTap: details,
                       child: ConstrainedBox(
                         constraints: BoxConstraints(
@@ -226,7 +235,11 @@ extension _WorkspaceJobs on _HomeState {
                             borderRadius: BorderRadius.circular(7),
                           ),
                           child: Text(
-                            running ? 'Running' : 'Queued',
+                            space != null
+                                ? (running ? 'RUNNING' : 'QUEUED')
+                                : running
+                                ? 'Running'
+                                : 'Queued',
                             style: small.copyWith(
                               fontWeight: FontWeight.w600,
                               color: running ? sea : amber,
@@ -235,7 +248,14 @@ extension _WorkspaceJobs on _HomeState {
                         ),
                         Text(
                           [
-                            spec['application']['name'],
+                            if (space != null) label,
+                            if (space != null &&
+                                job['owner']?['createdBy'] != null)
+                              job['owner']['createdBy'] == api.user
+                                  ? 'You'
+                                  : job['owner']['createdBy'],
+                            if (space == null || !board.dense)
+                              spec['application']['name'],
                             ?spec['product']?['id'],
                             if (!running) queuedHardware(job),
                             if (running && time.isNotEmpty) time,
@@ -268,7 +288,19 @@ extension _WorkspaceJobs on _HomeState {
                             minimumSize: const Size(48, 34),
                             padding: const EdgeInsets.symmetric(horizontal: 8),
                           ),
-                          onPressed: () => reviewClone(job),
+                          onPressed: () async {
+                            final result = await cloneJob(
+                              context,
+                              api,
+                              scope,
+                              label,
+                              job,
+                            );
+                            if (mounted && result != null) {
+                              board.checked = null;
+                              load();
+                            }
+                          },
                           child: const Text('Clone'),
                         ),
                       ],
@@ -277,28 +309,39 @@ extension _WorkspaceJobs on _HomeState {
                       style: TextButton.styleFrom(padding: EdgeInsets.zero),
                       onPressed: () => updateHome(() {
                         if (expanded) {
-                          expandedJobs.remove(id);
+                          expandedSet.remove(id);
                         } else {
-                          expandedJobs.add(id);
+                          expandedSet.add(id);
                         }
                       }),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            running ? 'Addresses' : 'Queue info',
-                            style: small,
-                          ),
-                          Icon(
-                            expanded ? Icons.expand_less : Icons.expand_more,
-                            size: 17,
-                          ),
-                        ],
+                      child: Tooltip(
+                        message: expanded ? 'Hide details' : 'Show details',
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              running ? 'Addresses' : 'Queue info',
+                              style: small,
+                            ),
+                            Icon(
+                              expanded ? Icons.expand_less : Icons.expand_more,
+                              size: 17,
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   ],
                 ),
               ),
+              if (expanded && space != null) ...[
+                if (info.ssh != null)
+                  Text('SSH ${info.ssh!.split(":").last}', style: small),
+                TextButton(
+                  onPressed: () => goSpace(scope, label, 0),
+                  child: Text('Open $label'),
+                ),
+              ],
               if (expanded) ...[
                 const Divider(height: 1, color: line),
                 if (running)
@@ -315,7 +358,7 @@ extension _WorkspaceJobs on _HomeState {
                   Padding(
                     padding: const EdgeInsets.symmetric(vertical: 10),
                     child: Text(
-                      'Visible in this workspace · ${QueueDepth.count(queue, queuedMachine(job), spec['replicas'], current: job)?.summary(spec['replicas'], existing: true) ?? 'Queue comparison unavailable'}',
+                      'Visible in this workspace · ${QueueDepth.count(space?.waiting ?? queue, queuedMachine(job), spec['replicas'], current: job)?.summary(spec['replicas'], existing: true) ?? 'Queue comparison unavailable'}',
                       style: small,
                     ),
                   ),

@@ -122,7 +122,8 @@ class _GrantInputs extends StatelessWidget {
   final List<_GrantGiver> givers;
   final Set<String> collapsed;
   final StateSetter changed;
-  const _GrantInputs(this.givers, this.collapsed, this.changed);
+  final List<GlobalKey> anchors;
+  const _GrantInputs(this.givers, this.collapsed, this.changed, this.anchors);
 
   @override
   Widget build(BuildContext context) {
@@ -141,7 +142,7 @@ class _GrantInputs extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        heading('Grant givers'),
+        KeyedSubtree(key: anchors[0], child: heading('Grant givers')),
         for (final giver in givers)
           Padding(
             padding: const EdgeInsets.only(bottom: 6),
@@ -165,7 +166,10 @@ class _GrantInputs extends StatelessWidget {
             ),
           ),
         if (chosen.isNotEmpty) ...[
-          heading('Resources by provider'),
+          KeyedSubtree(
+            key: anchors[1],
+            child: heading('Resources by provider'),
+          ),
           const Text(
             'Enter totals for the whole period. Request at least one resource per grant giver. Leave other amounts blank.',
             style: small,
@@ -174,7 +178,10 @@ class _GrantInputs extends StatelessWidget {
           for (final name in names)
             provider(name, providers[name]!, chosen.length > 1),
           if (chosen.any((g) => g.fields.isNotEmpty))
-            heading('Application questions'),
+            KeyedSubtree(
+              key: anchors[2],
+              child: heading('Application questions'),
+            ),
           for (final giver in chosen)
             if (giver.fields.isNotEmpty)
               Padding(

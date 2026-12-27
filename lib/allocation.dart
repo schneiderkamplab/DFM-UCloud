@@ -4,6 +4,7 @@ class Allocation {
   final num? usage, quota;
   final String unit;
   final String name, provider;
+  final DateTime? nextExpiry;
   final bool free;
   Allocation._(
     this.usage,
@@ -12,6 +13,7 @@ class Allocation {
     this.name,
     this.provider,
     this.free,
+    this.nextExpiry,
   );
   bool get nearLimit => !free && (fraction ?? 0) >= .9;
   bool get unknown => !free && (usage == null || quota == null || quota! < 0);
@@ -24,6 +26,15 @@ class Allocation {
     final factor = scale.factor;
     num? convert(dynamic v) =>
         v is num && v.isFinite ? (factor == 1 ? v : v * factor) : null;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final expiries = <int>[
+      for (final entry in wallet['allocationGroups'] as List? ?? const [])
+        for (final a in entry['group']?['allocations'] as List? ?? const [])
+          if (a['endDate'] is int &&
+              a['endDate'] > now &&
+              (a['startDate'] ?? 0) <= now)
+            a['endDate'],
+    ]..sort();
     return Allocation._(
       convert(wallet['activeUsage'] ?? wallet['totalUsage']),
       convert(wallet['activeQuota'] ?? wallet['quota']),
@@ -31,6 +42,9 @@ class Allocation {
       category?['name'] ?? 'Unnamed resource',
       category?['provider'] ?? 'Unknown provider',
       category?['freeToUse'] == true,
+      expiries.isEmpty
+          ? null
+          : DateTime.fromMillisecondsSinceEpoch(expiries.first),
     );
   }
   double? get fraction =>

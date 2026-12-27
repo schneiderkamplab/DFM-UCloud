@@ -42,7 +42,12 @@ void main() {
   }
 
   Future<void> tap(WidgetTester t, String label) async {
+    if (find.text(label).evaluate().isEmpty && label == 'Queued') {
+      await t.drag(find.byType(CustomScrollView).first, const Offset(0, 800));
+      await t.pumpAndSettle();
+    }
     await t.ensureVisible(find.text(label).first);
+    await t.pumpAndSettle();
     await t.tap(find.text(label).first);
     await t.pumpAndSettle();
   }
@@ -110,6 +115,8 @@ void main() {
     await tap(t, 'Queued');
     expect(find.text('SSH'), findsNothing);
     expect(find.text('Web'), findsNothing);
+    await t.ensureVisible(find.byTooltip('Filter by workspace'));
+    await t.pumpAndSettle();
     await t.tap(find.byTooltip('Filter by workspace'));
     await t.pumpAndSettle();
     await t.tap(
@@ -232,6 +239,8 @@ void main() {
     api.remove = true;
     await t.tap(find.byIcon(Icons.refresh));
     await t.pumpAndSettle();
+    await t.ensureVisible(find.byTooltip('Workspaces'));
+    await t.pumpAndSettle();
     await t.tap(find.byTooltip('Workspaces'));
     await t.pumpAndSettle();
     expect(find.text('Medical imaging'), findsNothing);
@@ -249,6 +258,8 @@ void main() {
       await t.pageBack();
       await t.pumpAndSettle();
       await tap(t, 'Queued');
+      await t.ensureVisible(find.byTooltip('Workspaces'));
+      await t.pumpAndSettle();
       await t.tap(find.byTooltip('Workspaces'));
       await t.pumpAndSettle();
       await tap(t, 'Language lab');

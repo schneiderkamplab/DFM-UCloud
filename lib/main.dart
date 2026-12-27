@@ -1,3 +1,6 @@
+import 'package:flutter/rendering.dart' show ScrollCacheExtent;
+import 'package:file_selector/file_selector.dart' show openFile, XFile;
+
 import 'sections.dart';
 import 'chat_engine.dart';
 import 'chat_model.dart';
@@ -65,6 +68,7 @@ part 'dashboard.dart';
 part 'navigation.dart';
 part 'configuration.dart';
 part 'folder_browser.dart';
+part 'storage_sources.dart';
 part 'advanced_settings.dart';
 part 'sharing.dart';
 part 'mcp_router.dart';
@@ -131,7 +135,7 @@ Widget panel(Widget child) => Container(
   decoration: BoxDecoration(
     color: Colors.white,
     border: Border.all(color: const Color(0xffdee6ef)),
-    borderRadius: BorderRadius.circular(11),
+    borderRadius: BorderRadius.circular(12),
   ),
   clipBehavior: Clip.antiAlias,
   child: Material(color: Colors.transparent, child: child),
@@ -602,6 +606,7 @@ class _HomeState extends State<Home> {
     historyVisited = v.visited;
   }
 
+  bool locationChecked = false;
   int generation = 0, tab = 3;
   bool loading = false, busy = false;
   List<String> errors = [];
@@ -982,9 +987,29 @@ class _HomeState extends State<Home> {
             project: p,
             query: {'id': p, 'includeMembers': 'true'},
           ),
-          (v) => status = v['status'],
+          (v) => status = {...v['status']},
         ),
     ]);
+    if (mounted &&
+        ticket == generation &&
+        p != null &&
+        tab == 2 &&
+        canManageMembers) {
+      try {
+        final invites = await api.list(
+          'projects/v2/browseInvites',
+          project: p,
+          query: {'filterType': 'OUTGOING'},
+        );
+        if (mounted && generation == ticket) {
+          status['pendingInvitations'] = invites;
+        }
+      } catch (_) {
+        if (mounted && generation == ticket) {
+          status['invitesUnavailable'] = true;
+        }
+      }
+    }
     if (mounted && ticket == generation) {
       setState(() {
         loading = false;
@@ -1008,14 +1033,6 @@ class _HomeState extends State<Home> {
         ? 'Checking…'
         : null,
   );
-
-  Future<void> reviewClone(Json source) async {
-    final result = await cloneJob(context, api, project, title, source);
-    if (mounted && result != null) {
-      board.checked = null;
-      load();
-    }
-  }
 
   final pastSearch = TextEditingController();
   bool historyVisited = false;
@@ -1072,6 +1089,7 @@ class _HomeState extends State<Home> {
       project = id;
       title = label;
       tab = dest;
+      rememberLocation();
       restoreView();
     });
     if (changed) load();
@@ -1086,6 +1104,7 @@ class _HomeState extends State<Home> {
     setState(() {
       rememberView();
       tab = 3;
+      rememberLocation();
       resetSearch();
     });
     if (loading ||
@@ -1425,6 +1444,50 @@ class _HomeState extends State<Home> {
         child: Focus(
           autofocus: true,
           child: Scaffold(
+            bottomNavigationBar: wide || MediaQuery.sizeOf(context).height < 560
+                ? null
+                : Builder(
+                    builder: (c) => NavigationBar(
+                      height: 64,
+                      selectedIndex: tab == 3
+                          ? 0
+                          : tab == 1
+                          ? 1
+                          : 3,
+                      onDestinationSelected: busy || starting
+                          ? null
+                          : (i) {
+                              switch (i) {
+                                case 0:
+                                  navigate(3);
+                                case 1:
+                                  navigate(1);
+                                case 2:
+                                  openChat();
+                                case 3:
+                                  Scaffold.of(c).openDrawer();
+                              }
+                            },
+                      destinations: const [
+                        NavigationDestination(
+                          icon: Icon(Icons.dashboard_outlined),
+                          label: 'Dashboard',
+                        ),
+                        NavigationDestination(
+                          icon: Icon(Icons.terminal),
+                          label: 'Jobs',
+                        ),
+                        NavigationDestination(
+                          icon: Icon(Icons.chat_bubble_outline),
+                          label: 'Assistant',
+                        ),
+                        NavigationDestination(
+                          icon: Icon(Icons.more_horiz),
+                          label: 'More',
+                        ),
+                      ],
+                    ),
+                  ),
             drawer: wide ? null : Drawer(child: SafeArea(child: nav)),
             body: SafeArea(
               child: Row(

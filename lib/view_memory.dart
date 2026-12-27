@@ -19,10 +19,67 @@ class _WorkspaceView {
   final expanded = <String>{};
   final search = <int, String>{};
   var history = _History();
+  String group = 'Usage';
   int tab = 0;
   bool visited = false;
   String past = '';
   String? jobs, provider;
   _MemberFilter members = _MemberFilter.all;
   _BalanceFilter balance = _BalanceFilter.all;
+}
+
+extension _Location on _HomeState {
+  String get locationKey => 'lastView.${sha256.convert(utf8.encode(api.user))}';
+  String scopeDigest(String? id) =>
+      sha256.convert(utf8.encode(jsonEncode(id))).toString();
+  Future<void> rememberLocation() async {
+    if (api.demo) return;
+    locationChecked = true;
+    final value = '${scopeDigest(project)}:$tab';
+    try {
+      await (await SharedPreferences.getInstance()).setString(
+        locationKey,
+        value,
+      );
+    } catch (_) {}
+  }
+
+  Future<bool> resumeLocation(
+    Map<String?, String> directory,
+    int ticket,
+  ) async {
+    if (locationChecked || api.demo) return false;
+    locationChecked = true;
+    try {
+      final value = (await SharedPreferences.getInstance())
+          .getString(locationKey)
+          ?.split(':');
+      if (value == null ||
+          value.length != 2 ||
+          !mounted ||
+          ticket != generation ||
+          tab != 3) {
+        return false;
+      }
+      final dest = int.tryParse(value.last);
+      final entries = directory.entries.where(
+        (e) => scopeDigest(e.key) == value.first,
+      );
+      if (entries.isEmpty || dest == null || dest < 0 || dest > 4) return false;
+      final entry = entries.first;
+      if (dest == 3) {
+        updateHome(() {
+          project = entry.key;
+          title = entry.value;
+        });
+        return false;
+      }
+      if (dest == 2 && entry.key == null) return false;
+      updateHome(() => loading = false);
+      goSpace(entry.key, entry.value, dest);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
 }

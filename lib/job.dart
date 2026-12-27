@@ -247,7 +247,7 @@ class _JobViewState extends State<JobView> {
             alignment: WrapAlignment.spaceBetween,
             spacing: 8,
             children: [
-              if (state == 'RUNNING')
+              if (state == 'RUNNING' || state == 'IN_QUEUE')
                 OutlinedButton.icon(
                   icon: const Icon(Icons.copy_all_outlined, size: 17),
                   label: const Text('Clone job'),

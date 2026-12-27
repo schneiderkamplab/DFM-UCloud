@@ -7,6 +7,8 @@ description: Ordered work and acceptance checks.
 
 ## Product roadmap
 
+- **2.1.1 local checkpoint** — Provider-specific upload and mount behavior remain unverified. Favorites, member shortcuts and device usability checks remain open.
+
 - **2.1.0 local checkpoint** — Still verify native gestures, device storage, screen readers and suspension on devices.
 
 - [ ] **[2.1.2 job runtime changes](../TODO.md#212--job-runtime-changes)** — presets, custom durations, negative hours on supporting backends and MCP confirmation by default for both directions. Use fixtures only.

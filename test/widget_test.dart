@@ -297,6 +297,16 @@ void main() {
       final fixture = FailingPreview();
       await t.pumpWidget(MaterialApp(home: Home(fixture, () {})));
       await t.pumpAndSettle();
+      await t.scrollUntilVisible(
+        find.text('Model training'),
+        120,
+        scrollable: find
+            .descendant(
+              of: find.byType(CustomScrollView),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
       expect(find.text('Model training'), findsOneWidget);
       await t.tap(find.text('Jobs'));
       await t.pumpAndSettle();

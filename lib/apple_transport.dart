@@ -54,6 +54,40 @@ class RequestClient {
     _requests.clear();
   }
 
+  Future<int> upload(
+    Uri uri,
+    Map<String, String> headers,
+    List<int> bytes,
+  ) async {
+    if (_closed || uri.scheme != 'https' || uri.userInfo.isNotEmpty) {
+      throw const HttpException('Invalid upload');
+    }
+    final client = _client;
+    if (client != null) {
+      final req = await client.postUrl(uri);
+      req.followRedirects = false;
+      headers.forEach(req.headers.set);
+      req.contentLength = bytes.length;
+      req.add(bytes);
+      final response = await req.close();
+      await response.drain<void>();
+      return response.statusCode;
+    }
+    final call = AppleCall();
+    _requests.add(call);
+    try {
+      final result = await call.send('upload', {
+        'url': uri.toString(),
+        'headers': headers,
+        'chunk': base64Encode(bytes),
+      });
+      return (result as List).first as int;
+    } finally {
+      _requests.remove(call);
+      call.close(cancel: false);
+    }
+  }
+
   Future<(int, String)> request(
     Uri uri,
     Map<String, String> headers,

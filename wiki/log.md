@@ -2,6 +2,8 @@
 
 ## 2026-12-27
 
+* 2.1.1 — Unify job cards and navigation and scope storage and resource workflows. Verified 220 fixture tests, analysis and a local macOS release build. No live operations.
+
 * 2.1.0 — Protect launches and drafts and retain workspace and Assistant state. Verified 219 fixture tests, analysis and a local macOS release build. No live operations.
 
 * Scheduled [job runtime changes](plan.md#212--job-runtime-changes) for 2.1.2. Included negative hours where supported and independent default MCP confirmations for extensions and reductions. Planning only.
