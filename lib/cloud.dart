@@ -155,7 +155,10 @@ class Cloud {
         429 => 'Rate limit reached. Try again later.',
         _ => 'UCloud returned HTTP $code for $path. Check your selection.',
       };
-      if (path == '/api/jobs' && code >= 400 && code < 500 && code != 408) {
+      if ((path == '/api/jobs' || path == '/api/jobs/extend') &&
+          code >= 400 &&
+          code < 500 &&
+          code != 408) {
         throw RejectedJob(reason);
       }
       throw Problem(reason);
@@ -371,6 +374,7 @@ class Preview extends Cloud {
     {'username': 'Nora Jensen', 'role': 'USER'},
   ];
   final jobs = <Json>[];
+  final expiries = <(String?, String), int>{};
   final stopped = <(String?, String)>{};
   static Json job(String id, String name, String app, String state) => {
     'id': id,
@@ -539,7 +543,43 @@ class Preview extends Cloud {
         };
       case 'jobs/retrieve':
         final data = await request('jobs/browse', project: project);
-        return rows(data['items']).firstWhere((j) => j['id'] == query['id']);
+        final j = jsonDecode(
+          jsonEncode(
+            rows(data['items']).firstWhere((j) => j['id'] == query['id']),
+          ),
+        ) as Json;
+        if (query['includeSupport'] == 'true') {
+          j['owner']['project'] = project;
+          j['permissions'] = {
+            'myself': ['EDIT'],
+          };
+          j['status']['expiresAt'] = expiries.putIfAbsent(
+            (project, j['id'] as String),
+            () => DateTime.now()
+                .add(const Duration(hours: 4))
+                .millisecondsSinceEpoch,
+          );
+          j['status']['resolvedApplication']['invocation']['tool'] = {
+            'tool': {
+              'description': {'backend': 'DOCKER'},
+            },
+          };
+          j['status']['resolvedSupport'] = {
+            'support': {
+              'docker': {'timeExtension': true, 'timeReduction': true},
+            },
+          };
+        }
+        return j;
+      case 'jobs/extend':
+        final key = (project, item['jobId'] as String);
+        final d = item['requestedTime'];
+        expiries[key] =
+            expiries[key]! +
+            Duration(hours: d['hours'], minutes: d['minutes']).inMilliseconds;
+        return {
+          'responses': [{}],
+        };
       case 'hpc/apps/byNameAndVersion':
         if (query['appName'] != 'terminal-ubuntu') {
           throw Problem('No exact match.');

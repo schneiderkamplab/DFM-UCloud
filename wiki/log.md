@@ -2,6 +2,8 @@
 
 ## 2026-12-27
 
+* 2.1.2 — Review signed runtime adjustments across the UI and MCP. Verified 226 fixture tests, analysis and a local macOS release build. No live operations.
+
 * 2.1.1 — Unify job cards and navigation and scope storage and resource workflows. Verified 220 fixture tests, analysis and a local macOS release build. No live operations.
 
 * 2.1.0 — Protect launches and drafts and retain workspace and Assistant state. Verified 219 fixture tests, analysis and a local macOS release build. No live operations.

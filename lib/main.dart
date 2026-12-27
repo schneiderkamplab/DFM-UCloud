@@ -64,6 +64,7 @@ part 'grant_application.dart';
 part 'grant_form.dart';
 part 'telemetry.dart';
 part 'stop_job.dart';
+part 'runtime.dart';
 part 'dashboard.dart';
 part 'navigation.dart';
 part 'configuration.dart';
@@ -689,6 +690,7 @@ class _HomeState extends State<Home> {
         selected,
         resume: grant,
         stops: grant.stops,
+        runtime: grant.runtime,
         grants: grant.grants,
         waived: grant.waived,
       );
@@ -708,6 +710,7 @@ class _HomeState extends State<Home> {
     Duration? lifetime,
     Map<String, String> selected, {
     required bool stops,
+    bool runtime = false,
     bool grants = false,
     Set<String> waived = const {},
     SavedSharing? resume,
@@ -723,6 +726,7 @@ class _HomeState extends State<Home> {
         details: details,
         launches: launches,
         stops: stops,
+        runtime: runtime,
         grants: grants,
         waived: waived,
         live: () =>
@@ -752,6 +756,7 @@ class _HomeState extends State<Home> {
           launches,
           workspaces: selected,
           stops: stops,
+          runtime: runtime,
           grants: grants,
           waived: waived,
         );
@@ -812,6 +817,7 @@ class _HomeState extends State<Home> {
         choice.lifetime,
         choice.workspaces,
         stops: choice.stops,
+        runtime: choice.runtime,
         grants: choice.grants,
         waived: choice.waived,
       );

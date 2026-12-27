@@ -564,6 +564,7 @@ void main() {
                 details: false,
                 launches: true,
                 stops: true,
+                runtime: true,
                 grants: true,
                 waived: {name},
                 live: () => true,
@@ -583,6 +584,10 @@ void main() {
       );
       final args = <String, dynamic>{
         'requestId': 'one',
+        if (AgentJobs.isRuntime(name)) ...{
+          'jobId': '41',
+          'hours': name == AgentJobs.extend ? 1 : -1,
+        },
         if (name == AgentJobs.apply) ...{
           'giverId': 'demo-fund',
           'revision': 1,

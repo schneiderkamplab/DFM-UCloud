@@ -9,6 +9,7 @@ AgentProjects buildMcpRouter(
   required bool launches,
   required bool stops,
   required bool grants,
+  bool runtime = false,
   required Set<String> waived,
   required bool Function() live,
   required void Function(String?, JobRequest, String) onSubmitted,
@@ -34,7 +35,17 @@ AgentProjects buildMcpRouter(
         }
         final stopping = request.tool == AgentJobs.stop;
         final applying = request.tool == AgentJobs.apply;
-        final review = applying
+        final review = AgentJobs.isRuntime(request.tool)
+            ? reviewRuntime(
+                context,
+                api,
+                scope,
+                selected[id]!,
+                request.arguments['jobId'],
+                authorized: active,
+                request: request,
+              )
+            : applying
             ? Navigator.push<String>(
                 context,
                 MaterialPageRoute(
@@ -83,6 +94,7 @@ AgentProjects buildMcpRouter(
         open: launches ? open : null,
         stopReview: stops ? open : null,
         grantReview: grants ? open : null,
+        runtimeReview: runtime ? open : null,
         waived: Set.unmodifiable(waived),
         catalogVisible: true,
       );

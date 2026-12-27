@@ -323,7 +323,7 @@ class SavedSharing {
   final String? project;
   final String title, key;
   final int port;
-  final bool details, launches, stops, grants;
+  final bool details, launches, stops, grants, runtime;
   final Set<String> waived;
   SavedSharing(
     this.project,
@@ -334,6 +334,7 @@ class SavedSharing {
     this.launches, {
     this.stops = false,
     this.grants = false,
+    this.runtime = false,
     this.waived = const {},
     this.workspaces,
   });
@@ -347,6 +348,7 @@ class SavedSharing {
     'launches': launches,
     'stops': stops,
     'grants': grants,
+    'runtime': runtime,
     'waived': waived.toList(),
   });
   factory SavedSharing.decode(String text) {
@@ -369,6 +371,7 @@ class SavedSharing {
       data['launches'],
       stops: data['stops'] == true,
       grants: data['grants'] == true,
+      runtime: data['runtime'] == true,
       waived: (data['waived'] as List? ?? [])
           .whereType<String>()
           .where(AgentJobs.actions.containsKey)

@@ -23,6 +23,7 @@ typedef SharingChoice = ({
   bool launches,
   bool stops,
   bool grants,
+  bool runtime,
   Set<String> waived,
   Map<String, String> workspaces,
 });
@@ -33,6 +34,7 @@ class _SharingOptionsState extends State<SharingOptions> {
     widget.current: widget.title,
     ...widget.choices,
   };
+  bool runtime = false;
   bool grants = false;
   final waived = <String>{};
   Future<void> changeReview(String tool, bool review) async {
@@ -77,6 +79,7 @@ class _SharingOptionsState extends State<SharingOptions> {
       if (launches) ...[AgentJobs.start, AgentJobs.clone],
       if (stops) AgentJobs.stop,
       if (grants) AgentJobs.apply,
+      if (runtime) ...[AgentJobs.extend, AgentJobs.shorten],
     };
     final automatic = waived.intersection(actions);
     final scope = permitted.length;
@@ -166,6 +169,12 @@ class _SharingOptionsState extends State<SharingOptions> {
             (v) => launches = v,
           ),
           _permission(
+            'Adjust runtime',
+            'Extensions can spend allocation. Shortening can interrupt work.',
+            runtime,
+            (v) => runtime = v,
+          ),
+          _permission(
             'Stop and cancel requests',
             'Can end running jobs and cancel queued jobs.',
             stops,
@@ -233,7 +242,7 @@ class _SharingOptionsState extends State<SharingOptions> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              '$scope ${scope == 1 ? "workspace" : "workspaces"} · ${automatic.isNotEmpty ? 'Automatic actions' : _accessMode(launches || grants, stops)}',
+              '$scope ${scope == 1 ? "workspace" : "workspaces"} · ${automatic.isNotEmpty ? 'Automatic actions' : _accessMode(launches || grants || runtime, stops)}',
               style: strong,
             ),
             Text(
@@ -259,6 +268,7 @@ class _SharingOptionsState extends State<SharingOptions> {
                     details: details,
                     launches: launches,
                     stops: stops,
+                    runtime: runtime,
                     grants: grants,
                     waived: automatic,
                     workspaces: {

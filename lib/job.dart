@@ -76,6 +76,7 @@ class _JobViewState extends State<JobView> {
   JobFeed? socket;
   Timer? timer;
   Metrics metrics = Metrics();
+  int? adjustedExpiry;
   String get id => widget.job['id'];
   String get state => metrics.state ?? widget.job['status']['state'];
   int rank = 0, epoch = 0, retries = 0;
@@ -319,8 +320,37 @@ class _JobViewState extends State<JobView> {
               "${spec['application']['name']} · ${machineLabel(widget.job)}",
               style: strong,
             ),
-            if (running && remaining(widget.job).isNotEmpty)
-              Text(remaining(widget.job), style: small),
+            if (running) ...[
+              Text(
+                remaining(
+                  adjustedExpiry == null
+                      ? widget.job
+                      : {
+                          ...widget.job,
+                          'status': {
+                            ...widget.job['status'],
+                            'expiresAt': adjustedExpiry,
+                          },
+                        },
+                ),
+                style: small,
+              ),
+              TextButton(
+                onPressed: () => reviewRuntime(
+                  context,
+                  widget.api,
+                  widget.project,
+                  widget.title,
+                  id,
+                  authorized: () =>
+                      mounted && state == 'RUNNING' && !widget.api.closed,
+                  onExpiry: (value) {
+                    if (mounted) setState(() => adjustedExpiry = value);
+                  },
+                ),
+                child: const Text('Adjust time'),
+              ),
+            ],
             if (running && count > 1)
               DropdownButton<int>(
                 value: rank,

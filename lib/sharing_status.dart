@@ -119,6 +119,9 @@ class _SharingStatusState extends State<SharingStatus>
     final access = server?.access;
     final details = paused ? grant?.details == true : access?.details == true;
     final launches = paused ? grant?.launches == true : access?.open != null;
+    final runtime = paused
+        ? grant?.runtime == true
+        : access?.runtimeReview != null;
     final grants = paused ? grant?.grants == true : access?.grantReview != null;
     final waived =
         (paused ? grant?.waived : access?.waived) ?? const <String>{};
@@ -150,7 +153,7 @@ class _SharingStatusState extends State<SharingStatus>
           _accessCard(
             waived.isNotEmpty
                 ? 'Automatic actions'
-                : _accessMode(launches || grants, stops),
+                : _accessMode(launches || grants || runtime, stops),
             [
               Text(
                 end == null
@@ -212,6 +215,15 @@ class _SharingStatusState extends State<SharingStatus>
                           : 'Review required')
                     : 'Off',
               ),
+              for (final tool in [AgentJobs.extend, AgentJobs.shorten])
+                (
+                  AgentJobs.actions[tool]!,
+                  runtime
+                      ? (waived.contains(tool)
+                            ? 'Automatic'
+                            : 'Review required')
+                      : 'Off',
+                ),
               (
                 'Resource applications',
                 grants

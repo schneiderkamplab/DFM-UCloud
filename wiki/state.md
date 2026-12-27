@@ -5,6 +5,8 @@ description: Implementation and verification evidence.
 ---
 # Current state
 
+**2026-12-27 · 2.1.2 local checkpoint.** Added Adjust time, signed presets and custom durations, preflight and expiry reconciliation, and independent extension and shortening permissions for automatic actions. macOS analysis, 226 Flutter fixture tests and release build passed. Only the fixture explicitly advertises shortening. No production reduction support was assumed.
+
 **2026-12-27 · 2.1.1 local checkpoint.** Added shared job cards, a phone navigation bar, workspace picker, SSH disconnect guards and zoom reset, application section links, allocation grouping and expiry, outgoing invitations and workspace-aware folder selection. Storage writes require separate confirmation. macOS analysis, 220 Flutter fixture tests and release build passed. Provider-specific upload and mount behavior remain unverified. Favorites, member shortcuts and device usability checks remain open.
 
 **2026-12-27 · 2.1.0 local checkpoint.** Added guarded submission, receipt and uncertain-outcome checks, local draft recovery, isolated Assistant context changes, mobile sizing and workspace search memory. macOS analysis, 219 Flutter fixture tests and release build passed. Still verify native gestures, device storage, screen readers and suspension on devices.

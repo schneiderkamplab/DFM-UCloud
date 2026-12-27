@@ -283,6 +283,24 @@ extension _WorkspaceJobs on _HomeState {
                             info,
                             current,
                           ),
+                        if (running)
+                          TextButton(
+                            onPressed: () async {
+                              final changed = await reviewRuntime(
+                                context,
+                                api,
+                                scope,
+                                label,
+                                id,
+                                authorized: () => current() != null,
+                              );
+                              if (mounted && changed != null) {
+                                board.checked = null;
+                                load();
+                              }
+                            },
+                            child: const Text('Adjust time'),
+                          ),
                         OutlinedButton(
                           style: OutlinedButton.styleFrom(
                             minimumSize: const Size(48, 34),

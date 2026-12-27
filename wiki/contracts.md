@@ -89,3 +89,9 @@ The [assistant](chat.md) uses GET models for optional discovery and POST chat/co
 The [assistant](chat.md) requests one completion at a time. In-process llama.cpp uses the GGUF chat template and typed tool parameters. The Apple system provider returns a guided choice of function, JSON arguments or answer. Both return to the same MCP session dispatcher. Only parsed tool calls enter validation. Provider text never runs as commands. The per-request workspace schema lists approved IDs and a sole optional workspace is implicit in the llama.cpp template. The host enforces original numeric bounds and confirmations.
 
 Hugging Face model lookup uses public repository metadata with file sizes and LFS SHA-256 digests. Resolve at the returned revision and verify the single GGUF before installing it by digest. No provider credentials are included. Apple uses an ephemeral system download task with redirects confined to HTTPS Hugging Face hosts. The llama.cpp runtime is separate from the Flutter networking engine. No custom PrefixLM patch is required.
+
+## Adjust time
+
+At sibling revision `74a8a8aab2`, core2 JobsExtendBulk requires edit permission and the application backend's extension support. Retrieve the job with application, product and support included, then check owner project, state, expiry and permissions before review and submission. POST `jobs/extend` with one jobId and requestedTime delta, then retrieve again. Acknowledgement alone does not establish a new expiry.
+
+The source does not establish a production shortening contract. The synthetic backend explicitly advertises timeReduction and uses signed hour and minute components. Neither a provider name nor timeExtension enables reductions on its own. Optional minute limits in fixtures are not claims about a deployed provider.
