@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:ucloud_app/cloud.dart';
 import 'package:ucloud_app/main.dart';
@@ -8,6 +9,7 @@ import 'package:ucloud_app/token_qr.dart';
 import 'platform_tokens_test.dart' show verify, metadata, fixture;
 
 void main() {
+  setUp(() => SharedPreferences.setMockInitialValues({}));
   test('SSH scanner separates pairing, encrypted keys and token codes', () {
     const pair = 'DFM-SSH-PAIR-1:', box = 'DFM-SSH-BOX-1:';
     BarcodeCapture capture(String text) => BarcodeCapture(
@@ -43,7 +45,9 @@ void main() {
       addTearDown(cloud.close);
       await t.pumpWidget(MaterialApp(home: TokenLogin(current: cloud)));
       await t.pumpAndSettle();
-      await t.tap(find.byTooltip('Show QR for Mimir'));
+      await t.tap(find.byTooltip('Options for Mimir'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Show QR code'));
       await t.pumpAndSettle();
       final reveal = find.text('Reveal QR code');
       final visible = find.text('Hide code');

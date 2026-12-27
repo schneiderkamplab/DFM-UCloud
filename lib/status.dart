@@ -5,6 +5,7 @@ import 'package:html/parser.dart' as html;
 
 import 'apple_transport.dart';
 import 'cloud.dart';
+import 'sections.dart';
 
 const statusUrl = 'https://status.cloud.sdu.dk/';
 typedef ServiceEvent = ({
@@ -49,6 +50,19 @@ List<ServiceEvent> serviceEvents(String source) {
   ];
 }
 
+// Never assign a timezone to a date supplied only as a human-readable label.
+String servicePeriod(BuildContext context, String period) {
+  final dates = RegExp(
+    r'\b\d{4}-\d\d-\d\d[T ]\d\d:\d\d(?::\d\d(?:\.\d+)?)?(?:Z|[+-]\d\d:?\d\d)\b',
+  );
+  return period.replaceAllMapped(dates, (match) {
+    final value = match[0]!;
+    final local = DateTime.tryParse(value)?.toLocal();
+    if (local == null) return value;
+    return '${MaterialLocalizations.of(context).formatShortDate(local)} · ${TimeOfDay.fromDateTime(local).format(context)} local time';
+  });
+}
+
 class ServiceStatus extends StatefulWidget {
   final Future<List<ServiceEvent>> Function()? fetch;
   const ServiceStatus({super.key, this.fetch});
@@ -59,7 +73,9 @@ class ServiceStatus extends StatefulWidget {
 class _ServiceStatusState extends State<ServiceStatus> {
   Timer? timer;
   List<ServiceEvent>? events;
-  bool loading = false;
+  final revision = ValueNotifier<int>(0);
+  DateTime? lastSuccess;
+  bool loading = false, failed = false;
   RequestClient? client;
   @override
   void initState() {
@@ -70,6 +86,7 @@ class _ServiceStatusState extends State<ServiceStatus> {
 
   @override
   void dispose() {
+    revision.dispose();
     timer?.cancel();
     client?.close();
     super.dispose();
@@ -86,14 +103,21 @@ class _ServiceStatusState extends State<ServiceStatus> {
 
   Future<void> refresh() async {
     if (loading) return;
-    loading = true;
+    if (!mounted) return;
+    setState(() => loading = true);
+    revision.value++;
     try {
       events = await (widget.fetch ?? fetch)();
+      lastSuccess = DateTime.now();
+      failed = false;
     } catch (_) {
-      events = null;
+      failed = true;
     } finally {
       client?.close();
-      if (mounted) setState(() => loading = false);
+      if (mounted) {
+        setState(() => loading = false);
+        revision.value++;
+      }
     }
   }
 
@@ -111,61 +135,88 @@ class _ServiceStatusState extends State<ServiceStatus> {
       child: TextButton(
         onPressed: () => showDialog<void>(
           context: context,
-          builder: (c) => AlertDialog(
-            title: const Text('SDU service events'),
-            scrollable: true,
-            content: SizedBox(
-              width: 510,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (list == null || list.isEmpty)
-                    Text(label)
-                  else
-                    for (final event in list) ...[
-                      Text(
-                        '${event.ongoing ? "Ongoing" : "Upcoming"} · ${event.period}',
-                        style: Theme.of(c).textTheme.labelMedium,
-                      ),
-                      Text(
-                        event.title,
-                        style: Theme.of(c).textTheme.titleMedium,
-                      ),
-                      Text(event.summary),
-                      const SizedBox(height: 16),
-                    ],
-                ],
-              ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () async {
-                  try {
-                    await openWeb(statusUrl);
-                  } catch (_) {
-                    if (c.mounted) {
-                      ScaffoldMessenger.of(c).showSnackBar(
-                        const SnackBar(
-                          content: Text('Could not open SDU status.'),
+          builder: (c) => ListenableBuilder(
+            listenable: revision,
+            builder: (c, _) {
+              final local = MaterialLocalizations.of(c);
+              return AlertDialog(
+                title: const Text('SDU service events'),
+                scrollable: true,
+                content: SizedBox(
+                  width: 510,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (loading) const LinearProgressIndicator(),
+                      if (lastSuccess != null)
+                        Text(
+                          'Last updated ${local.formatShortDate(lastSuccess!)} · ${TimeOfDay.fromDateTime(lastSuccess!).format(c)} local time',
                         ),
-                      );
-                    }
-                  }
-                },
-                child: const Text('Open SDU status'),
-              ),
-              TextButton(
-                onPressed: () {
-                  Navigator.pop(c);
-                  refresh();
-                },
-                child: const Text('Refresh'),
-              ),
-              TextButton(
-                onPressed: () => Navigator.pop(c),
-                child: const Text('Close'),
-              ),
-            ],
+                      if (failed)
+                        SettingNotice(
+                          events == null ? 'SDU status unavailable' : 'Refresh failed. Showing the last known events.',
+                          warning: true,
+                        ),
+                      if (events == null && loading)
+                        const Text('Checking SDU status…'),
+                      if (events?.isEmpty == true)
+                        const Text('No ongoing or upcoming events'),
+                      if (events?.isNotEmpty == true) ...[
+                        const SizedBox(height: 12),
+                        for (final ongoing in [true, false])
+                          if (events!.any((e) => e.ongoing == ongoing))
+                            SettingsSection(ongoing ? 'Ongoing' : 'Upcoming', [
+                              for (final event in events!.where(
+                                (e) => e.ongoing == ongoing,
+                              )) ...[
+                                Text(
+                                  event.title,
+                                  style: Theme.of(c).textTheme.titleMedium,
+                                ),
+                                if (event.period.isNotEmpty)
+                                  Text(
+                                    servicePeriod(c, event.period),
+                                    style: Theme.of(c).textTheme.labelMedium,
+                                  ),
+                                Text(event.summary),
+                                const SizedBox(height: 12),
+                              ],
+                            ]),
+                        const Text(
+                          'Times without a time zone are shown as published by SDU.',
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () async {
+                      try {
+                        await openWeb(statusUrl);
+                      } catch (_) {
+                        if (c.mounted) {
+                          ScaffoldMessenger.of(c).showSnackBar(
+                            const SnackBar(
+                              content: Text('Could not open SDU status.'),
+                            ),
+                          );
+                        }
+                      }
+                    },
+                    child: const Text('Open SDU status'),
+                  ),
+                  TextButton(
+                    onPressed: loading ? null : refresh,
+                    child: const Text('Refresh'),
+                  ),
+                  TextButton(
+                    onPressed: () => Navigator.pop(c),
+                    child: const Text('Close'),
+                  ),
+                ],
+              );
+            },
           ),
         ),
         child: Row(
@@ -176,7 +227,12 @@ class _ServiceStatusState extends State<ServiceStatus> {
               color: count > 0 ? const Color(0xff995300) : null,
             ),
             const SizedBox(width: 8),
-            Expanded(child: Text(label, overflow: TextOverflow.ellipsis)),
+            Expanded(
+              child: Text(
+                failed && list != null ? 'Last known · $label' : label,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
             const Icon(Icons.chevron_right, size: 17),
           ],
         ),

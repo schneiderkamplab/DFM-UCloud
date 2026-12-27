@@ -1,5 +1,41 @@
 # Directory Update Log
 
+## 2026-12-27
+
+* Added [downloadable and system models](chat.md) to the Assistant with optional llama.cpp assets, pinned Liquid AI weights, public GGUF discovery and verified storage. Integrated on-device Apple Intelligence and availability-gated Private Cloud Compute. Kept MCP as the action and approval boundary. Qualified the Apple framework metadata and recorded [fixture evidence and remaining gaps](state.md).
+
+* Added the [Assistant](chat.md) on five clients with UCloud AI and a single OpenAI-compatible option for local and remote models. Shared the MCP dispatcher and permission checks with desktop access, added grant tools and enabled confirmation by default for each write with individually warned exceptions. Verified with fixtures and local Gemma 4 E4B. See [build evidence](state.md) for signing and platform limits.
+
+* Implemented [screens 7–16](dashboard.md) and [device access review](sign-in.md). Embedded SSH remembers the connected session per account and job. Separated transfer approvals, grouped account controls and added live alert diagnostics and service refresh states. Verified with 188 fixture tests and a local macOS build.
+
+* Added the [folder browser and advanced settings editor](dashboard.md) to launch configuration. Reviewed the remaining screens with 20 pairs of fixture comparisons at phone and desktop widths. No production service or workloads were used.
+
+* Changed [Add folder](dashboard.md) to default to read and write access. Verified inherited read-only mounts stay read-only.
+
+* Combined [launch, cloning and reruns](dashboard.md) into one editor with machine comparison, resource estimates, section edits and explicit submission. Reviewed folder and JSON improvements with interactive fixtures. No live jobs or workspace changes.
+
+* Implemented [project member management and provider-grouped grant forms](dashboard.md) with role-aware controls, explicit review and allocation duration presets. Added the [screen and chatbot roadmap](../TODO.md).
+
+* Shared allocation cards between Overview and Allocations, added provider and balance filters, and implemented [native grant applications](dashboard.md) for active workspaces. Reviewed Members using a synthetic project.
+
+* Shared compact cards across [Jobs and Overview](dashboard.md). Added active counts, history outcome filtering and an on-demand settings preview. Compared Allocations with a proposed design using synthetic data from two providers.
+
+* Implemented compact [workspace Overview](dashboard.md) cards, connection and queue disclosures, allocation balances and direct navigation to past jobs. Compared the existing Jobs and Past screens with interactive proposals using synthetic data.
+
+* Matched UCloud’s [device token expiration choices](sign-in.md) and 30-day default. Unified the [terminal](dashboard.md) modifier label as Meta. Revised the workspace Overview mockup with compact job cards and explicit Details links.
+
+* Grouped [Agent access](agents.md) setup, added local key visibility and copy controls, and separated paused and expired states. Ordered the embedded key bar Shift, Ctrl, Option/Meta. Reviewed workspace Overview with synthetic data.
+
+* Fixed [embedded Return and mobile modifiers](dashboard.md). Reproduced soft keyboard LF on iOS and Android fixtures and checked CR versus LF in an isolated local tmux control session. Reviewed the three Agent Access states using synthetic data.
+
+* Redesigned [job details](dashboard.md) with expandable connection fields, confirmed private web link copying, separate management controls and side-by-side GPU charts. Tested both summary and individual trajectories with synthetic samples.
+
+* Grouped [dashboard](dashboard.md) activity by workspace scope and state. Added explicit launch destination selection and shared SSH and Web choosers with job-specific preferences. Verified with offline fixtures and a macOS release build.
+
+* Enabled secure saving by default for [workspace tokens](sign-in.md) across the five clients. Verified opt-out, cancellation, re-enabling and retention after clearing credentials with local fixtures.
+
+* Grouped [sign-in and workspace access](sign-in.md) by task. Transfers report the received count and verify automatically. Saved access, partial failures, token visibility and the fixed Continue action have [fixture coverage](state.md).
+
 ## 2026-12-25
 
 * Uploaded [TestFlight 1.0.9](state.md), completed export compliance, verified both internal groups and submitted both external groups for review. Confirmed the public invitation opens.

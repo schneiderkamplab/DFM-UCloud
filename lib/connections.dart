@@ -10,7 +10,10 @@ int? _port(Object? value) {
   return n != null && n > 0 && n <= 65535 ? n : null;
 }
 
+typedef WebTarget = ({int rank, String? target});
+
 class JobConnections {
+  final web = <WebTarget>{};
   final Map<String, String> ports = {};
   final Map<String, Set<String>> addresses = {};
   SshTarget? target;
@@ -19,6 +22,13 @@ class JobConnections {
   bool sshFailed = false;
   JobConnections(Json job, List<Json> ips, {String? unavailable}) {
     final invocation = job['status']?['resolvedApplication']?['invocation'];
+    if (invocation?['web'] != null || invocation?['applicationType'] == 'WEB') {
+      final replicas = job['specification']?['replicas'];
+      final count = replicas is int ? replicas.clamp(1, 10000) : 1;
+      for (var i = 0; i < count; i++) {
+        web.add((rank: i, target: null));
+      }
+    }
     for (final kind in ['web', 'vnc']) {
       final port = _port(invocation?[kind]?['port']);
       if (port != null) ports[kind.toUpperCase()] = '$port';
@@ -78,11 +88,17 @@ class JobConnections {
           if (target is! Json || target['defaultName'] != null) continue;
           final port = _port(target['port']);
           final rank = target['rank'];
-          if (port == null || rank is! int || rank < 0) continue;
+          if (rank is! int || rank < 0) continue;
           final label = target['target'];
-          final name =
+          final valid =
               label is String &&
-                  RegExp(r'^[a-zA-Z0-9_. -]{1,60}$').hasMatch(label)
+              RegExp(r'^[a-zA-Z0-9_. -]{1,60}$').hasMatch(label);
+          if ((target['type'] == null || target['type'] == 'WEB') &&
+              (label == null || valid)) {
+            web.add((rank: rank, target: label as String?));
+          }
+          if (port == null) continue;
+          final name = valid
               ? label
               : target['type'] == 'VNC'
               ? 'VNC'

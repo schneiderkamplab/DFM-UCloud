@@ -8,7 +8,7 @@ Use Flutter 3.47.5, Xcode and CocoaPods on Mac. Run `bash tool/prepare_ssh.sh` t
 
 After browser sign-in, choose **Connect another device** and review the workspaces and expiry. Confirming creates one revocable API token per selected workspace and lets you [show a single QR](wiki/sign-in.md#connect-another-device). Keep it private. Anyone who captures it can use the tokens.
 
-Choose **Connect with API tokens** or open **API tokens** in the sidebar. Add one [UCloud platform token](wiki/sign-in.md#existing-ucloud-platform-tokens) per workspace and verify the displayed account before continuing. Use **Save in Keychain** on macOS and iOS to opt into local storage. Android, Linux and Windows offer **Save on this device**. Storage is opt-in. Sign-out clears local tokens. Revoke them separately in UCloud.
+Choose **Scan a transfer code** on supported devices, **Connect with API tokens** for manual entry, or **API tokens** in the sidebar. Scans verify automatically. The sign-in screen offers direct access to verified saved workspaces. Add one [UCloud platform token](wiki/sign-in.md#existing-ucloud-platform-tokens) per workspace and verify the displayed account before continuing. Workspace token saving starts enabled on all five platforms. Uncheck **Save in Keychain** or **Save securely on this device** for temporary access. Continue remembers that choice on this device. Sign-out clears local tokens and keeps the preference. Revoke them separately in UCloud.
 
 See the [distribution checklist](wiki/release.md) for signing requirements, native dependencies and test isolation.
 

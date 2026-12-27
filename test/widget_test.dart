@@ -62,7 +62,7 @@ void main() {
     );
     await t.tap(find.text('Sign in to UCloud'));
     await t.pumpAndSettle();
-    expect(actions, ['restore', 'start']);
+    expect(actions, ['restore', 'loadPlatform', 'start']);
   }, skip: !Platform.isMacOS);
   testWidgets('Failed Keychain read allows explicit removal', (t) async {
     final messenger = t.binding.defaultBinaryMessenger;
@@ -77,7 +77,7 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(find.text('Forget saved login'));
     await t.pumpAndSettle();
-    expect(actions, ['restore', 'forget']);
+    expect(actions, ['restore', 'loadPlatform', 'forget']);
     expect(find.text('Sign in to UCloud'), findsOneWidget);
   }, skip: !Platform.isMacOS);
 
@@ -172,6 +172,8 @@ void main() {
     expect(find.text('Agent access'), findsOneWidget);
     await t.tap(find.text('Overview'));
     await t.pumpAndSettle();
+    await t.tap(find.text('Addresses'));
+    await t.pumpAndSettle();
     for (final value in [
       '192.0.2.41',
       'gateway.example.org:22441',
@@ -182,6 +184,8 @@ void main() {
     await t.tap(find.text('Model training'));
     await t.pumpAndSettle();
     expect(find.text('Clone job'), findsOneWidget);
+    await t.tap(find.text('Connection details'));
+    await t.pumpAndSettle();
     expect(
       find.textContaining('8000–8010/TCP', findRichText: true),
       findsWidgets,
@@ -205,7 +209,7 @@ void main() {
     await t.tap(find.text('Terminal Ubuntu · terminal-ubuntu'));
     await t.pumpAndSettle();
     expect(find.text('terminal-ubuntu • Aug2025-1'), findsOneWidget);
-    expect(find.text('Compute product'), findsOneWidget);
+    expect(find.text('Compare machines'), findsOneWidget);
     expect(fixture.jobs, isEmpty);
   });
   testWidgets('Clone draft is editable and review is cancellable', (t) async {
@@ -214,7 +218,7 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(find.text('Jobs'));
     await t.pumpAndSettle();
-    await t.tap(find.text('Clone'));
+    await t.tap(find.text('Clone').first);
     await t.pumpAndSettle();
     expect(find.text('Model training'), findsOneWidget);
     expect(find.text('ucloud / uc / uc-16'), findsOneWidget);
@@ -226,7 +230,7 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(find.text('Review launch'));
     await t.pumpAndSettle();
-    expect(find.textContaining('2h 15m 0s'), findsNWidgets(2));
+    expect(find.textContaining('2h 15m 0s'), findsOneWidget);
     await t.tap(find.text('Cancel'));
     await t.pumpAndSettle();
     expect(fixture.jobs, isEmpty);
@@ -426,12 +430,15 @@ void main() {
     }
     expect(actions, [
       'restore',
+      'loadPlatform',
       'start',
       'raise',
       'cancel',
+      'loadPlatform',
       'start',
       'raise',
       'cancel',
+      'loadPlatform',
     ]);
   }, skip: !Platform.isMacOS);
   test('JobViz rank, malformed data, duplicate samples and reset', () {
@@ -465,21 +472,21 @@ void main() {
 
     await tap(find.text('Explore offline demo'));
     await tap(find.text('My workspace'));
-    await tap(
-      find.widgetWithText(CheckedPopupMenuItem<String>, 'Language lab'),
-    );
+    await tap(find.widgetWithText(ListTile, 'Language lab').last);
     expect(find.text('Model training'), findsNothing);
     await tap(find.text('Members').first);
-    await tap(find.byIcon(Icons.more_vert).first);
-    await tap(find.text('Make admin'));
-    await tap(find.text('Confirm'));
-    expect(find.text('ADMIN'), findsOneWidget);
+    await tap(find.text('Manage ›'));
+    await tap(find.text('Change role to Admin'));
+    expect(find.text('Member to Admin'), findsOneWidget);
+    await tap(find.text('Confirm role change'));
+    expect(find.text('Admin'), findsOneWidget);
     await tap(find.text('Jobs'));
     await tap(find.text('Corpus analysis'));
     expect(find.byKey(const ValueKey('chart-1')), findsOneWidget);
     await t.pump(const Duration(seconds: 2));
     await t.pageBack();
     await t.pumpAndSettle();
+    await tap(find.text('Account'));
     await tap(find.text('Sign out'));
     expect(find.text('Sign in to UCloud'), findsOneWidget);
   });
@@ -493,15 +500,17 @@ void main() {
 
     await tap('Explore offline demo');
     await tap('Start app');
+    await tap('My workspace');
     await t.enterText(find.byType(TextField).first, 'Ubuntu');
     await t.testTextInput.receiveAction(TextInputAction.done);
     await t.pumpAndSettle();
     await tap('Ubuntu');
-    await tap('Compute product');
+    await tap('Compare machines');
     await tap('ucloud / uc / uc-4');
+    await tap('Use machine');
     await t.ensureVisible(find.text('Review launch'));
     await tap('Review launch');
-    await tap('Confirm');
+    await tap('Start job');
     expect(find.text('Ubuntu'), findsOneWidget);
     await t.pumpWidget(const SizedBox());
   });

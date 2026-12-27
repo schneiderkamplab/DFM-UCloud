@@ -5,7 +5,52 @@ description: Ordered work and acceptance checks.
 ---
 # TODOs
 
+## Product roadmap
+
+See [screen reviews and the in-app MCP chatbot](../TODO.md) for the UI sequence, UCloud AI project and token selection, compatible model endpoints and reviewed job actions.
+
+- [x] Implement the [in-app assistant](chat.md), project-scoped inference setup, shared MCP permissions, reviewed and automatic job actions and resource requests.
+- [ ] With authorization, verify actual inference catalog access, project balances, token issuance and revocation. Test secure storage and network policy on devices. Keep production writes and automatic actions disabled during read-only verification.
+- [x] Add downloadable GGUF models through llama.cpp and the Apple system model to the [assistant](chat.md).
+- [ ] Verify on-device download, cancellation, memory use, long tool results and model switching on phones. Confirm Private Cloud Compute entitlement before offering a signed build with that service. Evaluate Gemini Nano without raising the Android API 24 minimum and Windows system AI with Windows App SDK packaging.
+- [ ] Exercise the assistant on Windows and Linux builds and real phones with synthetic services.
+
 ## P0 • Prove the Mac read path
+
+- [x] Exercise the shared editor with 320-pixel and desktop fixtures, version changes, GPU filters, allocation estimates, unlisted drives, review edits, duplicate confirmation and uncertain outcomes.
+- [ ] Verify billing estimates and availability against provider data in an authorized environment. Check larger accessibility sizes and mobile keyboards.
+- [x] Verify folder selection, retry, pagination, draft cancellation, inherited access and atomic JSON edits using workspace fixtures.
+- [ ] Verify file and directory listings across providers in an authorized environment, especially denied listings and empty drives.
+- [x] Implement screens 7–16 following phone and desktop comparisons. Exercise saved choices, cancellation, session tabs, transfer review, workspace search, notification permissions and service refresh with fixtures.
+- [ ] Check the revised layouts on physical phones with the keyboard open, large text and simulated transfers. Verify live services only with authorization.
+
+- [x] Verify member permissions, duplicate invitations, review, cancellation and changed roles with synthetic accounts.
+- [x] Check provider-specific resource amounts, duration presets and separate required and optional grant answers with fixtures.
+- [ ] Review the optional profile information step in the web grant editor, new project applications and sent application history.
+
+- [x] Verify allocation filters, balance states and confirmed grant submission for personal and project scopes with fixtures.
+- [ ] Verify grant template availability and request acceptance with a separately authorized test environment.
+
+- [x] Verify Jobs and Past filters, pagination, independent searches, settings preview and source revalidation using offline fixtures.
+
+- [x] Check Overview navigation, job details, queue context, settings and incomplete data using fixtures at compact and desktop widths.
+
+- [x] Check device token expiration presets, month ends, custom dates and cancellation with synthetic transfers.
+
+- [x] Verify Agent Access setup, masked key, visibility reset, separate copy actions and confirmation with synthetic fixtures.
+
+- [x] Verify embedded Return, Ctrl+J, Shift+Enter and one-shot modifier combinations with keyboard fixtures and check CR and LF in a local tmux control pane.
+- [ ] Verify submission and multiline editing on physical mobile keyboards with an isolated CLI fixture.
+
+- [x] Verify copy actions and synchronized condensed and expanded GPU plots with offline fixtures.
+- [ ] Check whether reliable per-device GPU capacity is available separately from live usage before displaying a capacity denominator.
+
+- [x] Verify dashboard scope, explicit launch destination and SSH and Web settings with local fixtures.
+- [ ] Exercise the in-app and external browser choices against an isolated HTTPS fixture on all five clients, including window closure and returning to the job.
+
+- [x] Verify device-level token saving defaults and changes across connections with fixture storage.
+- [x] Verify [token sign-in](sign-in.md) with simulated scans, a long workspace list, partial restore and masked manual entry on the Mac test host.
+- [ ] Check the redesigned sign-in and token receipt with the physical camera, screen reader and enlarged text on mobile devices. Verify native storage on each target.
 
 - [x] Verify embedded tmux window creation, splits, pane selection, zoom and detach with an isolated server.
 - [ ] Verify the tmux menu and prefix shortcuts with a physical phone keyboard against a disposable session.
@@ -110,7 +155,7 @@ description: Ordered work and acceptance checks.
 - [x] Add [platform token import](sign-in.md#existing-ucloud-platform-tokens) across all five targets and test workspace routing with fixtures.
 - [ ] Verify Keychain persistence, replacement and sign-out on Apple devices. Test managed Edge, desktop browsers and physical Android with approved credentials. Verify revocation with a disposable token only after explicit approval.
 - [ ] Verify whether UCloud offers a native authorization code grant and whether managed iOS Edge permits the callback. Test on a physical iPhone after registration. Keep the support message unsent pending user review.
-- [ ] Verify WAYF, SSO, MFA and logout on each platform. Verify opt-in storage and account switching through a full process restart on every platform.
+- [ ] Verify WAYF, SSO, MFA and logout on each platform. Verify browser opt-in, workspace token saving defaults and persisted opt-out through an account switch and a full process restart on every platform.
 
 - [ ] Confirm a supported browser callback with SDU. Add identity-provider failure recovery and lifecycle tests. Verify revocation and failed storage recovery.
 - [ ] Test iOS and Android browser return and process suspension. Check every platform with screen readers, keyboard navigation and small viewports.

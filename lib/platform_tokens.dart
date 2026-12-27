@@ -74,7 +74,7 @@ class WorkspaceToken {
     }
     final expires = DateTime.fromMillisecondsSinceEpoch(spec['expiresAt']);
     if (!expires.isAfter(DateTime.now())) {
-      throw Problem('Token expired. Generate a replacement in UCloud.');
+      throw _ExpiredToken();
     }
     var title = 'My workspace';
     if (project is String) {
@@ -89,7 +89,116 @@ class WorkspaceToken {
   }
 }
 
+class _ExpiredToken extends Problem {
+  _ExpiredToken() : super('Token expired. Generate a replacement in UCloud.');
+}
+
+class _Offline extends Problem {
+  _Offline(super.text);
+}
+
+enum TokenIssue { expired, offline, unverified }
+
 class PlatformCloud extends Cloud {
+  // Unverified credentials must survive a partial restore, but must never
+  // authorize requests or appear in the workspace picker.
+  final _pending = <String, TokenIssue>{};
+  List<TokenIssue> get issues => _pending.values.toList(growable: false);
+  int get total => _pending.length + _tokens.length;
+  bool get expired =>
+      _tokens.values.any((t) => !t.expires.isAfter(DateTime.now()));
+  DateTime? checkedAt;
+  bool storageUnavailable = false;
+
+  PlatformCloud draft() {
+    final copy = PlatformCloud()
+      ..user = user
+      ..remembered = remembered
+      ..checkedAt = checkedAt
+      ..storageUnavailable = storageUnavailable;
+    copy._tokens.addAll(_tokens);
+    copy._pending.addAll(_pending);
+    return copy;
+  }
+
+  List<String> get _values => [
+    for (final t in _tokens.values) t._secret,
+    ..._pending.keys,
+  ];
+  void removeIssue(int index) =>
+      _pending.remove(_pending.keys.elementAt(index));
+
+  Future<void> restoreTokens({void Function(int, int)? progress}) async {
+    List<String> values;
+    try {
+      final raw = await CredentialStore.workspaces.read();
+      values = raw == null ? [] : List<String>.from(jsonDecode(raw) as List);
+      storageUnavailable = false;
+    } catch (_) {
+      storageUnavailable = true;
+      return;
+    }
+    remembered = values.isNotEmpty;
+    await _verifyList(values, progress);
+  }
+
+  Future<void> recheck({void Function(int, int)? progress}) =>
+      _verifyList(_values, progress);
+
+  Future<void> _verifyList(
+    List<String> values,
+    void Function(int, int)? progress,
+  ) async {
+    final results = await _checkAll(values, progress);
+    if (closed) return;
+    _tokens.clear();
+    _pending.clear();
+    user = '';
+    for (final (index, result) in results.indexed) {
+      if (result case WorkspaceToken token) {
+        try {
+          add(token);
+          continue;
+        } on Problem {
+          /* Keep conflicts for explicit removal. */
+        }
+      }
+      _pending[values[index]] = switch (result) {
+        _ExpiredToken() => TokenIssue.expired,
+        _Offline() => TokenIssue.offline,
+        _ => TokenIssue.unverified,
+      };
+    }
+    checkedAt = DateTime.now();
+  }
+
+  // Bound simultaneous requests and preserve input order even if responses race.
+  Future<List<Object>> _checkAll(
+    List<String> values,
+    void Function(int, int)? progress,
+  ) async {
+    final results = <Object>[];
+    progress?.call(0, values.length);
+    int completed = 0;
+    for (var i = 0; i < values.length; i += 4) {
+      if (closed) break;
+      results.addAll(
+        await Future.wait(
+          values.skip(i).take(4).map((value) async {
+            try {
+              return await check(value) as Object;
+            } on Problem catch (e) {
+              return e;
+            } finally {
+              progress?.call(++completed, values.length);
+            }
+          }),
+        ),
+      );
+    }
+    return results;
+  }
+
   final _tokens = <String?, WorkspaceToken>{};
   PlatformCloud() : super('');
   List<WorkspaceToken> get connected => _tokens.values.toList(growable: false);
@@ -123,7 +232,7 @@ class PlatformCloud extends Cloud {
     } on Problem {
       rethrow;
     } on TimeoutException {
-      throw Problem(
+      throw _Offline(
         'Token verification timed out. Check your connection and retry.',
       );
     } on TlsException {
@@ -131,7 +240,7 @@ class PlatformCloud extends Cloud {
         'The secure TLS connection to UCloud failed. Check the system clock and trusted certificates.',
       );
     } on SocketException {
-      throw Problem(
+      throw _Offline(
         'Could not reach UCloud. Check network access and DNS settings.',
       );
     } on FormatException {
@@ -141,20 +250,36 @@ class PlatformCloud extends Cloud {
     }
   }
 
-  Future<void> importTransfer(String input) async {
+  Future<void> importTransfer(
+    String input, {
+    void Function(int, int)? progress,
+    WorkspaceToken? replace,
+  }) async {
     final values = WorkspaceTransfer.decode(input.trim());
     if (values == null) throw Problem('Enter a UCloud platform API token.');
-    final verified = <WorkspaceToken>[];
-    for (final value in values) {
-      if (closed) throw ExpiredSession();
-      verified.add(await check(value));
+    final results = await _checkAll(values, progress);
+    if (closed) throw ExpiredSession();
+    for (final result in results) {
+      if (result is Problem) throw result;
+    }
+    final verified = results.cast<WorkspaceToken>();
+    if (replace != null &&
+        (verified.length != 1 ||
+            verified.single.project != replace.project ||
+            verified.single.account != replace.account)) {
+      throw Problem('Choose one token for the same workspace and account.');
     }
     // Commit only after every credential has passed verification.
     final updated = {..._tokens};
+    if (replace != null) updated.remove(replace.project);
     for (final token in verified) {
       _insert(updated, token);
     }
+    if (_tokens.isEmpty) checkedAt = DateTime.now();
     _tokens.addAll(updated);
+    for (final value in values) {
+      _pending.remove(value);
+    }
     user = verified.first.account;
   }
 
@@ -171,7 +296,7 @@ class PlatformCloud extends Cloud {
     }
     if (destination.containsKey(t.project)) {
       throw Problem(
-        'Workspace already added. Remove it before replacing its token.',
+        'Workspace already added. Open its menu and choose Replace token.',
       );
     }
     destination[t.project] = t;
@@ -182,9 +307,8 @@ class PlatformCloud extends Cloud {
     if (_tokens.isEmpty) user = '';
   }
 
-  Future<void> saveTokens() => CredentialStore.workspaces.write(
-    jsonEncode([for (final t in connected) t._secret]),
-  );
+  Future<void> saveTokens() =>
+      CredentialStore.workspaces.write(jsonEncode(_values));
 
   @override
   Future<void> remember() async =>
@@ -237,6 +361,7 @@ class PlatformCloud extends Cloud {
   @override
   void close() {
     _tokens.clear();
+    _pending.clear();
     super.close();
   }
 }

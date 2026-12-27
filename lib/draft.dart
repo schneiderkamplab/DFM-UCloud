@@ -312,9 +312,22 @@ class JobOptions {
   }
 
   static void checkPath(Json item, String title) {
-    if (item['path'] is! String ||
-        !item['path'].startsWith('/') ||
-        item['path'].length < 2) {
+    bool valid(dynamic path) =>
+        path is String &&
+        path.startsWith('/') &&
+        path.length > 1 &&
+        !path.startsWith('//') &&
+        !path.split('/').any((s) => s == '.' || s == '..') &&
+        !path.contains('\u0000');
+    if (item.containsKey('readOnly') && item['readOnly'] is! bool) {
+      throw Problem('Read-only access must be true or false.');
+    }
+    if (item['mountPath'] != null &&
+        item['mountPath'] != '' &&
+        !valid(item['mountPath'])) {
+      throw Problem('Use an absolute path inside the job.');
+    }
+    if (!valid(item['path'])) {
       throw Problem(
         'Enter an absolute UCloud path for $title, starting with / and the drive ID.',
       );

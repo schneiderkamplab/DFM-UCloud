@@ -1,3 +1,5 @@
+import '../sections.dart';
+
 import 'dart:async';
 import 'dart:convert';
 
@@ -23,6 +25,8 @@ class EmbeddedShell extends StatefulWidget {
   final ShellMode mode;
   final String session, account, jobId;
   final bool Function() current;
+  final WidgetBuilder? manageKeys;
+  final ValueChanged<String>? onReady;
   const EmbeddedShell({
     required this.target,
     required this.account,
@@ -30,6 +34,8 @@ class EmbeddedShell extends StatefulWidget {
     required this.mode,
     required this.session,
     required this.current,
+    this.manageKeys,
+    this.onReady,
     super.key,
   });
   @override
@@ -44,6 +50,8 @@ class _EmbeddedShellState extends State<EmbeddedShell>
       height = TextEditingController(text: '24');
   int get cols => int.tryParse(width.text) ?? 0;
   int get rows => int.tryParse(height.text) ?? 0;
+  late String sessionName = widget.session;
+  late final preferences = TerminalPreferences(widget.account, widget.jobId);
   bool useKey = true,
       remember = false,
       stored = false,
@@ -154,8 +162,29 @@ class _EmbeddedShellState extends State<EmbeddedShell>
       builder: (context) => AlertDialog(
         scrollable: true,
         title: const Text('Verify SSH host key'),
-        content: SelectableText(
-          '${widget.target.endpoint}\n\n$fingerprint\n\nCompare this fingerprint with a trusted source before accepting.',
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SettingsSection('First connection', [
+              SettingDetail('Host', widget.target.host),
+              SettingDetail('Port', '${widget.target.port}'),
+            ]),
+            SettingsSection(
+              'Fingerprint',
+              [SelectableText(fingerprint)],
+              action: IconButton(
+                tooltip: 'Copy fingerprint',
+                icon: const Icon(Icons.copy),
+                onPressed: () =>
+                    Clipboard.setData(ClipboardData(text: fingerprint)),
+              ),
+            ),
+            const SettingNotice(
+              'Compare this fingerprint with a trusted source before accepting.',
+              warning: true,
+            ),
+          ],
         ),
         actions: [
           TextButton(
@@ -316,11 +345,12 @@ class _EmbeddedShellState extends State<EmbeddedShell>
         }
       }
       if (!mounted) return;
+      var rememberConnection = !rejoin;
       final connection = link = SshConnection(
         log: log,
         target: widget.target,
         mode: widget.mode,
-        session: widget.session,
+        session: sessionName,
         current: widget.current,
         verify: verify,
         cols: cols,
@@ -333,16 +363,17 @@ class _EmbeddedShellState extends State<EmbeddedShell>
         },
         changed: () {
           if (!mounted) return;
+          if (rememberConnection &&
+              (widget.mode != ShellMode.integrated ||
+                  link?.control?.selected != null)) {
+            rememberConnection = false;
+            final name = attached?.name ?? sessionName;
+            if (SshTarget.validSession(name)) sessionName = name;
+            widget.onReady?.call(name);
+            unawaited(preferences.connected(widget.mode, name));
+          }
           if (busy) {
             if (!rejoin) {
-              if (attached case final session?) {
-                unawaited(
-                  TerminalPreferences(
-                    widget.account,
-                    widget.jobId,
-                  ).save(null, widget.mode, session.name),
-                );
-              }
               unawaited(saveSetting('ssh.grid', '${cols}x$rows'));
               unawaited(
                 saveSetting(
@@ -391,9 +422,19 @@ class _EmbeddedShellState extends State<EmbeddedShell>
           false,
         );
       }
+      final last = await preferences.lastSession(sessions!.map((s) => s.name));
+      if (!mounted || link != connection) return;
+      bool create = false;
       final choice = await showDialog<TmuxSession>(
         context: context,
-        builder: (_) => SessionPicker(sessions!),
+        builder: (c) => SessionPicker(
+          sessions!,
+          last: last,
+          create: () {
+            create = true;
+            Navigator.pop(c);
+          },
+        ),
       );
       if (!mounted || link != connection) return;
       setState(() {
@@ -401,11 +442,51 @@ class _EmbeddedShellState extends State<EmbeddedShell>
         busy = false;
       });
       if (choice != null) await connect(existing: choice);
+      if (create && mounted) await newSession();
     } catch (_) {
       link?.close();
       log.add(SshEvent.failed);
       finish('Could not open SSH or access secure storage.', false);
     }
+  }
+
+  Future<void> newSession() async {
+    String value = '';
+    final name = await showDialog<String>(
+      context: context,
+      builder: (c) => StatefulBuilder(
+        builder: (c, update) => AlertDialog(
+          scrollable: true,
+          title: const Text('New tmux session'),
+          content: TextField(
+            autofocus: true,
+            autocorrect: false,
+            enableSuggestions: false,
+            onChanged: (v) => update(() => value = v),
+            decoration: const InputDecoration(
+              labelText: 'Session name',
+              helperText: 'Letters, digits, underscores or hyphens. Existing names rejoin the session.',
+              helperMaxLines: 3,
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(c),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: SshTarget.validSession(value)
+                  ? () => Navigator.pop(c, value)
+                  : null,
+              child: const Text('Connect'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (name == null || !mounted) return;
+    setState(() => sessionName = name);
+    await connect();
   }
 
   Future<void> save(String pem) async {
@@ -447,6 +528,13 @@ class _EmbeddedShellState extends State<EmbeddedShell>
         content: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            if (error != null) SettingNotice(error!, warning: true),
+            if (log.stages.isNotEmpty)
+              SettingsSection('Connection steps', [
+                for (final e in log.stages.entries)
+                  SettingDetail(e.key, e.value),
+              ]),
+            if (log.hint != null) SettingNotice(log.hint!),
             const Text(
               'Elapsed time and connection steps only. Cleared on the next manual attempt or when you leave this screen.',
             ),
@@ -459,167 +547,237 @@ class _EmbeddedShellState extends State<EmbeddedShell>
             onPressed: () => Navigator.pop(context),
             child: const Text('Close'),
           ),
+          if (error != null)
+            FilledButton(
+              onPressed: () {
+                Navigator.pop(context);
+                if (formScroll.hasClients) {
+                  formScroll.jumpTo(0);
+                }
+              },
+              child: const Text('SSH settings'),
+            ),
         ],
       ),
     );
   }
 
-  Widget form() => ListView(
+  Future<void> manageKeys() async {
+    await Navigator.push<void>(
+      context,
+      MaterialPageRoute(builder: widget.manageKeys!),
+    );
+    if (!mounted) return;
+    try {
+      final latest = await ring.list();
+      if (!mounted) return;
+      setState(() {
+        deviceKeys = latest;
+        selected =
+            latest.where((k) => k.public == selected?.public).firstOrNull ??
+            (!stored && latest.length == 1 ? latest.single : null);
+      });
+    } catch (_) {
+      if (mounted) setState(() => error = 'Cannot load device keys.');
+    }
+  }
+
+  Widget form() => SingleChildScrollView(
     controller: formScroll,
     padding: const EdgeInsets.all(18),
-    children: [
-      if (error != null)
-        Card(
-          margin: const EdgeInsets.only(bottom: 16),
-          child: Padding(
-            padding: const EdgeInsets.all(14),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Semantics(
-                  liveRegion: true,
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (error != null)
+          Card(
+            margin: const EdgeInsets.only(bottom: 16),
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Semantics(
+                    liveRegion: true,
+                    child: Text(
+                      error!,
+                      style: Theme.of(context).textTheme.titleSmall,
+                    ),
+                  ),
+                  if (!log.isEmpty)
+                    TextButton.icon(
+                      onPressed: showLog,
+                      icon: const Icon(Icons.receipt_long_outlined),
+                      label: const Text('View SSH log'),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        Text(
+          '${widget.target.endpoint} · #${widget.jobId}',
+          style: Theme.of(context).textTheme.titleMedium,
+        ),
+        const SizedBox(height: 12),
+        SettingsSection('Account', [
+          TextField(
+            controller: user,
+            decoration: const InputDecoration(labelText: 'SSH username'),
+            autocorrect: false,
+            enableSuggestions: false,
+          ),
+          const SizedBox(height: 16),
+          SegmentedButton<bool>(
+            segments: const [
+              ButtonSegment(value: true, label: Text('Private key')),
+              ButtonSegment(value: false, label: Text('Password')),
+            ],
+            selected: {useKey},
+            onSelectionChanged: (v) => setState(() {
+              useKey = v.single;
+              secret.clear();
+            }),
+          ),
+          if (useKey && deviceKeys.isNotEmpty)
+            DropdownButtonFormField<String>(
+              key: ValueKey(selected?.fingerprint),
+              initialValue: selected?.fingerprint ?? '',
+              isExpanded: true,
+              decoration: const InputDecoration(labelText: 'SSH identity'),
+              items: [
+                DropdownMenuItem(
+                  value: '',
                   child: Text(
-                    error!,
-                    style: Theme.of(context).textTheme.titleSmall,
+                    stored ? 'Saved for this address' : 'Paste a private key',
                   ),
                 ),
-                if (!log.isEmpty)
-                  TextButton.icon(
-                    onPressed: showLog,
-                    icon: const Icon(Icons.receipt_long_outlined),
-                    label: const Text('View SSH log'),
+                for (final k in deviceKeys)
+                  DropdownMenuItem(value: k.fingerprint, child: Text(k.label)),
+              ],
+              onChanged: (v) => setState(() {
+                selected = deviceKeys
+                    .where((k) => k.fingerprint == v)
+                    .firstOrNull;
+                keyText.clear();
+                remember = false;
+              }),
+            ),
+          if (useKey && !stored && selected == null) ...[
+            const Text(
+              'Generate or import a key from SSH keys in the sidebar.',
+            ),
+            OutlinedButton.icon(
+              icon: const Icon(Icons.content_paste),
+              label: Text(
+                keyText.text.isEmpty
+                    ? 'Paste OpenSSH or PEM key'
+                    : 'Key pasted · Replace',
+              ),
+              onPressed: () async {
+                final data = await Clipboard.getData(Clipboard.kTextPlain);
+                if (mounted) setState(() => keyText.text = data?.text ?? '');
+              },
+            ),
+            CheckboxListTile(
+              contentPadding: EdgeInsets.zero,
+              value: remember,
+              onChanged: (v) => setState(() => remember = v!),
+              title: const Text('Save key securely for this address'),
+            ),
+          ],
+          if (useKey && stored && selected == null)
+            const Text('Using the saved key for this address.'),
+          if (useKey && (appleTransport || selected != null))
+            const Text(
+              'Use an unencrypted OpenSSH RSA-4096, OpenSSH Ed25519 or ECDSA PEM key. For passphrase-protected keys, choose an external SSH app.',
+            )
+          else
+            TextField(
+              controller: secret,
+              obscureText: true,
+              autocorrect: false,
+              enableSuggestions: false,
+              decoration: InputDecoration(
+                labelText: useKey
+                    ? 'Key passphrase (if encrypted)'
+                    : 'SSH password',
+              ),
+            ),
+          if (useKey && widget.manageKeys != null)
+            TextButton.icon(
+              onPressed: manageKeys,
+              icon: const Icon(Icons.key),
+              label: const Text('Manage or receive SSH keys'),
+            ),
+        ]),
+        if (widget.mode != ShellMode.plain)
+          SettingsSection(
+            widget.mode == ShellMode.integrated ? 'tmux -CC' : 'tmux',
+            [
+              SettingDetail('Session', sessionName),
+              ExpansionTile(
+                tilePadding: EdgeInsets.zero,
+                title: const Text('Remote command'),
+                children: [
+                  SelectableText(SshTarget.remote(widget.mode, sessionName)),
+                ],
+              ),
+              OutlinedButton.icon(
+                onPressed: () => connect(browse: true),
+                icon: const Icon(Icons.list_alt),
+                label: const Text('Browse existing tmux sessions'),
+              ),
+              TextButton(
+                onPressed: newSession,
+                child: const Text('New session'),
+              ),
+            ],
+          ),
+        ExpansionTile(
+          tilePadding: EdgeInsets.zero,
+          title: const Text('Minimum terminal size'),
+          subtitle: Text('${width.text} × ${height.text}'),
+          children: [
+            Row(
+              children: [
+                for (final pair in [(width, 'Columns'), (height, 'Rows')])
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: TextField(
+                        controller: pair.$1,
+                        onChanged: (_) => setState(() {}),
+                        keyboardType: TextInputType.number,
+                        decoration: InputDecoration(labelText: pair.$2),
+                      ),
+                    ),
                   ),
               ],
             ),
-          ),
-        ),
-      Text(
-        widget.target.endpoint,
-        style: Theme.of(context).textTheme.titleMedium,
-      ),
-      if (widget.mode != ShellMode.plain)
-        Text(SshTarget.remote(widget.mode, widget.session)),
-      TextField(
-        controller: user,
-        decoration: const InputDecoration(labelText: 'SSH username'),
-        autocorrect: false,
-        enableSuggestions: false,
-      ),
-      const SizedBox(height: 16),
-      SegmentedButton<bool>(
-        segments: const [
-          ButtonSegment(value: true, label: Text('Private key')),
-          ButtonSegment(value: false, label: Text('Password')),
-        ],
-        selected: {useKey},
-        onSelectionChanged: (v) => setState(() {
-          useKey = v.single;
-          secret.clear();
-        }),
-      ),
-      if (useKey && deviceKeys.isNotEmpty)
-        DropdownButtonFormField<String>(
-          initialValue: selected?.fingerprint ?? '',
-          isExpanded: true,
-          decoration: const InputDecoration(labelText: 'SSH identity'),
-          items: [
-            DropdownMenuItem(
-              value: '',
-              child: Text(
-                stored ? 'Saved for this address' : 'Paste a private key',
-              ),
+            const SizedBox(height: 12),
+            Text(
+              isDesktopShell
+                  ? 'Drag to pan. Scroll vertically, Shift-scroll horizontally or Ctrl-scroll to zoom. Double-click to reset.'
+                  : 'Tap for the keyboard. Pinch to zoom, drag to pan, hold to find the cursor and double-tap to reset.',
             ),
-            for (final k in deviceKeys)
-              DropdownMenuItem(value: k.fingerprint, child: Text(k.label)),
           ],
-          onChanged: (v) => setState(() {
-            selected = deviceKeys.where((k) => k.fingerprint == v).firstOrNull;
-            keyText.clear();
-            remember = false;
-          }),
         ),
-      if (useKey && !stored && selected == null) ...[
-        const Text('Generate or import a key from SSH keys in the sidebar.'),
-        OutlinedButton.icon(
-          icon: const Icon(Icons.content_paste),
-          label: Text(
-            keyText.text.isEmpty
-                ? 'Paste OpenSSH or PEM key'
-                : 'Key pasted · Replace',
+        if (widget.mode != ShellMode.plain && useKey)
+          const Text(
+            'If interrupted, SSH will try to rejoin once while this screen is open.',
           ),
-          onPressed: () async {
-            final data = await Clipboard.getData(Clipboard.kTextPlain);
-            if (mounted) setState(() => keyText.text = data?.text ?? '');
-          },
-        ),
-        CheckboxListTile(
-          contentPadding: EdgeInsets.zero,
-          value: remember,
-          onChanged: (v) => setState(() => remember = v!),
-          title: const Text('Save key securely for this address'),
+        const SizedBox(height: 12),
+        ExpansionTile(
+          tilePadding: EdgeInsets.zero,
+          title: const Text('Host trust'),
+          children: [
+            TextButton(
+              onPressed: forget,
+              child: const Text('Forget host and saved key'),
+            ),
+          ],
         ),
       ],
-      if (useKey && stored && selected == null)
-        const Text('Using the saved key for this address.'),
-      if (useKey && (appleTransport || selected != null))
-        const Text(
-          'Use an unencrypted OpenSSH RSA-4096, OpenSSH Ed25519 or ECDSA PEM key. For passphrase-protected keys, choose an external SSH app.',
-        )
-      else
-        TextField(
-          controller: secret,
-          obscureText: true,
-          autocorrect: false,
-          enableSuggestions: false,
-          decoration: InputDecoration(
-            labelText: useKey
-                ? 'Key passphrase (if encrypted)'
-                : 'SSH password',
-          ),
-        ),
-      const SizedBox(height: 18),
-      Text(
-        'Minimum terminal size',
-        style: Theme.of(context).textTheme.titleSmall,
-      ),
-      Row(
-        children: [
-          for (final pair in [(width, 'Columns'), (height, 'Rows')])
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.only(right: 8),
-                child: TextField(
-                  controller: pair.$1,
-                  keyboardType: TextInputType.number,
-                  decoration: InputDecoration(labelText: pair.$2),
-                ),
-              ),
-            ),
-        ],
-      ),
-      const SizedBox(height: 12),
-      Text(
-        isDesktopShell
-            ? 'Drag to pan. Scroll vertically, Shift-scroll horizontally or Ctrl-scroll to zoom. Double-click to reset.'
-            : 'Tap for the keyboard. Pinch to zoom, drag to pan, hold to find the cursor and double-tap to reset.',
-      ),
-      if (widget.mode != ShellMode.plain && useKey)
-        const Text(
-          'If interrupted, SSH will try to rejoin once while this screen is open.',
-        ),
-      const SizedBox(height: 12),
-      if (widget.mode != ShellMode.plain)
-        OutlinedButton.icon(
-          onPressed: () => connect(browse: true),
-          icon: const Icon(Icons.list_alt),
-          label: const Text('Browse existing tmux sessions'),
-        ),
-      FilledButton(onPressed: () => connect(), child: const Text('Connect')),
-      TextButton(
-        onPressed: forget,
-        child: const Text('Forget host and saved key'),
-      ),
-    ],
+    ),
   );
 
   @override
@@ -634,6 +792,18 @@ class _EmbeddedShellState extends State<EmbeddedShell>
             195;
     return Scaffold(
       backgroundColor: live ? Colors.black : null,
+      bottomNavigationBar: live || busy || loading
+          ? null
+          : SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: FilledButton(
+                  onPressed: () => connect(),
+                  child: const Text('Connect'),
+                ),
+              ),
+            ),
       appBar: compact
           ? null
           : AppBar(
@@ -664,9 +834,16 @@ class _EmbeddedShellState extends State<EmbeddedShell>
         child: loading || busy
             ? const Center(child: CircularProgressIndicator())
             : c == null
-            ? form()
+            ? Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 620),
+                  child: form(),
+                ),
+              )
             : Column(
                 children: [
+                  if (!compact && control != null)
+                    TmuxTabs(control, attached?.name ?? sessionName),
                   Expanded(
                     child: TerminalViewport(
                       c.terminal,
@@ -748,4 +925,73 @@ class TmuxMenu extends StatelessWidget {
       ],
     ],
   );
+}
+
+class TmuxTabs extends StatelessWidget {
+  final TmuxControl control;
+  final String name;
+  const TmuxTabs(this.control, this.name, {super.key});
+  @override
+  Widget build(BuildContext context) {
+    final windows = <int, Pane>{};
+    for (final pane in control.panes) {
+      if (pane.active || !windows.containsKey(pane.window)) {
+        windows[pane.window] = pane;
+      }
+    }
+    return Material(
+      color: const Color(0xff132841),
+      child: Row(
+        children: [
+          ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: MediaQuery.sizeOf(context).width * .3,
+            ),
+            child: Padding(
+              padding: const EdgeInsets.only(left: 10),
+              child: Tooltip(
+                message: name,
+                child: Text(
+                  name,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: Color(0xff7be5cd),
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+            ),
+          ),
+          Expanded(
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  for (final entry in windows.entries)
+                    TextButton(
+                      style: TextButton.styleFrom(
+                        foregroundColor: Colors.white,
+                        backgroundColor: control.selected?.window == entry.key
+                            ? const Color(0xff325681)
+                            : null,
+                      ),
+                      onPressed: () => control.select(entry.value),
+                      child: Text('Window ${entry.key}'),
+                    ),
+                ],
+              ),
+            ),
+          ),
+          IconButton(
+            tooltip: 'New tmux window',
+            color: Colors.white,
+            onPressed: control.selected == null
+                ? null
+                : () => control.perform(TmuxAction.create),
+            icon: const Icon(Icons.add),
+          ),
+        ],
+      ),
+    );
+  }
 }

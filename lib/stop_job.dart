@@ -36,10 +36,31 @@ typedef _Target = ({String name, String state, String creator});
 
 class _StopReviewState extends State<_StopReview> {
   late final initial = retrieve();
-  bool busy = false;
+  @override
+  void initState() {
+    super.initState();
+    if (widget.request?.automatic == true) {
+      initial.then(
+        (target) {
+          if (mounted) {
+            submit(target);
+          }
+        },
+        onError: (Object _) {
+          if (mounted) {
+            widget.request!.state = 'failed';
+            Navigator.pop(context);
+          }
+        },
+      );
+    }
+  }
+
+  bool busy = false, uncertain = false;
+  String? checked;
   String? error;
 
-  Future<_Target> retrieve() async {
+  Future<_Target> retrieve({bool active = true}) async {
     if (!widget.authorized()) throw StateError('Expired');
     final job = await widget.api.request(
       'jobs/retrieve',
@@ -53,7 +74,7 @@ class _StopReviewState extends State<_StopReview> {
         (!widget.api.demo &&
             (!owner.containsKey('project') ||
                 owner['project'] != widget.project)) ||
-        !const ['IN_QUEUE', 'RUNNING'].contains(state) ||
+        (active && !const ['IN_QUEUE', 'RUNNING'].contains(state)) ||
         !widget.authorized()) {
       throw StateError('Target unavailable');
     }
@@ -100,6 +121,7 @@ class _StopReviewState extends State<_StopReview> {
       if (mounted) {
         setState(() {
           busy = false;
+          uncertain = sent;
           error = sent
               ? 'Stop outcome unknown. Check the job before trying again.'
               : 'Job or access changed. Refresh and review again. Nothing was sent.';
@@ -108,66 +130,114 @@ class _StopReviewState extends State<_StopReview> {
     }
   }
 
+  Future<void> check() async {
+    if (busy) return;
+    setState(() => busy = true);
+    try {
+      final target = await retrieve(active: false);
+      if (mounted) {
+        setState(() => checked = 'Current job state · ${target.state}');
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() => checked = 'Unable to verify this job. Check Jobs.');
+      }
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) => FutureBuilder<_Target>(
     future: initial,
     builder: (context, snapshot) {
-      final target = snapshot.data;
-      final queued = target?.state == 'IN_QUEUE';
+      final t = snapshot.data;
+      final queued = t?.state == 'IN_QUEUE', agent = widget.request != null;
+      final id = widget.request?.arguments['requestId'];
+      final verb = queued ? 'Cancel queued job' : 'Stop job';
+      final failed = error != null || snapshot.hasError;
       return PopScope(
-        canPop: !busy,
+        canPop: !busy && (widget.request?.automatic != true || failed),
         child: AlertDialog(
           scrollable: true,
+          insetPadding: const EdgeInsets.all(16),
           title: Text(
-            widget.request == null ? 'Review stop' : 'Agent stop request',
+            agent
+                ? 'Agent stop request'
+                : t == null
+                ? 'Review job'
+                : queued
+                ? 'Cancel this queued job?'
+                : 'Stop this running job?',
           ),
-          content: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(widget.workspace),
-              SelectableText('Job ${widget.id}', style: strong),
-              if (snapshot.hasError)
-                const Text(
-                  'Cannot verify an active job in this workspace. Nothing was sent.',
-                )
-              else if (target == null)
-                const LinearProgressIndicator()
-              else ...[
-                Text(
-                  '${target.name} · ${target.creator} · ${queued ? "Queued" : "Running"}',
-                ),
-                const SizedBox(height: 12),
-                Text(
-                  widget.api.demo
-                      ? 'Demo only. Removes this job from the preview.'
-                      : queued
-                      ? 'Cancel this queued job? If it starts during cancellation it may be terminated.'
-                      : 'Stop this running job? Unsaved work may be lost. This cannot be undone.',
-                ),
+          content: SizedBox(
+            width: 390,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (agent)
+                  SettingNotice(
+                    'Agent access${id == null ? "" : " · Request $id"}',
+                  ),
+                if (snapshot.hasError)
+                  const SettingNotice(
+                    'Cannot verify an active job in this workspace. Nothing was sent.',
+                    warning: true,
+                  )
+                else if (t == null)
+                  const LinearProgressIndicator()
+                else ...[
+                  SettingsSection(t.name, [
+                    SettingDetail('State', queued ? 'Queued' : 'Running'),
+                    SettingDetail('Workspace', widget.workspace),
+                    SelectableText('Job ${widget.id}', style: strong),
+                    SettingDetail('Owner', t.creator),
+                  ]),
+                  if (!failed)
+                    SettingNotice(
+                      widget.api.demo
+                          ? 'Demo only. Removes this job from the preview.'
+                          : queued
+                          ? 'This removes the job from the queue. If it starts during cancellation it may be terminated.'
+                          : 'Unsaved work may be lost. Stopping this job cannot be undone.',
+                      warning: true,
+                    ),
+                ],
+                if (error != null) SettingNotice(error!, warning: true),
+                if (checked != null) Text(checked!, style: strong),
               ],
-              if (error != null)
-                Text(error!, style: const TextStyle(color: amber)),
-            ],
+            ),
           ),
           actions: [
             TextButton(
               onPressed: busy ? null : () => Navigator.pop(context),
               child: Text(
-                error != null || snapshot.hasError ? 'Close' : 'Keep job',
+                failed
+                    ? 'Close'
+                    : agent
+                    ? 'Decline'
+                    : queued
+                    ? 'Keep queued'
+                    : 'Keep running',
               ),
             ),
-            if (target != null && error == null)
+            if (uncertain)
+              OutlinedButton(
+                onPressed: busy ? null : check,
+                child: const Text('Check job'),
+              ),
+            if (t != null && !failed && widget.request?.automatic != true)
               FilledButton(
                 style: FilledButton.styleFrom(
                   backgroundColor: Theme.of(context).colorScheme.error,
                 ),
-                onPressed: busy ? null : () => submit(target),
+                onPressed: busy ? null : () => submit(t),
                 child: Text(
                   busy
                       ? 'Submitting…'
-                      : queued
-                      ? 'Confirm cancellation'
-                      : 'Confirm stop',
+                      : agent
+                      ? (queued ? 'Approve cancellation' : 'Approve stop')
+                      : verb,
                 ),
               ),
           ],

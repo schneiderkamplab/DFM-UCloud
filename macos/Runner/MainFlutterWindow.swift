@@ -63,6 +63,16 @@ class MainFlutterWindow: NSWindow {
         SessionKeychain.handle(call, reply)
         return
       }
+      if call.method == "jobWeb" {
+        guard let value = call.arguments as? String, let url = URL(string: value),
+              url.scheme == "https", url.host != nil, url.user == nil, url.password == nil else {
+          reply(FlutterError(code: "invalid", message: "Invalid interface", details: nil))
+          return
+        }
+        _ = JobBrowser(url: url)
+        reply(nil)
+        return
+      }
       if call.method == "raise" { self.login?.raise(); reply(nil); return }
       if call.method == "cancel" { self.login?.panel.close(); reply(nil); return }
       guard call.method == "start", self.login == nil else {
@@ -232,5 +242,48 @@ private enum SessionKeychain {
       }
     }
     reply(FlutterError(code: "keychain", message: "Keychain operation failed", details: Int(status)))
+  }
+}
+
+// Job interfaces never participate in the sign-in cookie observer.
+private final class JobBrowser: NSWindow, NSWindowDelegate, WKNavigationDelegate {
+  private static var windows: [JobBrowser] = []
+
+  func windowWillClose(_ notification: Notification) {
+    Self.windows.removeAll { $0 === self }
+  }
+
+  init(url: URL) {
+    super.init(contentRect: NSRect(x: 0, y: 0, width: 1080, height: 740),
+               styleMask: [.titled, .closable, .miniaturizable, .resizable],
+               backing: .buffered, defer: false)
+    let configuration = WKWebViewConfiguration()
+    configuration.websiteDataStore = .nonPersistent()
+    let web = WKWebView(frame: .zero, configuration: configuration)
+    web.navigationDelegate = self
+    isReleasedWhenClosed = false
+    delegate = self
+    Self.windows.append(self)
+    contentView = web
+    title = url.host ?? "UCloud"
+    center()
+    makeKeyAndOrderFront(nil)
+    web.load(URLRequest(url: url))
+  }
+
+  func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
+               decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+    guard let url = action.request.url, url.scheme == "https", url.user == nil,
+          url.password == nil, url.host != nil else { decisionHandler(.cancel); return }
+    if action.targetFrame == nil {
+      decisionHandler(.cancel)
+      webView.load(action.request)
+      return
+    }
+    decisionHandler(.allow)
+  }
+
+  func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+    title = webView.url?.host ?? "UCloud"
   }
 }

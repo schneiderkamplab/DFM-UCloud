@@ -1,0 +1,607 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:ucloud_app/agent.dart';
+import 'package:ucloud_app/chat_model.dart';
+import 'package:ucloud_app/chat_engine.dart';
+import 'package:ucloud_app/main.dart';
+import 'package:ucloud_app/cloud.dart';
+
+Json response(String content, [List<Json> actions = const []]) => {
+  'choices': [
+    {
+      'message': {'content': content, 'tool_calls': actions},
+    },
+  ],
+};
+Json tool(String name, Json args, [String id = 'call']) => {
+  'id': id,
+  'type': 'function',
+  'function': {'name': name, 'arguments': jsonEncode(args)},
+};
+AgentProjects fixture({OpenJobReview? open, Set<String> waived = const {}}) =>
+    AgentProjects(
+      const {'a': 'Lab', 'b': 'Second'},
+      read: (id, _) async => AgentView(
+        id,
+        true,
+        [Preview.job('42', 'Example', 'Ubuntu', 'RUNNING')],
+        [],
+        DateTime.utc(2026),
+      ),
+      availability: (_, _) async => {},
+      machines: (_) async => [],
+      create: (_) => AgentJobs(open: open, waived: waived),
+    );
+
+class _Cloud extends Cloud {
+  _Cloud() : super('') {
+    user = 'tester';
+  }
+  bool mismatch = false;
+  @override
+  Future<Json> request(
+    String path, {
+    String? project,
+    Json? body,
+    Map<String, String> query = const {},
+  }) async {
+    if (path == 'accounting/v2/browseWallets') {
+      return {
+        'items': [
+          for (final type in ['INFERENCE', 'COMPUTE'])
+            {
+              'paysFor': {
+                'name': 'resource',
+                'provider': 'fixture',
+                'productType': type,
+              },
+              'activeQuota': 10,
+              'activeUsage': project == 'empty' ? 10 : 2,
+            },
+        ],
+      };
+    }
+    if (path == 'jobs/inference/models') {
+      return {
+        'providerId': 'fixture',
+        'server': 'https://example.invalid/v1',
+        'models': [
+          {
+            'name': 'chat',
+            'capabilities': ['TextGeneration'],
+          },
+          {
+            'name': 'other',
+            'capabilities': ['TextGeneration'],
+            'chatSettings': {'disableTools': true},
+          },
+        ],
+      };
+    }
+    expect(path, 'tokens');
+    expect(body!['requestedPermissions'], [
+      {'name': 'inference', 'action': 'use'},
+    ]);
+    expect(project, 'lab');
+    return {
+      'owner': {'createdBy': user, 'project': project},
+      'specification': body,
+      'status': {
+        'server': mismatch
+            ? 'https://other.invalid'
+            : 'https://example.invalid/v1',
+        'token': 'synthetic',
+      },
+    };
+  }
+}
+
+void main() {
+  test('Allowance, tool-capable models and issuance are scoped to project and provider', () async {
+    final api = _Cloud();
+    addTearDown(api.close);
+    final catalog = InferenceCatalog(api);
+    final wallet = (await catalog.wallets({'empty': 'Empty', 'lab': 'Lab'}))
+        .single;
+    expect(wallet.balance, contains('8 raw units'));
+    final info = await catalog.models(wallet);
+    expect(info.models, ['chat']);
+    final config = await catalog.issue(wallet, info.base, 'chat');
+    expect(config.billing, 'Lab');
+    api.mismatch = true;
+    await expectLater(
+      catalog.issue(wallet, info.base, 'chat'),
+      throwsA(isA<Problem>()),
+    );
+  });
+  test(
+    'Model settings stay per account and enforce transport isolation',
+    () async {
+      FlutterSecureStorage.setMockInitialValues({});
+      for (final url in [
+        'http://example.invalid',
+        'https://user@example.invalid',
+        'https://example.invalid/?key=1',
+        'https://example.invalid/#hash',
+        'http://localhost.example',
+      ]) {
+        expect(() => modelBase(url), throwsA(isA<Problem>()));
+      }
+      final v = ChatProfile('http://127.0.0.1:51871/v1/', 'gemma', 'synthetic');
+      await v.save('first');
+      expect(
+        (await ChatProfile.load('first'))!.base.toString(),
+        'http://127.0.0.1:51871/v1',
+      );
+      expect(await ChatProfile.load('second'), isNull);
+      await ChatProfile.forget('first');
+      expect(await ChatProfile.load('first'), isNull);
+    },
+  );
+  test(
+    'Model sees current tools, session selection and approved scope only',
+    () async {
+      final router = fixture();
+      int turn = 0;
+      final chat = ChatEngine(
+        router,
+        'demo',
+        (payload) async {
+          expect(jsonEncode(payload), isNot(contains('synthetic-secret')));
+          expect(
+            jsonEncode(payload['tools']),
+            isNot(contains(AgentJobs.start)),
+          );
+          if (turn++ == 0) {
+            return response('', [
+              tool(AgentProjects.select, {'projectId': 'b'}),
+              tool('ucloud_jobs', {}, 'two'),
+              tool('ucloud_allocations', {'projectId': 'outside'}, 'three'),
+            ]);
+          }
+          expect(
+            jsonEncode(payload['messages']),
+            contains('Workspace not shared'),
+          );
+          expect(jsonEncode(payload['messages']), contains('Second'));
+          return response('Done synthetic-secret');
+        },
+        () => true,
+        (_) {},
+        protected: ['synthetic-secret'],
+      );
+      expect(await chat.send('Check workspaces'), 'Done [redacted]');
+      await expectLater(chat.send('synthetic-secret'), throwsA(isA<Problem>()));
+      expect(turn, 2);
+    },
+  );
+  test(
+    'MCP owns approval, duplicate suppression and partial batches',
+    () async {
+      final requests = <JobRequest>[];
+      final router = fixture(
+        open: (request) async {
+          requests.add(request);
+          return requests.length == 1 ? '44' : null;
+        },
+      );
+      final progress = <String>[];
+      final chat = ChatEngine(
+        router,
+        'm',
+        (_) async => response('', [
+          for (final (i, id) in ['first', 'first', 'second', 'third'].indexed)
+            tool(AgentJobs.start, {
+              'application': 'app',
+              'requestId': id,
+            }, 'c$i'),
+        ]),
+        () => true,
+        progress.add,
+      );
+      await expectLater(chat.send('Start three jobs'), throwsA(isA<Problem>()));
+      expect(requests.map((r) => r.state), ['submitted', 'cancelled']);
+      expect(requests.every((r) => !r.automatic), true);
+      expect(progress.join(), contains('44'));
+    },
+  );
+  test('Revocation while model is responding blocks write', () async {
+    bool active = true;
+    final chat = ChatEngine(
+      fixture(open: (_) => fail('Revoked')),
+      'm',
+      (_) async {
+        active = false;
+        return response('', [
+          tool(AgentJobs.start, {'application': 'app', 'requestId': 'single'}),
+        ]);
+      },
+      () => active,
+      (_) {},
+    );
+    await expectLater(chat.send('start'), throwsA(isA<Problem>()));
+  });
+  test(
+    'General chat sends no MCP descriptors and rejects unexpected tool calls',
+    () async {
+      int turn = 0;
+      final chat = ChatEngine(
+        null,
+        'fixture',
+        (payload) async {
+          expect(payload.containsKey('tools'), false);
+          return turn++ == 0
+              ? response('Hello')
+              : response('', [tool('ucloud_jobs', {})]);
+        },
+        () => true,
+        (_) {},
+      );
+      expect(await chat.send('Hello'), 'Hello');
+      await expectLater(chat.send('jobs'), throwsA(isA<Problem>()));
+    },
+  );
+  test(
+    'Unknown outcome halts a batch and does not repeat submission',
+    () async {
+      int count = 0;
+      final router = fixture(
+        open: (r) async {
+          count++;
+          r.state = 'submitting';
+          throw TimeoutException('lost reply');
+        },
+        waived: {AgentJobs.start},
+      );
+      final chat = ChatEngine(
+        router,
+        'model',
+        (_) async => response('', [
+          for (final id in ['one', 'two'])
+            tool(AgentJobs.start, {'application': 'app', 'requestId': id}, id),
+        ]),
+        () => true,
+        (_) {},
+      );
+      for (var i = 0; i < 2; i++) {
+        await expectLater(chat.send('start'), throwsA(isA<Problem>()));
+      }
+      expect(count, 1);
+      expect(
+        (await chat.invoke(AgentJobs.status, {'requestId': 'one'}))['state'],
+        'outcome_unknown',
+      );
+    },
+  );
+  testWidgets('Agent grants check role in the target project', (t) async {
+    final api = Preview();
+    late AgentProjects router;
+    await t.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (c) {
+            router = buildMcpRouter(
+              c,
+              api,
+              {'other': 'Lab', 'nlp': 'NLP'},
+              details: false,
+              launches: false,
+              stops: false,
+              grants: true,
+              waived: {},
+              live: () => true,
+              onSubmitted: (_, _, _) => fail('Only reading grant forms'),
+            );
+            return const Scaffold();
+          },
+        ),
+      ),
+    );
+    final chat = ChatEngine(
+      router,
+      'fixture',
+      (_) async => response(''),
+      () => true,
+      (_) {},
+    );
+    expect(
+      await chat.invoke(AgentJobs.forms, {'projectId': 'other'}),
+      contains('error'),
+    );
+    final data = await chat.invoke(AgentJobs.forms, {'projectId': 'nlp'});
+    expect(data['givers'][0]['resources'][0]['resourceKey'], 'ucloud/CPU');
+  });
+  testWidgets(
+    'Grant request opens an editable draft by default and cancels without sending',
+    (t) async {
+      final api = Preview();
+      late AgentProjects router;
+      await t.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (c) {
+              router = buildMcpRouter(
+                c,
+                api,
+                {personalId: 'Personal'},
+                details: false,
+                launches: false,
+                stops: false,
+                grants: true,
+                waived: {},
+                live: () => true,
+                onSubmitted: (_, _, _) => fail('Cancelled'),
+              );
+              return const Scaffold();
+            },
+          ),
+        ),
+      );
+      final chat = ChatEngine(
+        router,
+        'fixture',
+        (_) async => response(''),
+        () => true,
+        (_) {},
+      );
+      final request = chat.invoke(AgentJobs.apply, {
+        'requestId': 'grant',
+        'giverId': 'demo-fund',
+        'revision': 1,
+        'months': 3,
+        'answers': {'0': 'Draft purpose'},
+        'amounts': {'ucloud/CPU': 2},
+      });
+      await t.pumpAndSettle();
+      expect((await request)['state'], 'pending_review');
+      expect(find.text('Draft purpose'), findsOneWidget);
+      await t.pageBack();
+      await t.pumpAndSettle();
+      expect(
+        (await chat.invoke(AgentJobs.status, {'requestId': 'grant'}))['state'],
+        'cancelled',
+      );
+    },
+  );
+  testWidgets(
+    'Assistant setup, MCP controls and credential rejection across platforms',
+    (t) async {
+      await t.binding.setSurfaceSize(const Size(340, 720));
+      addTearDown(() => t.binding.setSurfaceSize(null));
+      final api = Preview();
+      await t.pumpWidget(
+        MaterialApp(
+          home: AssistantChat(
+            api,
+            const {personalId: 'Personal'},
+            personalId,
+            null,
+            (_, _, _) {},
+          ),
+        ),
+      );
+      await t.pumpAndSettle();
+      Future<void> tap(String caption) async {
+        final f = find.text(caption).last;
+        await t.ensureVisible(f);
+        await t.pumpAndSettle();
+        await t.tap(f);
+        await t.pumpAndSettle();
+      }
+
+      await tap('Configure model');
+      await t.enterText(
+        find.byType(TextField).first,
+        'https://model.invalid/v1',
+      );
+      await t.pumpAndSettle();
+      await t.enterText(find.byType(TextField).at(1), 'fixture');
+      await t.enterText(find.byType(TextField).last, 'synthetic');
+      await tap('Use model');
+      await tap('Configure MCP access');
+      await tap('Enable access');
+      expect(find.text('Personal'), findsOneWidget);
+      await t.enterText(find.byType(TextField), 'synthetic');
+      await t.tap(find.byTooltip('Send'));
+      await t.pumpAndSettle();
+      expect(find.text('Remove credentials before sending.'), findsOneWidget);
+      await tap('Stop access');
+      expect(find.textContaining('MCP off'), findsOneWidget);
+      await t.pumpWidget(const SizedBox());
+    },
+    variant: const TargetPlatformVariant({
+      TargetPlatform.macOS,
+      TargetPlatform.iOS,
+      TargetPlatform.windows,
+      TargetPlatform.linux,
+      TargetPlatform.android,
+    }),
+  );
+  test(
+    'Untrusted output stays data and disabled tool calls cannot write',
+    () async {
+      final router = fixture();
+      final chat = ChatEngine(
+        router,
+        'model',
+        (_) async => response('', [
+          tool(AgentJobs.stop, {'requestId': 'stop', 'jobId': '42'}),
+        ]),
+        () => true,
+        (_) {},
+      );
+      await expectLater(chat.send('Summarize'), throwsA(isA<Problem>()));
+      expect(router.completion('stop'), isNull);
+    },
+  );
+  test(
+    'Linked access shares tickets without sharing selected project',
+    () async {
+      int calls = 0;
+      final one = fixture(
+        open: (r) async {
+          calls++;
+          return '44';
+        },
+      );
+      final two = AgentProjects(
+        one.allowed,
+        read: one.read,
+        availability: one.availability,
+        machines: one.machines,
+        create: one.create,
+        linked: one,
+      );
+      for (final router in [one, two]) {
+        final m = ChatEngine(
+          router,
+          'm',
+          (_) async => response(''),
+          () => true,
+          (_) {},
+        );
+        await m.invoke(AgentJobs.start, {
+          'application': 'app',
+          'requestId': 'same',
+        });
+        await router.completion('same');
+        if (router == one) {
+          await m.invoke(AgentProjects.select, {'projectId': 'b'});
+        } else {
+          expect(router.selected(m.session), 'a');
+        }
+      }
+      expect(calls, 1);
+    },
+  );
+  testWidgets('MCP waiver is opt-in and separately warned', (t) async {
+    await t.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(body: SharingOptions('Lab', false, internal: true)),
+      ),
+    );
+    await t.pumpAndSettle();
+    Future<void> tap(String label) async {
+      final button = find.text(label).last;
+      await t.ensureVisible(button);
+      await t.pumpAndSettle();
+      await t.tap(button);
+      await t.pumpAndSettle();
+    }
+
+    await tap('Start and clone requests');
+    expect(
+      t
+          .widgetList<SwitchListTile>(find.byType(SwitchListTile))
+          .every((v) => v.value),
+      true,
+    );
+    await tap('Start jobs');
+    await tap('Cancel');
+    expect(
+      t
+          .widgetList<SwitchListTile>(find.byType(SwitchListTile))
+          .every((v) => v.value),
+      true,
+    );
+    await tap('Start jobs');
+    await tap('Confirm');
+    expect(
+      t
+          .widgetList<SwitchListTile>(find.byType(SwitchListTile))
+          .map((v) => v.value),
+      [false, true],
+    );
+  });
+  testWidgets('Changing endpoint clears previous key and model', (t) async {
+    await t.binding.setSurfaceSize(const Size(380, 780));
+    addTearDown(() => t.binding.setSurfaceSize(null));
+    await t.pumpWidget(
+      MaterialApp(
+        home: ModelSettings(
+          Preview(),
+          {},
+          ChatProfile('https://example.invalid/v1', 'first', 'synthetic'),
+        ),
+      ),
+    );
+    await t.enterText(
+      find.byType(TextField).first,
+      'http://localhost:11434/v1',
+    );
+    await t.pumpAndSettle();
+    expect(
+      t
+          .widgetList<TextField>(find.byType(TextField))
+          .skip(1)
+          .every((f) => f.controller!.text.isEmpty),
+      true,
+    );
+  });
+  for (final name in AgentJobs.actions.keys) {
+    testWidgets('Waived $name uses the existing editor and only a fixture', (
+      t,
+    ) async {
+      final api = Preview();
+      late AgentProjects router;
+      await t.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (c) {
+              router = buildMcpRouter(
+                c,
+                api,
+                {personalId: 'Personal'},
+                details: false,
+                launches: true,
+                stops: true,
+                grants: true,
+                waived: {name},
+                live: () => true,
+                onSubmitted: (_, _, _) {},
+              );
+              return const Scaffold();
+            },
+          ),
+        ),
+      );
+      final chat = ChatEngine(
+        router,
+        'm',
+        (_) async => response(''),
+        () => true,
+        (_) {},
+      );
+      final args = <String, dynamic>{
+        'requestId': 'one',
+        if (name == AgentJobs.apply) ...{
+          'giverId': 'demo-fund',
+          'revision': 1,
+          'months': 3,
+          'answers': {'0': 'Synthetic research'},
+          'amounts': {'ucloud/CPU': 2},
+        },
+        if (name == AgentJobs.start) 'application': 'terminal-ubuntu',
+        if (name == AgentJobs.clone || name == AgentJobs.stop) 'jobId': '41',
+        if (name == AgentJobs.clone || name == AgentJobs.start)
+          'product': {'provider': 'ucloud', 'category': 'uc', 'id': 'uc-4'},
+      };
+      if (name == AgentJobs.apply) {
+        expect((await chat.invoke(AgentJobs.forms, {}))['givers'], isNotEmpty);
+      }
+      final request = chat.invoke(name, args);
+      await t.pumpAndSettle();
+      expect((await request)['state'], 'pending_review');
+      final status = await chat.invoke(AgentJobs.status, {'requestId': 'one'});
+      expect(status['state'], 'submitted');
+      expect(
+        status[name == AgentJobs.apply ? 'applicationId' : 'jobId'],
+        isNotNull,
+      );
+    });
+  }
+}

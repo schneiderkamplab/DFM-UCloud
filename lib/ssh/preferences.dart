@@ -4,6 +4,7 @@ import 'package:crypto/crypto.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../ssh_target.dart';
+import '../job_choices.dart';
 import 'external.dart';
 
 /// Device-local launcher choices. A different job must never inherit a custom
@@ -11,8 +12,10 @@ import 'external.dart';
 class TerminalPreferences {
   final String _prefix;
   final String jobId;
+  final JobChoices choices;
   TerminalPreferences(String account, this.jobId)
-    : _prefix = 'terminal.${sha256.convert(utf8.encode(account))}';
+    : choices = JobChoices(account, jobId, 'ssh'),
+      _prefix = 'terminal.${sha256.convert(utf8.encode(account))}';
 
   String get suggested {
     final name = 'ucloud-$jobId';
@@ -44,11 +47,12 @@ class TerminalPreferences {
     final defaults = (app: fallback, mode: ShellMode.plain, session: suggested);
     try {
       final store = await SharedPreferences.getInstance();
-      final name = store.getString('$_prefix.app');
+      final saved = choices.load(store)?.split('/');
+      final name = saved?.first ?? store.getString('$_prefix.app');
       final app = name == 'embedded'
           ? null
           : available.where((a) => a.name == name).firstOrNull ?? fallback;
-      final modeName = store.getString('$_prefix.mode');
+      final modeName = saved?.last ?? store.getString('$_prefix.mode');
       var mode =
           ShellMode.values.where((m) => m.name == modeName).firstOrNull ??
           ShellMode.plain;
@@ -65,6 +69,38 @@ class TerminalPreferences {
     }
   }
 
+  // Unusual server names stay out of commands. Match them only against
+  // a fresh listing and attach using the parsed numeric session ID.
+  JobChoices get _attached => JobChoices(_prefix, jobId, 'attached');
+  String _digest(String name) => sha256.convert(utf8.encode(name)).toString();
+  Future<String?> lastSession(Iterable<String> names) async {
+    try {
+      final store = await SharedPreferences.getInstance();
+      final last = _attached.load(store);
+      return names
+          .where(
+            (n) => last == null
+                ? n == _sessions(store)[jobId]
+                : _digest(n) == last,
+          )
+          .firstOrNull;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> connected(ShellMode mode, String session) async {
+    if (mode != ShellMode.plain) {
+      try {
+        await _attached.save(
+          await SharedPreferences.getInstance(),
+          _digest(session),
+        );
+      } catch (_) {}
+    }
+    await save(null, mode, session);
+  }
+
   Future<void> save(SshApp? app, ShellMode mode, String session) async {
     try {
       final store = await SharedPreferences.getInstance();
@@ -76,6 +112,7 @@ class TerminalPreferences {
         }
         await store.setString('$_prefix.sessions', jsonEncode(sessions));
       }
+      await choices.save(store, "${app?.name ?? 'embedded'}/${mode.name}");
       await store.setString('$_prefix.app', app?.name ?? 'embedded');
       await store.setString('$_prefix.mode', mode.name);
     } catch (_) {

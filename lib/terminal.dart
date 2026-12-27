@@ -1,3 +1,5 @@
+import 'sections.dart';
+
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
@@ -16,11 +18,15 @@ const _channel = MethodChannel('ucloud/terminal');
 class TerminalDialog extends StatefulWidget {
   final SshTarget target;
   final String jobId, account;
+  final String? jobName;
+  final WidgetBuilder? manageKeys;
   final bool demo;
   final bool Function() current;
   const TerminalDialog({
     required this.target,
     required this.jobId,
+    this.jobName,
+    this.manageKeys,
     required this.account,
     required this.demo,
     required this.current,
@@ -64,7 +70,6 @@ class _TerminalDialogState extends State<TerminalDialog> {
       return;
     }
     if (external == null) {
-      unawaited(preferences.save(null, mode, session));
       await Navigator.of(context).push(
         MaterialPageRoute<void>(
           builder: (_) => EmbeddedShell(
@@ -74,6 +79,15 @@ class _TerminalDialogState extends State<TerminalDialog> {
             mode: mode,
             session: session,
             current: widget.current,
+            manageKeys: widget.manageKeys,
+            onReady: (name) {
+              if (mounted && SshTarget.validSession(name)) {
+                setState(() {
+                  session = name;
+                  revision++;
+                });
+              }
+            },
           ),
         ),
       );
@@ -107,6 +121,7 @@ class _TerminalDialogState extends State<TerminalDialog> {
     }
   }
 
+  int revision = 0;
   bool hasITerm = false, busy = false;
   ShellMode mode = ShellMode.plain;
   late String session;
@@ -212,104 +227,119 @@ class _TerminalDialogState extends State<TerminalDialog> {
     return AlertDialog(
       scrollable: true,
       title: const Text('SSH terminal'),
+      insetPadding: const EdgeInsets.all(14),
+      contentPadding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
       content: SizedBox(
         width: 440,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(
-              widget.target.endpoint,
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
-            const SizedBox(height: 12),
-            if (!widget.demo) ...[
-              DropdownButtonFormField<String>(
-                decoration: const InputDecoration(labelText: 'Terminal app'),
-                key: ValueKey(external),
-                initialValue: external?.name ?? 'embedded',
+            SettingsSection(widget.jobName ?? 'Destination', [
+              SettingDetail('Job #${widget.jobId}', widget.target.endpoint),
+              if (widget.target.user != null)
+                SettingDetail('User', widget.target.user!),
+            ]),
+            SettingsSection('Open with', [
+              if (!widget.demo) ...[
+                DropdownButtonFormField<String>(
+                  decoration: const InputDecoration(labelText: 'Terminal app'),
+                  key: ValueKey(external),
+                  initialValue: external?.name ?? 'embedded',
+                  isExpanded: true,
+                  items: [
+                    const DropdownMenuItem(
+                      value: 'embedded',
+                      child: Text('Embedded terminal'),
+                    ),
+                    for (final app in available)
+                      DropdownMenuItem(value: app.name, child: Text(app.label)),
+                  ],
+                  onChanged: busy
+                      ? null
+                      : (v) => setState(() {
+                          external = SshApp.values
+                              .where((e) => e.name == v)
+                              .firstOrNull;
+                          if (external != null &&
+                              !iTerm &&
+                              mode == ShellMode.integrated) {
+                            mode = ShellMode.tmux;
+                          }
+                          error = null;
+                        }),
+                ),
+                const SizedBox(height: 12),
+              ],
+              DropdownButtonFormField<ShellMode>(
+                key: ValueKey((mode, external)),
+                initialValue: mode,
                 isExpanded: true,
+                decoration: const InputDecoration(labelText: 'Connection'),
                 items: [
                   const DropdownMenuItem(
-                    value: 'embedded',
-                    child: Text('Embedded terminal'),
+                    value: ShellMode.plain,
+                    child: Text('Plain SSH'),
                   ),
-                  for (final app in available)
-                    DropdownMenuItem(value: app.name, child: Text(app.label)),
+                  const DropdownMenuItem(
+                    value: ShellMode.tmux,
+                    child: Text('tmux'),
+                  ),
+                  if (!widget.demo && external == null)
+                    const DropdownMenuItem(
+                      value: ShellMode.integrated,
+                      child: Text('tmux -CC · Window and pane picker'),
+                    ),
+                  if (iTerm)
+                    const DropdownMenuItem(
+                      value: ShellMode.integrated,
+                      child: Text('tmux -CC · Tabs in a new window'),
+                    ),
                 ],
                 onChanged: busy
                     ? null
-                    : (v) => setState(() {
-                        external = SshApp.values
-                            .where((e) => e.name == v)
-                            .firstOrNull;
-                        if (external != null &&
-                            !iTerm &&
-                            mode == ShellMode.integrated) {
-                          mode = ShellMode.tmux;
-                        }
-                        error = null;
-                      }),
+                    : (value) => setState(() => mode = value!),
               ),
-              const SizedBox(height: 12),
-            ],
-            DropdownButtonFormField<ShellMode>(
-              key: ValueKey((mode, external)),
-              initialValue: mode,
-              isExpanded: true,
-              decoration: const InputDecoration(labelText: 'Connection'),
-              items: [
-                const DropdownMenuItem(
-                  value: ShellMode.plain,
-                  child: Text('Plain SSH'),
-                ),
-                const DropdownMenuItem(
-                  value: ShellMode.tmux,
-                  child: Text('tmux'),
-                ),
-                if (!widget.demo && external == null)
-                  const DropdownMenuItem(
-                    value: ShellMode.integrated,
-                    child: Text('tmux -CC · Window and pane picker'),
+              if (mode != ShellMode.plain) ...[
+                const SizedBox(height: 12),
+                TextFormField(
+                  key: ValueKey(revision),
+                  initialValue: session,
+                  enabled: !busy,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  decoration: InputDecoration(
+                    labelText: 'tmux session',
+                    errorMaxLines: 3,
+                    errorText: valid ? null : 'Use 1–64 letters, digits, underscores or hyphens. Start with a letter, digit or underscore.',
                   ),
-                if (iTerm)
-                  const DropdownMenuItem(
-                    value: ShellMode.integrated,
-                    child: Text('tmux -CC · Tabs in a new window'),
-                  ),
-              ],
-              onChanged: busy ? null : (value) => setState(() => mode = value!),
-            ),
-            if (mode != ShellMode.plain) ...[
-              const SizedBox(height: 12),
-              TextFormField(
-                initialValue: session,
-                enabled: !busy,
-                autocorrect: false,
-                enableSuggestions: false,
-                decoration: InputDecoration(
-                  labelText: 'tmux session',
-                  errorMaxLines: 3,
-                  errorText: valid ? null : 'Use 1–64 letters, digits, underscores or hyphens. Start with a letter, digit or underscore.',
+                  onChanged: (v) => setState(() => session = v),
                 ),
-                onChanged: (v) => setState(() => session = v),
-              ),
-              const SizedBox(height: 8),
-              const Text(
-                'Rejoin this session or create it if missing. Requires tmux on the job. The session ends when the job stops.',
-              ),
-              if (external == null)
+                const SizedBox(height: 8),
                 const Text(
-                  'You can also browse existing sessions after entering your SSH credentials.',
+                  'Rejoin this session or create it if missing. Requires tmux on the job. The session ends when the job stops.',
                 ),
-              if (mode == ShellMode.integrated)
-                const Text('Use control mode only with a trusted host.'),
-            ],
-            const SizedBox(height: 14),
+                if (external == null)
+                  const Text(
+                    'You can also browse existing sessions after entering your SSH credentials.',
+                  ),
+                if (mode == ShellMode.integrated)
+                  const Text('Use control mode only with a trusted host.'),
+              ],
+            ]),
             if (valid)
-              SelectableText(
-                widget.target.command(mode, session),
-                style: const TextStyle(fontFamily: 'monospace', fontSize: 13),
+              ExpansionTile(
+                tilePadding: EdgeInsets.zero,
+                title: const Text('SSH command'),
+                children: [
+                  SelectableText(
+                    widget.target.command(mode, session),
+                    style: const TextStyle(
+                      fontFamily: 'monospace',
+                      fontSize: 13,
+                    ),
+                  ),
+                ],
               ),
             if (widget.demo)
               const Text('Offline preview only. Connections are disabled.')
@@ -361,13 +391,13 @@ class _TerminalDialogState extends State<TerminalDialog> {
             onPressed: enabled ? openTerminal : null,
             child: Text(
               external == null
-                  ? 'Continue'
+                  ? 'Continue to login'
                   : external == SshApp.blink ||
                         defaultTargetPlatform == TargetPlatform.iOS &&
                             external == SshApp.termius ||
                         mobile && mode != ShellMode.plain
-                  ? 'Copy & open'
-                  : 'Open',
+                  ? 'Copy & open ${external!.label}'
+                  : 'Open ${external!.label}',
             ),
           ),
         if (macLauncher && !widget.demo)

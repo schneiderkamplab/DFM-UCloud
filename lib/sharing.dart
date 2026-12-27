@@ -2,13 +2,14 @@ part of 'main.dart';
 
 class SharingOptions extends StatefulWidget {
   final String title;
-  final bool demo;
+  final bool canSave, internal;
   final Map<String, String> choices;
   final String current;
   const SharingOptions(
     this.title,
-    this.demo, {
+    this.canSave, {
     this.choices = const {},
+    this.internal = false,
     this.current = personalId,
     super.key,
   });
@@ -21,6 +22,8 @@ typedef SharingChoice = ({
   bool details,
   bool launches,
   bool stops,
+  bool grants,
+  Set<String> waived,
   Map<String, String> workspaces,
 });
 
@@ -30,6 +33,28 @@ class _SharingOptionsState extends State<SharingOptions> {
     widget.current: widget.title,
     ...widget.choices,
   };
+  bool grants = false;
+  final waived = <String>{};
+  Future<void> changeReview(String tool, bool review) async {
+    if (!review &&
+        !await confirm(
+          context,
+          'Allow without review?',
+          '${AgentJobs.actions[tool]} can run immediately in every selected workspace. A mistaken request or instructions hidden in tool data could spend allocation, interrupt work or submit an application. This applies to every client using this access.',
+        )) {
+      return;
+    }
+    if (mounted) {
+      setState(() {
+        if (review) {
+          waived.remove(tool);
+        } else {
+          waived.add(tool);
+        }
+      });
+    }
+  }
+
   int choice = 30;
   String custom = '90', filter = '';
   bool details = false, launches = false, stops = false;
@@ -48,164 +73,329 @@ class _SharingOptionsState extends State<SharingOptions> {
     final minutes = choice == -1 ? int.tryParse(custom) : choice;
     final valid =
         choice == 0 || minutes != null && minutes > 0 && minutes <= 525600;
-    return AlertDialog(
-      title: const Text('Enable local MCP?'),
-      content: SingleChildScrollView(
-        child: SizedBox(
-          width: 470,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                'Local clients with the key can read active job IDs, app names, states and allocations and check machines in the workspaces you select.',
+    final actions = {
+      if (launches) ...[AgentJobs.start, AgentJobs.clone],
+      if (stops) AgentJobs.stop,
+      if (grants) AgentJobs.apply,
+    };
+    final automatic = waived.intersection(actions);
+    final scope = permitted.length;
+    final duration = choice == 0
+        ? (widget.canSave ? 'Until stopped' : 'This session')
+        : valid
+        ? '$minutes min'
+        : 'Invalid duration';
+    return _accessDialog(
+      widget.internal ? 'Chat' : 'Off',
+      [
+        _accessCard('Workspaces', [
+          if (options.length > 5) ...[
+            const SizedBox(height: 8),
+            TextField(
+              decoration: const InputDecoration(
+                hintText: 'Find workspace',
+                prefixIcon: Icon(Icons.search, size: 18),
               ),
-              const SizedBox(height: 12),
-              Text(
-                'Shared workspaces (${permitted.length})',
-                style: const TextStyle(fontWeight: FontWeight.bold),
-              ),
-              if (options.length > 5) ...[
-                const SizedBox(height: 8),
-                TextField(
-                  decoration: const InputDecoration(
-                    hintText: 'Find workspace',
-                    prefixIcon: Icon(Icons.search, size: 18),
-                  ),
-                  onChanged: (v) =>
-                      setState(() => filter = v.trim().toLowerCase()),
-                ),
-                const SizedBox(height: 6),
-              ],
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxHeight: 180),
-                child: ListView(
-                  shrinkWrap: true,
-                  primary: false,
-                  children: [
-                    for (final entry in options.entries.where(
-                      (e) =>
-                          e.value.toLowerCase().contains(filter) ||
-                          e.key.toLowerCase().contains(filter),
-                    ))
-                      CheckboxListTile(
-                        key: ValueKey('share-${entry.key}'),
-                        dense: true,
-                        contentPadding: EdgeInsets.zero,
-                        title: Text(entry.value),
-                        subtitle: Text(
-                          entry.key == widget.current
-                              ? 'Current · ${entry.key}'
-                              : entry.key,
-                        ),
-                        value: permitted.contains(entry.key),
-                        onChanged: (v) => setState(() {
-                          if (v == true) {
-                            permitted.add(entry.key);
-                          } else {
-                            permitted.remove(entry.key);
-                          }
-                        }),
-                      ),
-                  ],
-                ),
-              ),
-              if (permitted.isNotEmpty)
-                Text(
-                  permitted.map((id) => options[id]).join('  ·  '),
-                  style: small,
-                ),
-              if (permitted.isEmpty)
-                const Text('Choose at least one workspace.'),
-              const SizedBox(height: 16),
-              DropdownButtonFormField<int>(
-                initialValue: choice,
-                isExpanded: true,
-                decoration: const InputDecoration(
-                  labelText: 'Sharing duration',
-                ),
-                items: [
-                  for (final option in choices.entries)
-                    DropdownMenuItem(
-                      value: option.key,
-                      child: Text(option.value),
+              onChanged: (v) => setState(() => filter = v.trim().toLowerCase()),
+            ),
+            const SizedBox(height: 6),
+          ],
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: 180),
+            child: ListView(
+              shrinkWrap: true,
+              primary: false,
+              children: [
+                for (final entry in options.entries.where(
+                  (e) =>
+                      e.value.toLowerCase().contains(filter) ||
+                      e.key.toLowerCase().contains(filter),
+                ))
+                  CheckboxListTile(
+                    controlAffinity: ListTileControlAffinity.leading,
+                    key: ValueKey('share-${entry.key}'),
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(entry.value),
+                    subtitle: Text(
+                      entry.key == widget.current
+                          ? 'Current · ${entry.key}'
+                          : entry.key,
                     ),
-                ],
-                onChanged: (v) => setState(() => choice = v!),
-              ),
-              if (choice == -1) ...[
-                const SizedBox(height: 12),
-                TextFormField(
-                  initialValue: custom,
-                  keyboardType: TextInputType.number,
-                  onChanged: (v) => setState(() => custom = v),
-                  decoration: InputDecoration(
-                    labelText: 'Minutes',
-                    errorText: valid ? null : 'Enter 1 to 525600 minutes.',
+                    value: permitted.contains(entry.key),
+                    onChanged: (v) => setState(() {
+                      if (v == true) {
+                        permitted.add(entry.key);
+                      } else {
+                        permitted.remove(entry.key);
+                      }
+                    }),
                   ),
-                ),
               ],
-              const SizedBox(height: 10),
-              Text(
-                choice != 0
-                    ? 'Access also ends when you sign out or quit.'
-                    : widget.demo || !Platform.isMacOS
-                    ? 'No timer. This session ends when you sign out or quit.'
-                    : 'No expiry. Keychain saves the key, port and permissions. Sharing resumes on reopen for this account and the checked workspaces. Signing out pauses access. Stop access deletes the saved key.',
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
-              CheckboxListTile(
+            ),
+          ),
+          if (permitted.isEmpty)
+            const Text(
+              'Choose at least one workspace.',
+              style: TextStyle(color: amber),
+            ),
+          if (filter.isNotEmpty)
+            Text(
+              'Selected: ${permitted.map((id) => options[id]).join(", ")}',
+              style: small,
+            ),
+        ], trailing: '$scope selected'),
+        _accessCard('Permissions', [
+          Text(
+            widget.internal
+                ? 'Only this conversation uses the selected tools. No server starts. Tool results go to the model endpoint.'
+                : _basicRead,
+            style: small,
+          ),
+          const Divider(),
+          _permission(
+            'Job details and connections',
+            'Includes names, hardware, times, ports, SSH endpoints, public IPs and firewall rules.',
+            details,
+            (v) => details = v,
+          ),
+          _permission(
+            'Start and clone requests',
+            'May spend allocation or write to mounted files.',
+            launches,
+            (v) => launches = v,
+          ),
+          _permission(
+            'Stop and cancel requests',
+            'Can end running jobs and cancel queued jobs.',
+            stops,
+            (v) => stops = v,
+          ),
+        ]),
+        _accessCard('Resource applications', [
+          _permission(
+            'Grant forms and submission',
+            'Read application forms and request resources.',
+            grants,
+            (v) => grants = v,
+          ),
+        ]),
+        if (actions.isNotEmpty)
+          _accessCard('Require confirmation', [
+            for (final tool in actions)
+              SwitchListTile(
                 contentPadding: EdgeInsets.zero,
-                title: const Text('Share job details'),
-                subtitle: const Text(
-                  'Includes job names, hardware, times, ports, SSH endpoints, public IPs and firewall rules.',
-                ),
-                value: details,
-                onChanged: (v) => setState(() => details = v!),
+                title: Text(AgentJobs.actions[tool]!),
+                value: !automatic.contains(tool),
+                onChanged: (v) => changeReview(tool, v),
               ),
-              CheckboxListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Allow start and clone requests'),
-                subtitle: const Text(
-                  'Review each proposed job here. Only your confirmation can spend allocation or mount files.',
-                ),
-                value: launches,
-                onChanged: (v) => setState(() => launches = v!),
+            if (automatic.isNotEmpty)
+              const SettingNotice(
+                'Review is waived for the unchecked actions. They can run immediately.',
+                warning: true,
               ),
-              CheckboxListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Allow stop requests'),
-                subtitle: const Text(
-                  'Confirm each job ID here before ending a run or cancelling a queued job.',
-                ),
-                value: stops,
-                onChanged: (v) => setState(() => stops = v!),
-              ),
+          ]),
+        _accessCard('Duration', [
+          DropdownButtonFormField<int>(
+            initialValue: choice,
+            isExpanded: true,
+            decoration: const InputDecoration(isDense: true),
+            items: [
+              for (final option in choices.entries)
+                DropdownMenuItem(value: option.key, child: Text(option.value)),
             ],
+            onChanged: (v) => setState(() => choice = v!),
+          ),
+          if (choice == -1) ...[
+            const SizedBox(height: 12),
+            TextFormField(
+              initialValue: custom,
+              keyboardType: TextInputType.number,
+              onChanged: (v) => setState(() => custom = v),
+              decoration: InputDecoration(
+                labelText: 'Minutes',
+                errorText: valid ? null : 'Enter 1 to 525600 minutes.',
+              ),
+            ),
+          ],
+          const SizedBox(height: 10),
+          Text(
+            choice != 0
+                ? 'Access also ends when you sign out or quit.'
+                : !widget.canSave
+                ? 'No timer. This session ends when you sign out or quit.'
+                : 'No expiry. Keychain saves the key, port and permissions. Sharing resumes on reopen for this account and the checked workspaces. Signing out pauses access. Stop access deletes the saved key.',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+        ]),
+        Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              '$scope ${scope == 1 ? "workspace" : "workspaces"} · ${automatic.isNotEmpty ? 'Automatic actions' : _accessMode(launches || grants, stops)}',
+              style: strong,
+            ),
+            Text(
+              '$duration · ${details ? "Details included" : "Basic data"}',
+              style: small,
+            ),
+          ],
+        ),
+      ],
+      [
+        Flexible(
+          child: TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
           ),
         ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(
-          onPressed: valid && permitted.isNotEmpty
-              ? () => Navigator.pop<SharingChoice>(context, (
-                  lifetime: choice == 0 ? null : Duration(minutes: minutes!),
-                  details: details,
-                  launches: launches,
-                  stops: stops,
-                  workspaces: {
-                    for (final e in options.entries)
-                      if (permitted.contains(e.key)) e.key: e.value,
-                  },
-                ))
-              : null,
-          child: const Text('Confirm'),
+        Flexible(
+          flex: 2,
+          child: FilledButton(
+            onPressed: valid && permitted.isNotEmpty
+                ? () => Navigator.pop<SharingChoice>(context, (
+                    lifetime: choice == 0 ? null : Duration(minutes: minutes!),
+                    details: details,
+                    launches: launches,
+                    stops: stops,
+                    grants: grants,
+                    waived: automatic,
+                    workspaces: {
+                      for (final e in options.entries)
+                        if (permitted.contains(e.key)) e.key: e.value,
+                    },
+                  ))
+                : null,
+            child: const Text('Enable access'),
+          ),
         ),
       ],
     );
   }
+
+  Widget _permission(
+    String title,
+    String subtitle,
+    bool value,
+    ValueChanged<bool> change,
+  ) => CheckboxListTile(
+    controlAffinity: ListTileControlAffinity.leading,
+    contentPadding: EdgeInsets.zero,
+    dense: true,
+    title: Text(title, style: strong),
+    subtitle: Text(subtitle, style: small),
+    value: value,
+    onChanged: (v) => setState(() => change(v!)),
+  );
+}
+
+const _basicRead =
+    'Clients with the key can read active job IDs, app names, states, allocations and machine availability in selected workspaces.';
+String _accessMode(bool launches, bool stops) =>
+    launches || stops ? 'Requests require review' : 'Read only';
+
+Widget _accessCard(String title, List<Widget> children, {String? trailing}) =>
+    Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: panel(
+        Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(title, style: strong.copyWith(fontSize: 16)),
+                  ),
+                  if (trailing != null)
+                    Text(trailing, style: strong.copyWith(color: sea)),
+                ],
+              ),
+              const SizedBox(height: 6),
+              ...children,
+            ],
+          ),
+        ),
+      ),
+    );
+
+Widget _accessDialog(
+  String status,
+  List<Widget> content,
+  List<Widget> actions,
+) {
+  final color = status == 'Active'
+      ? sea
+      : status == 'Paused'
+      ? amber
+      : muted;
+  return Dialog(
+    backgroundColor: Colors.white,
+    clipBehavior: Clip.antiAlias,
+    insetPadding: const EdgeInsets.all(12),
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 560),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Agent access',
+                        style: strong.copyWith(fontSize: 21),
+                      ),
+                      Text(
+                        status == 'Chat'
+                            ? 'In-app MCP · This conversation'
+                            : 'Local MCP · This computer only',
+                        style: small,
+                      ),
+                    ],
+                  ),
+                ),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    color: color.withValues(alpha: .09),
+                    borderRadius: BorderRadius.circular(9),
+                  ),
+                  child: Text(status, style: strong.copyWith(color: color)),
+                ),
+              ],
+            ),
+          ),
+          Flexible(
+            child: ColoredBox(
+              color: mist,
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(14, 12, 14, 0),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: content,
+                ),
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.all(12),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: actions,
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
 }

@@ -139,6 +139,10 @@ class Cloud {
       if (token == _access) until = DateTime(2000);
       throw _Unauthorized();
     }
+    if (path == '/api/grants/v2/submitRevision' &&
+        (code >= 500 || code == 408)) {
+      throw const HttpException('Grant submission unconfirmed');
+    }
     if (path == '/api/jobs' && code == 409) throw DuplicateJob();
     if (code < 200 || code >= 300) {
       throw Problem(switch (code) {
@@ -398,6 +402,48 @@ class Preview extends Cloud {
   }) async {
     final item = body?['items']?.first;
     switch (path) {
+      case 'grants/v2/retrieveGrantGivers':
+        const question = {
+          'name': 'purpose',
+          'title': 'Research purpose',
+          'description': 'How will you use these resources?',
+          'optional': false,
+          'maxLength': 1000,
+          'rows': 3,
+        };
+        return {
+          'grantGivers': [
+            {
+              'id': 'demo-fund',
+              'title': 'Research computing',
+              'description': 'Demo grant giver',
+              'templates': {
+                'type': 'structured',
+                'structured': {
+                  'personalProject': [question],
+                  'existingProject': [question],
+                  'revisionNumber': 1,
+                },
+              },
+              'categories': [
+                for (final n in ['CPU', 'GPU'])
+                  {
+                    'name': n,
+                    'provider': 'ucloud',
+                    'productType': 'COMPUTE',
+                    'accountingFrequency': 'PERIODIC_MINUTE',
+                    'accountingUnit': {
+                      'name': n,
+                      'namePlural': n,
+                      'displayFrequencySuffix': true,
+                    },
+                  },
+              ],
+            },
+          ],
+        };
+      case 'grants/v2/submitRevision':
+        return {'id': 'demo'};
       case 'projects/v2/browse':
         return {
           'items': [
@@ -447,6 +493,27 @@ class Preview extends Cloud {
                 },
               },
             },
+          ],
+        };
+      case 'files/browse':
+        final folder = query['path'];
+        return {
+          'items': [
+            for (final name in switch (folder) {
+              '/1' => ['input', 'scripts'],
+              '/1/input' => ['sample'],
+              '/2' => ['output'],
+              _ => <String>[],
+            })
+              {
+                'id': '$folder/$name',
+                'status': {'type': 'DIRECTORY'},
+              },
+            if (folder == '/1/scripts')
+              {
+                'id': '/1/scripts/start.sh',
+                'status': {'type': 'FILE'},
+              },
           ],
         };
       case 'files/collections/browse':
@@ -561,7 +628,7 @@ class Preview extends Cloud {
           },
         };
       case 'jobs/requestDynamicParameters':
-        return {'parametersByProvider': {}};
+        return {'parametersByProvider': <String, dynamic>{}};
       case 'jobs':
         final id = 'demo-${jobs.length + 1}';
         jobs.add({

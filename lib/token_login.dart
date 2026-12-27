@@ -2,260 +2,535 @@ part of 'main.dart';
 
 class TokenLogin extends StatefulWidget {
   final PlatformCloud? current;
-  final bool switching, openEdge;
+  final bool switching, scan, add;
+  final Future<String?> Function(BuildContext) scanner;
   const TokenLogin({
     super.key,
     this.current,
     this.switching = false,
-    this.openEdge = false,
+    this.scan = false,
+    this.add = false,
+    this.scanner = scanTokenQr,
   });
   @override
   State<TokenLogin> createState() => _TokenLoginState();
 }
 
 class _TokenLoginState extends State<TokenLogin> {
-  final api = PlatformCloud();
-  bool get hasKeychain => Platform.isIOS || Platform.isMacOS;
-  final field = TextEditingController();
-  bool busy = false, save = false, saved = false, transferred = false;
-  String? error;
+  static const _saveKey = 'saveWorkspaceTokens';
+  late final PlatformCloud api;
+  bool saveDefault = true;
+
+  bool busy = false, save = false, transferred = false, adding = false;
+  int received = 0, done = 0, total = 0;
+  String? error, retry;
+  WorkspaceToken? replacing;
+  Timer? expiry;
+  final scroll = ScrollController();
 
   @override
   void initState() {
     super.initState();
-    final current = widget.current;
-    if (current != null) {
-      saved = save = current.remembered;
-      for (final token in current.connected) {
-        if (token.expires.isAfter(DateTime.now())) api.add(token);
+    api = widget.current?.draft() ?? PlatformCloud();
+    adding = widget.add || widget.scan;
+    initialize();
+  }
+
+  Future<void> initialize() async {
+    await run(() async {
+      if (widget.current == null) {
+        await api.restoreTokens(progress: progress);
       }
-    } else {
-      run(() async {
-        await restore();
-        if (mounted && widget.openEdge && !saved) await openPortal();
+      if (!mounted) return;
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        saveDefault = prefs.getBool(_saveKey) ?? true;
+      } catch (_) {
+        // Do not override a possible opt-out when preferences cannot be read.
+        saveDefault = api.remembered;
+      }
+      save = !api.storageUnavailable && (api.remembered || saveDefault);
+      adding = adding || api.total == 0;
+    });
+    if (widget.scan && mounted) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) scan();
       });
     }
   }
 
+  void watchExpiry() {
+    expiry?.cancel();
+    if (api.connected.isEmpty || api.expired) return;
+    expiry = _watchExpiry(api, () {
+      if (mounted) setState(() {});
+    });
+  }
+
   @override
   void dispose() {
+    expiry?.cancel();
+    scroll.dispose();
     if (!transferred) api.close();
-    field.dispose();
     super.dispose();
+  }
+
+  void progress(int i, int n) {
+    if (mounted) {
+      setState(() {
+        total = n;
+        done = i;
+      });
+    }
+  }
+
+  void top() {
+    if (scroll.hasClients) scroll.jumpTo(0);
   }
 
   Future<void> run(Future<void> Function() task) async {
     if (busy) return;
+    top();
     setState(() {
       busy = true;
       error = null;
+      total = done = 0;
     });
     try {
       await task();
     } on PlatformException {
-      error = 'Secure storage unavailable. Unlock your device or continue without saving.';
+      error =
+          'Could not update secure storage. Unlock your device and try again.';
     } catch (e) {
       error = message(e);
     } finally {
-      if (mounted) setState(() => busy = false);
-    }
-  }
-
-  Future<void> restore() async {
-    final raw = await CredentialStore.workspaces.read();
-    if (raw == null || !mounted) return;
-    saved = save = true;
-    int failed = 0;
-    for (final value in jsonDecode(raw) as List) {
-      if (!mounted) return;
-      try {
-        api.add(await api.check(value as String));
-      } catch (_) {
-        failed++;
+      if (mounted) {
+        watchExpiry();
+        setState(() => busy = false);
       }
     }
-    if (failed > 0) {
-      error =
-          'Could not verify $failed saved token(s). Check your connection, expiry or revocation. Continuing replaces the saved list with verified workspaces only.';
+  }
+
+  Future<void> scan() async {
+    final input = await widget.scanner(context);
+    if (!mounted) return;
+    if (input != null) {
+      receive(input);
+    } else if (widget.scan && adding && api.total == 0) {
+      Navigator.of(context).pop();
     }
   }
 
-  Future<void> forget() async {
-    await CredentialStore.workspaces.delete();
-    saved = save = false;
-    widget.current?.remembered = false;
+  void receive(String input) {
+    received = WorkspaceTransfer.decode(input)?.length ?? 0;
+    adding = false;
+    retry = input;
+    run(() async {
+      await api.importTransfer(input, progress: progress, replace: replacing);
+      retry = null;
+      replacing = null;
+    });
+  }
+
+  void reset() {
+    received = 0;
+    retry = null;
+    replacing = null;
+    error = null;
+  }
+
+  void add([WorkspaceToken? token]) {
+    top();
+    setState(() {
+      reset();
+      replacing = token;
+      adding = true;
+    });
+  }
+
+  void review() {
+    top();
+    setState(() {
+      reset();
+      adding = false;
+    });
+  }
+
+  void recheck() {
+    reset();
+    run(() async {
+      if (api.storageUnavailable && api.total == 0) {
+        await api.restoreTokens(progress: progress);
+        save = !api.storageUnavailable && (api.remembered || saveDefault);
+      } else {
+        await api.recheck(progress: progress);
+      }
+    });
   }
 
   Future<void> finish() async {
-    if (save) {
-      await api.saveTokens();
-    } else if (saved) {
-      await forget();
+    if (api.expired) {
+      recheck();
+      return;
+    }
+    if (widget.switching &&
+        !await confirm(
+          context,
+          'Switch workspace access?',
+          'Continuing replaces the current session and stops active agent access.',
+        )) {
+      return;
     }
     if (!mounted) return;
-    api.remembered = save;
-    transferred = true;
-    Navigator.pop(context, api);
+    if (api.expired) {
+      recheck();
+      return;
+    }
+    committing = true;
+    await run(() async {
+      if (save) {
+        await api.saveTokens();
+      } else if (api.remembered) {
+        await CredentialStore.workspaces.delete();
+      }
+      if (!mounted) return;
+      if (!api.storageUnavailable && save != saveDefault) {
+        bool persisted = false;
+        try {
+          final prefs = await SharedPreferences.getInstance();
+          persisted = await prefs.setBool(_saveKey, save);
+        } catch (_) {
+          // Credential storage succeeded. Only the device default failed.
+        }
+        if (!mounted) return;
+        if (!persisted) {
+          notice(
+            context,
+            'Could not remember your saving preference. Check it next time.',
+          );
+        }
+      }
+      api.remembered = save;
+      transferred = true;
+      Navigator.pop(context, api);
+    });
+    committing = false;
   }
 
-  Future<void> openPortal() async {
-    final link = Uri.parse('https://cloud.sdu.dk/app/api-tokens/create');
-    if (!await launchUrl(
-      defaultTargetPlatform == TargetPlatform.iOS
-          ? link.replace(scheme: 'microsoft-edge-https')
-          : link,
-      mode: LaunchMode.externalApplication,
-    )) {
-      throw Problem(
-        defaultTargetPlatform == TargetPlatform.iOS
-            ? 'Could not open Microsoft Edge. Check that Edge is installed and allowed by your institution.'
-            : 'Open cloud.sdu.dk and select Resources → API tokens.',
-      );
+  Future<void> forgetAll() async {
+    if (!await confirm(
+          context,
+          'Forget saved tokens?',
+          'Remove all saved API tokens from this device now? This does not revoke them in UCloud.',
+        ) ||
+        !mounted) {
+      return;
+    }
+    committing = true;
+    await run(() async {
+      await CredentialStore.workspaces.delete();
+      api.remembered = save = false;
+      widget.current?.remembered = false;
+      if (mounted) Navigator.pop(context);
+    });
+    committing = false;
+  }
+
+  bool committing = false;
+  Future<void> remove(String title, VoidCallback change) async {
+    final last = api.total == 1 && api.remembered;
+    if (!await confirm(
+          context,
+          'Remove $title?',
+          last
+              ? 'Forget the last saved token on this device now? This does not revoke it in UCloud.'
+              : 'This removes access when you continue. Revoke the token separately in UCloud.',
+        ) ||
+        !mounted) {
+      return;
+    }
+    if (last) {
+      committing = true;
+      await run(() async {
+        await CredentialStore.workspaces.delete();
+        api.remembered = false;
+        save = saveDefault;
+        widget.current?.remembered = false;
+      });
+      committing = false;
+      if (!mounted || error != null) return;
+    }
+    setState(() {
+      reset();
+      change();
+    });
+    if (api.total == 0) {
+      if (last && !widget.switching) {
+        Navigator.pop(context);
+        return;
+      }
+      add();
     }
   }
 
-  @override
-  Widget build(BuildContext context) => PopScope(
-    canPop: !busy,
-    child: Scaffold(
-      appBar: AppBar(title: const Text('Connect workspaces')),
-      body: SafeArea(
-        child: Align(
-          alignment: Alignment.topCenter,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 510),
-            child: ListView(
-              padding: const EdgeInsets.all(20),
+  Widget tokenRow(WorkspaceToken t) {
+    final valid = t.expires.isAfter(DateTime.now());
+    return ListTile(
+      leading: Icon(
+        valid ? Icons.check_circle_outline : Icons.schedule,
+        color: valid ? sea : amber,
+      ),
+      title: Text(t.title),
+      subtitle: Text(
+        valid
+            ? 'Verified · Expires ${MaterialLocalizations.of(context).formatShortDate(t.expires.toLocal())}'
+            : 'Expired · Replace this token',
+      ),
+      trailing: PopupMenuButton<String>(
+        tooltip: 'Options for ${t.title}',
+        child: const Padding(
+          padding: EdgeInsets.symmetric(vertical: 12, horizontal: 4),
+          child: Text(
+            'Manage',
+            style: TextStyle(color: blue, fontWeight: FontWeight.w600),
+          ),
+        ),
+        onSelected: (value) {
+          switch (value) {
+            case 'qr':
+              showTokenQr(context, t);
+            case 'replace':
+              add(t);
+            case 'remove':
+              remove(t.title, () => api.remove(t.project));
+          }
+        },
+        itemBuilder: (_) => [
+          if (valid)
+            const PopupMenuItem(value: 'qr', child: Text('Show QR code')),
+          const PopupMenuItem(value: 'replace', child: Text('Replace token')),
+          const PopupMenuItem(
+            value: 'remove',
+            child: Text('Remove from device'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget summary() {
+    final failed = retry != null && !busy;
+    return Semantics(
+      liveRegion: true,
+      child: _accessPanel([
+        if (received > 0) ...[
+          Text(
+            'Received ${_count(received, "API token")}',
+            style: const TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.bold,
+              color: navy,
+            ),
+          ),
+          const SizedBox(height: 6),
+        ],
+        if (busy) ...[
+          Text(total == 0 ? 'Please wait…' : 'Verifying · $done of $total'),
+          const SizedBox(height: 12),
+          LinearProgressIndicator(value: total == 0 ? null : done / total),
+        ] else ...[
+          if (failed)
+            const Text(
+              'Nothing was added. Your existing workspaces are unchanged.',
+              style: strong,
+            )
+          else if (api.total > 0)
+            Text(
+              _status(api),
+              style: TextStyle(
+                color: api.issues.isEmpty && !api.expired ? sea : amber,
+                fontWeight: FontWeight.bold,
+                fontSize: 16,
+              ),
+            ),
+          if (api.storageUnavailable)
+            const Text(
+              'Secure storage unavailable. Unlock your device to access saved tokens.',
+            ),
+          if (error != null) _accessError(error!),
+          if (failed)
+            OutlinedButton(
+              onPressed: () => receive(retry!),
+              child: const Text('Retry verification'),
+            )
+          else if (api.total > 0 || api.storageUnavailable)
+            Wrap(
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 8,
               children: [
-                if (api.connected.isNotEmpty) ...[
-                  Text(api.user, style: strong),
-                  for (final t in api.connected)
+                if (api.checkedAt != null)
+                  Text(_checked(context, api), style: small),
+                TextButton(
+                  onPressed: recheck,
+                  child: const Text('Check again'),
+                ),
+              ],
+            ),
+        ],
+      ]),
+    );
+  }
+
+  Widget content() {
+    if (adding && !busy) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (api.storageUnavailable)
+            _accessError(
+              'Secure storage unavailable. You can connect without saving.',
+            ),
+          _TokenEntry(submit: receive, scan: scan, replacing: replacing),
+          if (api.total > 0)
+            TextButton(
+              onPressed: review,
+              child: const Text('Back to workspaces'),
+            ),
+        ],
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        summary(),
+        if (!busy) ...[
+          if (api.connected.isEmpty || retry != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: OutlinedButton(
+                onPressed: () => add(replacing),
+                child: Text(
+                  replacing == null
+                      ? 'Add a workspace'
+                      : 'Try another replacement',
+                ),
+              ),
+            ),
+          if (api.issues.isNotEmpty) ...[
+            _caption('Needs attention'),
+            panel(
+              Column(
+                children: [
+                  for (final (i, issue) in api.issues.indexed)
                     ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(t.title),
-                      subtitle: Text(
-                        'Expires ${MaterialLocalizations.of(context).formatMediumDate(t.expires.toLocal())}',
+                      leading: const Icon(Icons.info_outline, color: amber),
+                      title: Text(
+                        'Token ${i + 1} · ${switch (issue) {
+                          TokenIssue.expired => 'Expired',
+                          TokenIssue.offline => 'Could not reach UCloud',
+                          TokenIssue.unverified => 'Not verified',
+                        }}',
                       ),
-                      trailing: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          IconButton(
-                            tooltip: 'Show QR for ${t.title}',
-                            icon: const Icon(Icons.qr_code),
-                            onPressed: busy
-                                ? null
-                                : () => showTokenQr(context, t),
-                          ),
-                          IconButton(
-                            icon: const Icon(Icons.remove_circle_outline),
-                            tooltip: 'Remove ${t.title}',
-                            onPressed: busy
-                                ? null
-                                : () => setState(() => api.remove(t.project)),
-                          ),
-                        ],
+                      subtitle: const Text(
+                        'Kept for retry. No workspace access.',
+                      ),
+                      trailing: IconButton(
+                        tooltip: 'Remove unverified token ${i + 1}',
+                        icon: const Icon(Icons.remove_circle_outline),
+                        onPressed: () => remove(
+                          'unverified token ${i + 1}',
+                          () => api.removeIssue(i),
+                        ),
                       ),
                     ),
-                  const Divider(),
                 ],
-                const Text(
-                  'Scan a transfer from Connect another device or enter a workspace API token. For manual setup, choose UCloud as the service provider.',
-                ),
-                const SizedBox(height: 12),
-                OutlinedButton.icon(
-                  onPressed: busy ? null : () => run(openPortal),
-                  icon: const Icon(Icons.open_in_new),
-                  label: Text(
-                    defaultTargetPlatform == TargetPlatform.iOS
-                        ? 'Open token setup in Edge'
-                        : 'Open UCloud token setup',
+              ),
+            ),
+          ],
+          if (api.connected.isNotEmpty) ...[
+            Padding(
+              padding: const EdgeInsets.only(top: 12, bottom: 4),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text('Workspaces · ${api.user}', style: strong),
                   ),
-                ),
-                if (Platform.isIOS || Platform.isAndroid || Platform.isMacOS)
-                  OutlinedButton.icon(
-                    onPressed: busy
-                        ? null
-                        : () async {
-                            final token = await scanTokenQr(context);
-                            if (!mounted || token == null) return;
-                            setState(() {
-                              field.text = token;
-                              error = null;
-                            });
-                          },
-                    icon: const Icon(Icons.qr_code_scanner),
-                    label: const Text('Scan token QR code'),
-                  ),
-                const SizedBox(height: 18),
-                TextField(
-                  controller: field,
-                  enabled: !busy,
-                  obscureText: true,
-                  autocorrect: false,
-                  enableSuggestions: false,
-                  enableIMEPersonalizedLearning: false,
-                  keyboardType: TextInputType.visiblePassword,
-                  decoration: const InputDecoration(
-                    labelText: 'UCloud platform API token',
-                  ),
-                ),
-                const SizedBox(height: 8),
-                const Text(
-                  'This token has your account permissions. Paste it here only. Never share it in chat.',
-                  style: small,
-                ),
-                TextButton.icon(
-                  icon: const Icon(Icons.add),
-                  label: ValueListenableBuilder<TextEditingValue>(
-                    valueListenable: field,
-                    builder: (_, value, _) {
-                      final count =
-                          WorkspaceTransfer.decode(value.text.trim())?.length ??
-                          0;
-                      return Text(
-                        count > 1
-                            ? 'Verify and add $count workspaces'
-                            : 'Verify and add workspace',
-                      );
+                  if (retry == null)
+                    TextButton(
+                      onPressed: () => add(),
+                      child: const Text('Add a workspace'),
+                    ),
+                ],
+              ),
+            ),
+            panel(
+              Column(
+                children: [
+                  for (final (i, t) in api.connected.indexed) ...[
+                    if (i > 0) const Divider(height: 1),
+                    tokenRow(t),
+                  ],
+                ],
+              ),
+            ),
+          ],
+        ],
+      ],
+    );
+  }
+
+  Widget footer() => Material(
+    color: Colors.white,
+    shape: const Border(top: BorderSide(color: line)),
+    child: SafeArea(
+      top: false,
+      child: Center(
+        heightFactor: 1,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 510),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 6, 20, 12),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (!api.storageUnavailable)
+                  CheckboxListTile(
+                    contentPadding: EdgeInsets.zero,
+                    controlAffinity: ListTileControlAffinity.leading,
+                    value: save,
+                    onChanged: (value) async {
+                      if (api.remembered &&
+                          save &&
+                          !await confirm(
+                            context,
+                            'Forget saved tokens on Continue?',
+                            'All saved tokens will be removed from this device. This does not revoke them in UCloud.',
+                          )) {
+                        return;
+                      }
+                      if (mounted) setState(() => save = value!);
                     },
+                    title: Text(
+                      Platform.isIOS || Platform.isMacOS
+                          ? 'Save in Keychain'
+                          : 'Save securely on this device',
+                    ),
+                    subtitle: save
+                        ? const Text('Sign out to remove saved tokens.')
+                        : null,
                   ),
-                  onPressed: busy
-                      ? null
-                      : () => run(() async {
-                          final value = field.text;
-                          field.clear();
-                          await api.importTransfer(value);
-                        }),
-                ),
-                if (busy) const LinearProgressIndicator(),
-                if (error != null)
-                  Text(error!, style: const TextStyle(color: Colors.red)),
-                if (widget.switching)
-                  const Text(
-                    'Continuing replaces the current session and stops active agent access. Cancel to leave it unchanged.',
-                    style: small,
+                FilledButton(
+                  onPressed: finish,
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size(44, 50),
                   ),
-                CheckboxListTile(
-                  contentPadding: EdgeInsets.zero,
-                  value: save,
-                  onChanged: busy ? null : (v) => setState(() => save = v!),
-                  title: Text(
-                    hasKeychain ? 'Save in Keychain' : 'Save on this device',
-                  ),
-                  subtitle: const Text(
-                    'Sign out to remove saved tokens. Revoke them separately in UCloud.',
+                  child: Text(
+                    'Continue as ${api.user}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
                 ),
-                if (saved)
-                  TextButton(
-                    onPressed: busy ? null : () => run(forget),
-                    child: const Text('Forget saved tokens'),
-                  ),
-                if (api.connected.isNotEmpty)
-                  FilledButton(
-                    onPressed: busy ? null : () => run(finish),
-                    child: Text('Continue as ${api.user}'),
-                  ),
               ],
             ),
           ),
@@ -263,4 +538,50 @@ class _TokenLoginState extends State<TokenLogin> {
       ),
     ),
   );
+
+  @override
+  Widget build(BuildContext context) {
+    final backToReview = adding && api.total > 0;
+    return PopScope(
+      canPop: !backToReview && !committing,
+      onPopInvokedWithResult: (popped, _) {
+        if (!popped && backToReview) review();
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          title: Text(adding ? 'Add a workspace' : 'Workspace access'),
+          actions: [
+            if (!adding && !busy && api.remembered)
+              PopupMenuButton<String>(
+                tooltip: 'Storage options',
+                onSelected: (_) => forgetAll(),
+                itemBuilder: (_) => [
+                  const PopupMenuItem(
+                    value: 'forget',
+                    child: Text('Forget saved tokens'),
+                  ),
+                ],
+              ),
+          ],
+        ),
+        body: SafeArea(
+          child: Align(
+            alignment: Alignment.topCenter,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 510),
+              child: SingleChildScrollView(
+                controller: scroll,
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
+                child: content(),
+              ),
+            ),
+          ),
+        ),
+        bottomNavigationBar:
+            !adding && !busy && api.connected.isNotEmpty && !api.expired
+            ? footer()
+            : null,
+      ),
+    );
+  }
 }

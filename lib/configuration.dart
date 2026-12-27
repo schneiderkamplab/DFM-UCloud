@@ -1,12 +1,18 @@
 part of 'main.dart';
 
 class Configuration extends StatefulWidget {
+  final Cloud api;
+  final String? project;
+  final String workspace;
   final JobOptions options;
   final Json product;
   final Map<String, String> drives;
   const Configuration(
     this.options,
     this.product, {
+    required this.api,
+    required this.project,
+    required this.workspace,
     this.drives = const {},
     super.key,
   });
@@ -16,104 +22,81 @@ class Configuration extends StatefulWidget {
 
 class _ConfigurationState extends State<Configuration> {
   JobOptions get data => widget.options;
-  void refresh() => setState(() {});
   Future<void> advanced() async {
-    const pretty = JsonEncoder.withIndent('  ');
-    var params = pretty.convert(data.values),
-        resources = pretty.convert(data.resources);
-    String? error;
-    await showDialog<void>(
-      context: context,
-      builder: (c) => StatefulBuilder(
-        builder: (c, update) => AlertDialog(
-          title: const Text('Advanced settings'),
-          content: SizedBox(
-            width: 600,
-            child: SingleChildScrollView(
-              child: Column(
+    final result = await Navigator.push<_SettingsDraft>(
+      context,
+      MaterialPageRoute(builder: (_) => _AdvancedSettings(widget)),
+    );
+    if (!mounted || result == null) return;
+    setState(() {
+      data.values
+        ..clear()
+        ..addAll(result.parameters);
+      data.resources
+        ..clear()
+        ..addAll(result.resources);
+    });
+  }
+
+  Future<void> editMount([Json? previous]) async {
+    final item = await Navigator.push<Json>(
+      context,
+      MaterialPageRoute(builder: (_) => _MountEditor(widget, previous)),
+    );
+    if (!mounted || item == null) return;
+    setState(() {
+      if (previous == null) {
+        data.resources.add(item);
+      } else if (item.isEmpty) {
+        data.resources.remove(previous);
+      } else {
+        data.resources[data.resources.indexOf(previous)] = item;
+      }
+    });
+  }
+
+  Widget mount(Json item) {
+    final path = item['path'] as String? ?? '';
+    final parts = path.split('/');
+    final drive = parts.length > 1 ? widget.drives[parts[1]] : null;
+    final source = drive == null ? path : [drive, ...parts.skip(2)].join(' / ');
+    final readOnly = item['readOnly'] == true;
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: panel(
+        Padding(
+          padding: const EdgeInsets.all(10),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(source, style: strong),
+              Text(
+                'In job → ${item["mountPath"] ?? "Provider default"}',
+                style: small,
+              ),
+              Row(
                 children: [
-                  TextFormField(
-                    initialValue: params,
-                    onChanged: (v) => params = v,
-                    minLines: 4,
-                    maxLines: 10,
-                    decoration: const InputDecoration(
-                      labelText: 'Parameters (JSON)',
+                  Expanded(
+                    child: Text(
+                      readOnly ? 'Read only' : 'Read & write',
+                      style: TextStyle(
+                        color: readOnly ? sea : amber,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                   ),
-                  const SizedBox(height: 16),
-                  TextFormField(
-                    initialValue: resources,
-                    onChanged: (v) => resources = v,
-                    minLines: 3,
-                    maxLines: 10,
-                    decoration: const InputDecoration(
-                      labelText: 'Resources (JSON)',
-                    ),
+                  TextButton(
+                    onPressed: () => editMount(item),
+                    child: const Text('Edit'),
                   ),
-                  if (error != null)
-                    Text(error!, style: const TextStyle(color: Colors.red)),
                 ],
               ),
-            ),
+            ],
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(c),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () {
-                try {
-                  final parsed = parseParameters(params);
-                  final items = rows(jsonDecode(resources)).toList();
-                  if (items.any((i) => i['type'] is! String)) {
-                    throw const FormatException();
-                  }
-                  data.values
-                    ..clear()
-                    ..addAll(parsed);
-                  data.resources
-                    ..clear()
-                    ..addAll(items);
-                  Navigator.pop(c);
-                  refresh();
-                } catch (_) {
-                  update(
-                    () => error = 'Check the JSON object and array. Each entry needs a type.',
-                  );
-                }
-              },
-              child: const Text('Apply settings'),
-            ),
-          ],
         ),
       ),
     );
   }
-
-  Widget pathField(Json item, String title) => Column(
-    children: [
-      DrivePath(item, widget.drives, title, key: ObjectKey(item)),
-      if (item['mountPath']?.toString().isNotEmpty == true) ...[
-        const SizedBox(height: 12),
-        TextFormField(
-          initialValue: item['mountPath'],
-          onChanged: (v) => item['mountPath'] = v,
-          decoration: const InputDecoration(
-            labelText: 'Mount path inside the job',
-          ),
-        ),
-      ],
-      CheckboxListTile(
-        contentPadding: EdgeInsets.zero,
-        value: item['readOnly'] == true,
-        onChanged: (v) => setState(() => item['readOnly'] = v),
-        title: const Text('Read only'),
-        controlAffinity: ListTileControlAffinity.leading,
-      ),
-    ],
-  );
 
   Widget field(Json def, Json item) {
     final title = JobOptions.label(def), type = def['type'];
@@ -121,7 +104,16 @@ class _ConfigurationState extends State<Configuration> {
       labelText: title,
       suffixText: def['unitName'],
     );
-    if (item['type'] == 'file') return pathField(item, title);
+    if (item['type'] == 'file') {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _BrowsePath(widget, item, title, pickFile: type == 'input_file'),
+          if (item['mountPath'] != null) _destinationField(item),
+          _MountAccess(item),
+        ],
+      );
+    }
     if (type == 'boolean') {
       return SwitchListTile(
         contentPadding: EdgeInsets.zero,
@@ -251,293 +243,54 @@ class _ConfigurationState extends State<Configuration> {
             ],
           ),
         ],
-        heading('Folders and resources'),
-        const Text('A writable mount shares changes with the original files.'),
-        for (final item in data.resources)
-          removable(
-            item,
-            item['type'] == 'file'
-                ? pathField(item, 'Mounted folder')
-                : ListTile(
-                    title: Text(JobOptions.label({'name': item['type']})),
-                    subtitle: const Text('Edit in Advanced settings'),
-                    onTap: advanced,
-                  ),
-            () => data.resources.remove(item),
-          ),
+        const Divider(height: 28),
         Wrap(
-          spacing: 12,
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
+            Text(
+              'Folders · ${data.resources.where((v) => v["type"] == "file").length}',
+              style: strong,
+            ),
             TextButton.icon(
               icon: const Icon(Icons.create_new_folder_outlined),
               label: const Text('Add folder'),
-              onPressed: () => setState(
-                () => data.resources.add({
-                  'type': 'file',
-                  'path': '',
-                  'readOnly': true,
-                }),
-              ),
+              onPressed: () => editMount(),
             ),
+          ],
+        ),
+        for (final item in data.resources)
+          if (item['type'] == 'file')
+            mount(item)
+          else
+            removable(
+              item,
+              ListTile(
+                title: Text(JobOptions.label({'name': item['type']})),
+                subtitle: const Text('Edit in Advanced settings'),
+                onTap: advanced,
+              ),
+              () => data.resources.remove(item),
+            ),
+        if (data.resources.any(
+          (v) => v['type'] == 'file' && v['readOnly'] != true,
+        ))
+          _launchNote(
+            'Writable folders share changes with the original files.',
+            warning: true,
+          ),
+        const Divider(height: 28),
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            const Text('Advanced settings', style: strong),
             TextButton.icon(
               icon: const Icon(Icons.code),
-              label: const Text('Advanced settings'),
+              label: const Text('Edit JSON'),
               onPressed: advanced,
             ),
           ],
-        ),
-      ],
-    );
-  }
-}
-
-class MachinePicker extends StatefulWidget {
-  final Cloud api;
-  final String? project;
-  final List<Json> products;
-  final Json? selected;
-  final String replicas;
-  final ValueChanged<String> onNodes;
-  final ValueChanged<Json?> onSelected;
-  const MachinePicker({
-    super.key,
-    required this.api,
-    required this.project,
-    required this.products,
-    required this.selected,
-    required this.replicas,
-    required this.onNodes,
-    required this.onSelected,
-  });
-  @override
-  State<MachinePicker> createState() => _MachinePickerState();
-}
-
-class _MachinePickerState extends State<MachinePicker> {
-  Map<MachineKey, MachineStatus> statuses = {};
-  Timer? timer;
-  bool checking = false, failed = false;
-  DateTime? checked;
-  int revision = 0;
-  late int? nodes = int.tryParse(widget.replicas);
-  @override
-  void initState() {
-    super.initState();
-    refresh();
-    timer = Timer.periodic(const Duration(minutes: 1), (_) {
-      if (ModalRoute.of(context)?.isCurrent == true) refresh();
-    });
-  }
-
-  @override
-  void dispose() {
-    timer?.cancel();
-    super.dispose();
-  }
-
-  Future<void> refresh() async {
-    if (checking || widget.products.isEmpty) return;
-    setState(() {
-      revision++;
-      checking = true;
-      failed = false;
-      statuses = {};
-      checked = null;
-    });
-    try {
-      final result = await MachineStatus.fetch(
-        widget.api,
-        widget.project,
-        widget.products,
-      );
-      if (!mounted) return;
-      statuses = result;
-      checked = DateTime.now();
-    } catch (_) {
-      failed = true;
-    } finally {
-      if (mounted) setState(() => checking = false);
-    }
-  }
-
-  MachineStatus status(Json p) =>
-      statuses[machineKey(p)] ?? const MachineStatus(Capacity.unknown);
-  Color color(Capacity c) => switch (c) {
-    Capacity.available => sea,
-    Capacity.busy => const Color(0xff925000),
-    Capacity.full || Capacity.maintenance => const Color(0xffa52b38),
-    Capacity.unknown => const Color(0xff526377),
-  };
-  @override
-  Widget build(BuildContext context) {
-    final p = widget.selected;
-    String group(Json option) {
-      final key = machineKey(option);
-      final model = option['gpuModel'];
-      final mig = (option['fraction']?['denominator'] ?? 1) > 1;
-      return '${key.$1} / ${key.$2}${model is String && model.isNotEmpty ? ' · $model' : ''}${mig ? ' · MIG' : ''}';
-    }
-
-    final families = widget.products.map(group).toSet().toList()..sort();
-    final family = p == null ? null : group(p);
-    final variants = widget.products
-        .where((v) => family == null || group(v) == family)
-        .toList();
-    final gpus = family == null || !variants.any((v) => (v['gpu'] ?? 0) > 0)
-        ? <int>[]
-        : (variants.map((v) => (v['gpu'] ?? 0) as int).toSet().toList()
-            ..sort());
-    final sliced = (p?['fraction']?['denominator'] ?? 1) > 1;
-    final report = p == null ? null : status(p);
-    final checkedAt = checked == null
-        ? ''
-        : TimeOfDay.fromDateTime(checked!).format(context);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        DropdownButtonFormField<String>(
-          key: ValueKey(('family', family)),
-          initialValue: family,
-          isExpanded: true,
-          decoration: const InputDecoration(labelText: 'Machine type'),
-          items: [
-            for (final f in families)
-              DropdownMenuItem(
-                value: f,
-                child: Text(f, overflow: TextOverflow.ellipsis),
-              ),
-          ],
-          onChanged: (f) {
-            final choices = widget.products.where((v) => group(v) == f);
-            final same = choices.where((v) => v['gpu'] == p?['gpu']);
-            widget.onSelected(same.firstOrNull ?? choices.first);
-          },
-        ),
-        if (gpus.isNotEmpty) ...[
-          const SizedBox(height: 14),
-          DropdownButtonFormField<int>(
-            key: ValueKey(('gpu', family, p?['gpu'])),
-            initialValue: p?['gpu'] ?? 0,
-            isExpanded: true,
-            decoration: InputDecoration(
-              labelText: sliced ? 'MIG slices per node' : 'GPUs per node',
-            ),
-            items: [
-              for (final n in gpus)
-                DropdownMenuItem(value: n, child: Text('$n')),
-            ],
-            onChanged: (n) => widget.onSelected(
-              variants.firstWhere((v) => (v['gpu'] ?? 0) == n),
-            ),
-          ),
-        ],
-        const SizedBox(height: 14),
-        DropdownButtonFormField<Json>(
-          key: ObjectKey(p),
-          initialValue: p,
-          isExpanded: true,
-          decoration: const InputDecoration(labelText: 'Compute product'),
-          items: [
-            for (final option in variants)
-              DropdownMenuItem(
-                value: option,
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        "${option['category']['provider']} / ${option['category']['name']} / ${option['name']}",
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Text(
-                      checking ? '…' : status(option).capacity.label,
-                      style: TextStyle(
-                        color: color(status(option).capacity),
-                        fontWeight: FontWeight.w600,
-                        fontSize: 13,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-          ],
-          onChanged: widget.onSelected,
-        ),
-        const SizedBox(height: 14),
-        TextFormField(
-          initialValue: widget.replicas,
-          keyboardType: TextInputType.number,
-          onChanged: (v) {
-            widget.onNodes(v);
-            setState(() => nodes = int.tryParse(v));
-          },
-          decoration: const InputDecoration(
-            labelText: 'Number of nodes',
-            hintText: '1',
-          ),
-        ),
-        const SizedBox(height: 12),
-        panel(
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 6, 8, 12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        checking
-                            ? 'Checking availability…'
-                            : failed
-                            ? 'Availability check failed'
-                            : report == null
-                            ? 'Machine availability'
-                            : '${report.capacity.label}  ·  ${p!['name']}',
-                        style: TextStyle(
-                          color: report == null ? navy : color(report.capacity),
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ),
-                    if (checked != null)
-                      Text(
-                        checkedAt,
-                        style: Theme.of(context).textTheme.bodySmall,
-                      ),
-                    IconButton(
-                      onPressed: checking ? null : refresh,
-                      tooltip: 'Refresh availability',
-                      icon: const Icon(Icons.refresh, size: 20),
-                    ),
-                  ],
-                ),
-                if (report != null && !checking) Text(report.guidance(nodes)),
-                if (report == null && !checking)
-                  const Text(
-                    'Choose a machine to see the queue status and total resources.',
-                  ),
-                if (p != null && hardware(p, 1).isNotEmpty) ...[
-                  const Divider(height: 20),
-                  Text('Per node   ${hardware(p, 1)}'),
-                  if ((nodes ?? 0) > 1)
-                    Text(
-                      'Total for $nodes nodes   ${hardware(p, nodes!)}',
-                      style: const TextStyle(fontWeight: FontWeight.w600),
-                    ),
-                ],
-                if (p != null && (nodes ?? 0) > 0)
-                  VisibleQueue(
-                    key: ValueKey(revision),
-                    api: widget.api,
-                    project: widget.project,
-                    machine: machineKey(p),
-                    nodes: nodes!,
-                  ),
-              ],
-            ),
-          ),
         ),
       ],
     );

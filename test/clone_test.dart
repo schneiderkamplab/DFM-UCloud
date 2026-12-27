@@ -108,10 +108,12 @@ void main() {
       await tap('Full');
       await tap('Enable debugging');
       await tap('Enable debugging');
+      await tap('Edit');
       await tap('Read only');
+      await tap('Save folder');
       await tap('Review launch');
       expect(api.creates, isEmpty);
-      await tap('Confirm');
+      await tap('Start job');
       expect(find.text('Start a duplicate job?'), findsOneWidget);
       await tap('Cancel');
       final spec = api.creates.single;
@@ -207,7 +209,7 @@ void cloneSubmissionTests() {
           expect(find.textContaining('Hostname · $host'), findsOneWidget);
         }
         expect(api.creates, isEmpty);
-        await tap('Confirm');
+        await tap('Start job');
         expect(api.creates, hasLength(1));
         await tap('Confirm');
         expect(api.creates, hasLength(2));

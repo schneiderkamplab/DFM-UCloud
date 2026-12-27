@@ -38,6 +38,8 @@ class AppleCall {
 }
 
 class RequestClient {
+  final bool model;
+  RequestClient({this.model = false});
   final _client = appleTransport
       ? null
       : (HttpClient()..connectionTimeout = const Duration(seconds: 12));
@@ -70,7 +72,7 @@ class RequestClient {
     final call = AppleCall();
     _requests.add(call);
     try {
-      final data = await call.send('http', {
+      final data = await call.send(model ? 'model' : 'http', {
         'url': uri.toString(),
         'headers': headers,
         'body': body,

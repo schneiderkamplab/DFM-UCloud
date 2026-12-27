@@ -215,19 +215,16 @@ class _TerminalViewportState extends State<TerminalViewport> {
 }
 
 class KeyBar extends StatelessWidget {
-  final Terminal terminal;
+  final ShellTerminal terminal;
   const KeyBar(this.terminal, {super.key});
   static const keys = {
-    'Ctrl+B': '\x02',
-    'Ctrl+C': '\x03',
+    'Enter': '\r',
     'Esc': '\x1b',
     'Tab': '\t',
-    'Ctrl+D': '\x04',
     '←': '\x1b[D',
     '↑': '\x1b[A',
     '↓': '\x1b[B',
     '→': '\x1b[C',
-    'Enter': '\r',
   };
   @override
   Widget build(BuildContext context) => SizedBox(
@@ -240,22 +237,44 @@ class KeyBar extends StatelessWidget {
           onPressed: () => FocusManager.instance.primaryFocus?.unfocus(),
           icon: const Icon(Icons.keyboard_hide),
         ),
-        if (terminal case final ShellTerminal shell)
-          ValueListenableBuilder<bool>(
-            valueListenable: shell.ctrl,
-            builder: (_, active, _) => TextButton(
-              style: active
-                  ? TextButton.styleFrom(
-                      backgroundColor: Theme.of(context).colorScheme.primary,
-                      foregroundColor: Theme.of(context).colorScheme.onPrimary,
-                    )
-                  : null,
-              onPressed: () => shell.ctrl.value = !shell.ctrl.value,
-              child: const Text('Ctrl'),
-            ),
+        for (final key in ShellModifier.values)
+          ValueListenableBuilder<Set<ShellModifier>>(
+            valueListenable: terminal.modifiers,
+            builder: (_, selected, _) {
+              final active = selected.contains(key);
+              final label = switch (key) {
+                ShellModifier.shift => 'Shift',
+                ShellModifier.ctrl => 'Ctrl',
+                ShellModifier.meta => 'Meta',
+              };
+              return Semantics(
+                selected: active,
+                hint: key == ShellModifier.meta
+                    ? 'Option or Alt · Terminal Meta modifier'
+                    : null,
+                child: TextButton(
+                  style: TextButton.styleFrom(
+                    minimumSize: const Size(48, 40),
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    backgroundColor: active
+                        ? Theme.of(context).colorScheme.primary
+                        : null,
+                    foregroundColor: active
+                        ? Theme.of(context).colorScheme.onPrimary
+                        : null,
+                  ),
+                  onPressed: () => terminal.toggle(key),
+                  child: Text(label),
+                ),
+              );
+            },
           ),
         for (final e in keys.entries)
           TextButton(
+            style: TextButton.styleFrom(
+              minimumSize: const Size(44, 40),
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+            ),
             onPressed: () => terminal.textInput(e.value),
             child: Text(e.key),
           ),

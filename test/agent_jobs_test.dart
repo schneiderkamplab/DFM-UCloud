@@ -84,11 +84,11 @@ void main() {
         await t.pumpAndSettle();
       }
 
-      await tap('Machine type');
-      await tap('ucloud / gpu · NVIDIA B200');
-      await t.tap(find.byType(DropdownButtonFormField<int>));
-      await t.pumpAndSettle();
-      await tap('4');
+      await tap('Compare machines');
+      await tap('GPU');
+      await tap('ucloud / gpu / B200-4');
+      expect(selected, isNull);
+      await tap('Use machine');
       expect(selected?['name'], 'B200-4');
       expect(find.textContaining('8 GPUs'), findsOneWidget);
       await t.pumpWidget(const SizedBox());
@@ -246,7 +246,7 @@ void main() {
         expect(find.textContaining('Approve agent job'), findsOneWidget);
         expect(api.jobs, isEmpty);
         active = clone;
-        await t.tap(find.text('Confirm'));
+        await t.tap(find.text('Start job'));
         await t.pumpAndSettle();
         if (clone) {
           expect(api.jobs.single['specification']['name'], 'Agent test');

@@ -5,32 +5,92 @@ description: Find current jobs, inspect resource use and open the correct worksp
 ---
 # Dashboard and workspace navigation
 
+Use the workspace name in the sidebar or navigation drawer to search by name or project ID. The current workspace appears first. From Dashboard, choosing a workspace opens its Overview. Inside a workspace the app keeps the current tab when available. Job and grant editors stay in their own workspace while open.
+
+**Tools and access** groups device and security controls. The pinned **Account** row shows the signed-in user and opens workspace role details, token management where available, and sign-out. Signing out leaves local SSH keys and running jobs alone.
+
 Dashboard opens after sign-in. It combines your personal workspace and accessible projects. Agent access has its own [explicit workspace selection](agents.md).
 
-- Click **Running** or **Queued** to filter jobs. Select the same tile again to reset. **Mine** limits the list to your account. The totals cover all visible workspaces.
-- Search for a job name, ID, app, machine, project, owner or public IP. Use the density button above the list for compact rows. Owner and job ID distinguish identical names.
-- Click a job to open it directly in its own project. Back retains the dashboard filters. On desktop, click the project name to open its overview.
-- Click **Near limit** to inspect allocations at or above 90% usage. The tile counts allocations. Choose a row to see the workspace balances. **Workspaces** includes projects with no active jobs.
-- Use the sidebar workspace picker to set the context for Overview, Jobs, Allocations, Members and Start app. The launch form and confirmation show the target. Review does not submit a job.
-- Job details show connections, rank controls for multi-node runs and available telemetry. Select CPU, Memory, GPU usage or GPU memory above the charts. Combine filters to see multiple groups, or select All to restore every chart. GPU options appear when the provider supplies data. Changing the filter keeps the live stream and sample history intact. Expand Recent output for logs. Open web interface requests a fresh web session.
+- Use **All workspaces** to narrow the dashboard without switching the sidebar workspace. The list icon opens the workspace directory, including projects with no active jobs.
+- Choose **Running**, **Queued** or **All**. Counts reflect the scope, **Mine** and search. Search by job name, ID, app, machine, project, owner or public IP. The density button switches between compact and expanded rows.
+- Select a job to open it in its own project. Back retains the filters. Expand the row for technical details and a link to the workspace.
+- Select an allocation warning to inspect balances at or above 90% usage. An incomplete check is shown separately.
+- **Start app** on the dashboard asks where to run the job before opening setup. Inside a workspace it uses that workspace. Review does not submit a job.
+- Running rows offer **SSH** and **Web** when the job advertises the respective connection. Both open the same settings as job details. Opening settings does not start a connection.
+- **Web** lets you choose the in-app or default browser and, when available, an interface and rank. Choosing **Open** requests a fresh session and launches the browser. The default browser is initially selected. Successful opens remember the browser and interface for this account and job on this device. Session links are never saved in preferences. Windows supports one in-app browser window at a time.
+
+## Workspace Overview
+
+The workspace strip shows the last update or an incomplete check. Overview shows up to five active jobs. Choose the name or **Details ›** to open a job. **Addresses** expands copy controls for a running job. **Queue info** compares visible requests in this workspace without predicting queue position. **Clone** opens the editable configuration. Choose **All jobs ›** for the full list or **View past jobs & rerun** to go straight to history.
+
+The three allocations with the highest usage fractions appear beside jobs on wide windows and below them on narrow screens. Remaining amounts are quota minus recorded usage in the provider’s units. Actual availability can differ. Usage at or above 90% is highlighted. **View all ›** opens Allocations.
+
+## Project members
+
+Choose a project and open **Members**. The project card explains your role. The list shows the principal investigator first, then admins and members. Search by username or role. The counts reflect the search. **All** includes the principal investigator.
+
+In a project where you are PI or admin, choose **Invite member**, enter a UCloud username and review the recipient and project before sending. **Manage** lets you review a role change or remove someone from the project. Each change requires its own confirmation. You cannot change your own role or the principal investigator’s access here.
+
+## Allocations and grant applications
+
+Overview and Allocations use the same cards. Search by resource or provider and use **All**, **Near limit** (at least 90% used) or **Unknown** (missing quota or usage). A missing percentage has no progress bar. At-limit and over-limit amounts appear in red.
+
+Open **Allocations → Apply for resources** in a personal workspace or an existing project where you are PI or admin. Choose 1, 3, 6, 12 or 24 months from the start of the current UTC month, or choose custom dates. The default is three months. Select one or more grant givers. Enter amounts under the relevant providers for the entire period, including at least one resource per selected giver. Leave unused amounts blank. Collapsing a provider preserves its entries.
+
+Complete the questions listed for each selected grant giver. Optional questions are labelled. The footer shows how many resources and outstanding required answers you have. Review takes you to the first missing answer. Drafts are held only while the screen is open.
+
+**Review application** shows the account, workspace, dates, requested resources and answers. Use **Back to edit** or **Submit application**. Submission requests a grant and approval is separate. If the result is unconfirmed, check sent applications before repeating. The offline demo simulates submission. Creating a new project or editing existing applications is outside this flow.
+
+## Job details
+
+Open **Connection details** beneath SSH and Web. Use the copy icon beside the SSH endpoint, complete SSH command, individual public IP, app ports or firewall rules. The command uses the validated address and port and starts a plain SSH connection when run. Copying does not run it.
+
+The **Web address** icon opens a confirmation dialog. Choose the interface and rank if needed. **Create and copy** requests a fresh private session and copies the validated HTTPS link without opening a browser. Treat the clipboard contents as private. Cancel to leave the clipboard unchanged. The offline demo cannot create a session.
+
+Choose a rank on multi-node jobs. Combine **CPU**, **Memory**, **GPU usage** and **GPU memory** filters, or choose **All**. The GPU panel appears when samples include GPU data. Compute and memory charts share the same timeline for the selected rank.
+
+- The summary shows the minimum and maximum compute percentages and summed GPU memory usage. Memory is measured in GiB. The upper chart label shows the scale, not device capacity.
+- **Expand per GPU** draws individual lines with the same device colors on both charts. Select a GPU to highlight it and read its values. Select again to restore the aggregates. **Collapse to summary** returns to the range and total. The app remembers the view for the job and account on this device.
+- Missing readings leave gaps in the affected aggregate. The reporting count compares complete pairs with the GPU columns seen in the retained samples.
+- **Recent output** expands to show logs. **Manage job** separates cloning and confirmed stop actions from connection controls.
 
 On Mac, use ⌘1 for Dashboard, ⌘2 for workspace Jobs, ⌘F to search and ⌘R to refresh. Narrow layouts use the navigation drawer.
 
+## Workspace Jobs
+
+**Active** combines **Running** and **Queued**. Tab counts cover the workspace. The heading reflects the filtered results. Use the same job controls as Overview. Switching between active and past jobs retains their separate searches and the loaded history pages.
+
+## Start, clone and review
+
+**Start app** opens **App → Configure → Review**. Choose a recent app in the destination workspace, search by name or enter an exact `app:version`. **Change version** reloads application parameters and retains the machine, time, job name, SSH and mounts. **Change app** asks before discarding the draft.
+
+**Compare machines** filters by provider, hardware class and model. Select a row to inspect per-node hardware, totals and the visible workspace queue. **Use machine** applies it. Capacity does not guarantee a start time. Estimates assume the full duration, catalog price and reported billing period. Balances use the matching provider and category. They may change before the job starts. GPU model and count depend on the catalog. A separate GPU memory field is absent from the reference compute schema.
+
+**Clone** and **Review & rerun** open the same editor with inherited values. New folders added with **Add folder** default to read and write access. Existing mounts retain their permissions. Review exclusive bindings and unlisted drives. The drive list cannot establish whether a particular path still exists. **Edit** on the review page returns to the corresponding section. Only **Start job** submits a request. Duplicate requests need separate confirmation. When the result is uncertain, check Jobs before attempting another launch.
+
+## Folders and advanced settings
+
+In **Configure → Folders and app settings**, choose **Add folder**, then **Browse folders**. Choose a drive and open subfolders. **Use folder** selects the current directory. At a drive root the action is **Use entire drive**. **Load more** requests the next page. Filtering searches loaded entries only. App inputs that require a file can use **Browse files**.
+
+You can also select a drive and type the path. If drive names cannot be loaded, enter the absolute UCloud path. Choose **Read & write** or **Read only** and optionally set the path inside the job. **Save folder** updates the draft. Removing a mount only removes the reference from that draft.
+
+Choose **Edit JSON** to work on **Parameters** and **Resources**. Switch tabs without losing edits. **Format** indents the current section, **Restore section** restores its initial content and **Discard edits** abandons both tabs. **Apply to draft** validates and replaces both sections together. Review the destination and permissions before starting the job.
+
 ## Rerun a past job
 
-In the target workspace open **Jobs → Past**. Search loaded pages by name, ID, app, machine or outcome. Choose **Load older jobs** for earlier runs. Select a completed, failed or expired job to open **Review & rerun**. Active and suspended jobs stay outside history.
+In the target workspace open **Jobs → Past**. Search loaded pages by name, ID, app, machine or outcome. Filter by **Completed**, **Failed** or **Expired**. Choose **Load older jobs** for earlier runs. Expand **Settings** to retrieve the source configuration and inspect folders, machine, duration, SSH, parameter names and excluded bindings. Open the editable review for full parameter values. The client checks the source again before opening the draft. Select a completed, failed or expired job to open **Review & rerun**. Active and suspended jobs stay outside history.
 
-Check the app version, machine, number of nodes, duration, name, hostname, SSH, startup inputs and folders. Use Advanced settings for structured inputs. Recheck writable folders because they still point to the source paths. Exclusive bindings such as public IPs are listed as exclusions. If the machine is unavailable, choose a replacement. **Review launch** shows the target workspace and draft. **Cancel** returns to editing. Only **Confirm** submits a new job. Running processes and filesystem snapshots are not restored.
+Check the app version, machine, number of nodes, duration, name, hostname, SSH, startup inputs and folders. Use Advanced settings for structured inputs. Recheck writable folders because they still point to the source paths. Exclusive bindings such as public IPs are listed as exclusions. If the machine is unavailable, choose a replacement. **Review launch** shows the target workspace and draft. **Cancel** returns to editing. Only **Start job** submits a new job. Running processes and filesystem snapshots are not restored.
 
 The dashboard loads up to three workspaces concurrently. It checks for refresh every 45 seconds when visible and reloads after at least two minutes. Workspace views refresh every 45 seconds. During refresh, data from previous successful reads may still be visible. A plus indicates incomplete totals and a dash indicates no confirmed count. Open the incomplete indicator for affected workspaces. Queue counts only cover jobs visible to your account.
 
 ## Job controls and alerts
 
-Open a job and choose **Stop job** or **Cancel queued job**. Check the workspace and numeric ID, especially if several jobs have the same name. The app checks again after confirmation. A submitted stop can take time to appear. Refresh before considering another request.
+Open a job and choose **Stop job** or **Cancel queued job**. Check the workspace and numeric ID, especially if several jobs have the same name. The app checks again after confirmation. A submitted stop can take time to appear. If the response is lost, **Check job** reads the latest state without sending another stop. Agent requests identify their origin and request reference. A queued job that starts before confirmation requires a fresh review.
 
-Select the service status row for ongoing and upcoming [SDU events](https://status.cloud.sdu.dk/). The dashboard uses the public page’s own sections and time labels. It checks every five minutes while visible. Use **Refresh** in the event dialog for a new check.
+Select the service status row for ongoing and upcoming [SDU events](https://status.cloud.sdu.dk/). Ongoing and upcoming items appear separately. Explicitly zoned ISO timestamps use local time. Other periods retain the published label. A failed refresh marks the last successful results as stale. It checks every five minutes while visible. Use **Refresh** in the event dialog for a new check.
 
-Enable **System alerts** in the sidebar or navigation drawer and allow operating system notifications. On iOS, if access was denied, tap **Open notification settings**, allow notifications and turn on **System alerts** again. This device remembers the choice per account. The client reads your existing UCloud email preferences for each incoming notification batch. Change the subscriptions in UCloud. Alerts use generic labels and omit job names and messages. The stream needs a connected client and may pause when the operating system suspends the app. It has no history replay. UCloud may suppress events or send some categories only by email.
+Open **System alerts** to inspect device authorization and live delivery. **Check preferences** reads your email settings without enabling notifications. Choose **Enable system alerts** to request permission. On iOS, if access was denied, tap **Open notification settings**, allow notifications and turn on **System alerts** again. This device remembers the choice per account. The client reads your existing UCloud email preferences for each incoming notification batch. Change the subscriptions in UCloud. Alerts use generic labels and omit job names and messages. The stream needs a connected client and may pause when the operating system suspends the app. It has no history replay. UCloud may suppress events or send some categories only by email.
 
 ## SSH and tmux
 
@@ -44,7 +104,7 @@ With [Open tmux windows as tabs in the attaching window](https://iterm2.com/docu
 
 ### Remembered settings
 
-On this device, UCloud restores the last terminal app and connection mode used by your account. **Continue** into the embedded client, a successful external handoff or **Copy command** saves the selection. **Close** discards unused edits. Selecting a job never connects automatically. If iTerm2 is unavailable, the dialog offers standard tmux in Terminal.
+On this device, UCloud restores the terminal app, mode and tmux name for this account and job. New jobs inherit the account’s last app and mode with their own suggested session name. The embedded client saves the selection on connection and waits for a pane in control mode. Opening login, browsing sessions and cancelling leave it unchanged. An external handoff or **Copy command** also saves the launcher choice. **Close** discards unused edits. Selecting a job never connects automatically. If iTerm2 is unavailable, the dialog offers standard tmux in Terminal.
 
 Each job has its own tmux name. UCloud remembers up to 64 custom names per account. Returning to the suggested name removes that override. Preview sessions ignore these settings.
 
@@ -58,20 +118,22 @@ For external SSH on Linux, **System terminal** tries x-terminal-emulator, GNOME 
 
 ### Embedded SSH on all five platforms
 
-Choose **Embedded terminal** and select plain SSH, standard tmux, or **tmux -CC**. Use **Continue** to review the address and enter the SSH username and authentication method. These are SSH credentials, separate from UCloud sign-in. On first connection verify the SHA-256 host fingerprint independently. A changed key blocks the connection. **Forget host and saved key** deletes both for the endpoint.
+Choose **Embedded terminal** and select plain SSH, standard tmux, or **tmux -CC**. Use **Continue to login** to review the address and enter the SSH username and authentication method. These are SSH credentials, separate from UCloud sign-in. On first connection verify the SHA-256 host fingerprint independently. A changed key blocks the connection. **Forget host and saved key** deletes both for the endpoint.
 
 You can paste an OpenSSH or PEM key and optionally save it in device secure storage. Clear the clipboard after import. Passwords and key passphrases are never saved. A key-authenticated tmux connection can retry once after an interruption while the screen is open. To reconnect manually, use the same session name.
 
 - Set minimum columns and rows before connecting. Defaults are 80×24. The saved ranges are 40–300 columns and 12–120 rows.
 - On a touch screen tap to type, pinch to zoom and drag to pan. Continue dragging at the vertical edge to reach scrollback. Hold to find the cursor or double-tap to reset the view. Scroll the key bar sideways for arrows, Escape, Tab and control keys.
-- With either embedded tmux mode, keep the suggested name or enter your own. On the SSH login screen, **Connect** joins or creates the named session. **Browse existing tmux sessions** authenticates and lists sessions on the remote account in order of last activity. Tap a session to attach over a new SSH connection. Cancel to return to the name-based option. The picker uses session IDs and never creates a replacement for a missing session.
-- For standard tmux, including when you type `tmux` after plain SSH login, the menu sends default Ctrl+B shortcuts. Use it only once tmux is running. The **Ctrl+B** key beside Ctrl also works directly with the terminal.
-- In [tmux control mode](https://github.com/tmux/tmux/wiki/Control-Mode), open the pane menu and choose **New window**, **Split left/right**, **Split top/bottom**, navigation, pane zoom or detach. Choosing a pane also changes the active tmux window and pane for other clients attached to that session.
+- On iOS and Android, tap **Shift**, **Ctrl** or **Meta** before the next key. Combine modifiers or tap a highlighted modifier again to cancel it. For Ctrl+C tap **Ctrl**, then **c**. Option and Meta share the same key. Meta prefixes ordinary characters with Escape and uses the terminal Alt modifier for arrows. Local operating system shortcuts stay local.
+- **Enter** sends carriage return. **Shift+Enter** and **Ctrl+J** send line feed for programs that support multiline input. The remote program determines the effect. Shift+Tab sends reverse Tab.
+- With either embedded tmux mode, keep the suggested name or enter your own. On the SSH login screen, **Connect** joins or creates the named session. **Browse existing tmux sessions** authenticates and lists sessions on the remote account in order of last activity. The picker shows recent activity, window count, attached clients and **Last used** for the last embedded connection. Names outside the supported command syntax are matched by digest only in a fresh session list. Tap a session to attach over a new SSH connection or choose **New session**. Cancel to return to the name-based option. The picker uses session IDs and never creates a replacement for a missing session.
+- For standard tmux, including when you type `tmux` after plain SSH login, the menu sends default Ctrl+B shortcuts. Use it only once tmux is running. On mobile tap **Ctrl**, then **b** to send the prefix.
+- In [tmux control mode](https://github.com/tmux/tmux/wiki/Control-Mode), use the window strip and **+** button or open the pane menu and choose **New window**, **Split left/right**, **Split top/bottom**, navigation, pane zoom or detach. Choosing a pane also changes the active tmux window and pane for other clients attached to that session.
 - In the embedded control client, press **Ctrl+B**, release, then press lowercase **c** for a new window. Use **n** or **p** for next or previous window, **0–9** for a window number, **%** or **"** to split, **o** or arrows to move between panes, **z** to zoom a pane, and **d** to detach. Esc cancels the prefix and a second Ctrl+B sends a literal Ctrl+B. Use standard **tmux** for server-defined bindings and the full command prompt. Split panes can be smaller than the full session grid. Zooming leaves the remote grid unchanged.
 
 ### SSH keys on all devices
 
-For transfers update **both devices to 1.0.6 or later**. Start in **SSH keys** in the sidebar. **Generate device key** creates a P-256 identity on Apple devices or Ed25519 elsewhere. You can also use an unencrypted OpenSSH RSA-4096, OpenSSH Ed25519 or ECDSA PEM private key. Use an external client for passphrase-protected keys.
+For transfers update **both devices to 1.0.6 or later**. Start in **SSH keys** in the sidebar or **Connect another device → Send or receive a key**. Saved keys appear first. Registration is shown as unchecked until confirmed here. **Key options** removes a local key separately from registration. **Generate device key** creates a P-256 identity on Apple devices or Ed25519 elsewhere. You can also use an unencrypted OpenSSH RSA-4096, OpenSSH Ed25519 or ECDSA PEM private key. Use an external client for passphrase-protected keys.
 
 1. Choose **Receive SSH key** on the destination. Keep the public pairing code and pairing ID visible.
 2. On the source choose **Send SSH key** on a saved key. On a desktop you can instead choose **Send key file** and pick the private file without saving a second local copy.
@@ -82,7 +144,7 @@ For transfers update **both devices to 1.0.6 or later**. Start in **SSH keys** i
 
 The transfer limit is 8 KiB. Large codes repeat. Watch the frame count and use Slow, Pause or the frame arrows on the sender as needed. Each code closes after 150 seconds. The receiver expires after three minutes and accepts one opening attempt. Pair again if interrupted.
 
-Select **Embedded terminal → Continue → Private key** and check **SSH identity**. A single device key is suggested unless a host key credential is already saved. Check the server’s own fingerprint separately. Tap **Ctrl** once and type a letter for a control chord, or tap **Ctrl** again to cancel. This works in the embedded terminal on iOS and Android. The web interface has its own keyboard.
+Select **Embedded terminal → Continue to login → Private key** and check **SSH identity**. A single device key is suggested unless a host key credential is already saved. Check the server’s own fingerprint separately. The web interface has its own keyboard.
 
 Saved device identities survive sign-out. **Delete local key** removes that local copy. To revoke access, remove the public key in UCloud and check the affected hosts. Every copy of the same key shares its authorization.
 

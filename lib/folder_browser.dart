@@ -1,0 +1,345 @@
+part of 'main.dart';
+
+class _FolderBrowser extends StatefulWidget {
+  final Configuration config;
+  final bool pickFile;
+  const _FolderBrowser(this.config, {this.pickFile = false});
+  @override
+  State<_FolderBrowser> createState() => _FolderBrowserState();
+}
+
+class _FolderBrowserState extends State<_FolderBrowser> {
+  String path = '', filter = '';
+  String? next;
+  int revision = 0;
+  bool loading = false, failed = false;
+  final seen = <String>{};
+  final entries = <String, bool>{};
+
+  Future<void> open(String target, {bool more = false}) async {
+    final ticket = ++revision;
+    setState(() {
+      if (!more) {
+        path = target;
+        filter = '';
+        next = null;
+        entries.clear();
+        seen.clear();
+      }
+      loading = target.isNotEmpty;
+      failed = false;
+    });
+    if (target.isEmpty) return;
+    try {
+      final page = await widget.config.api.request(
+        'files/browse',
+        project: widget.config.project,
+        query: {'path': target, 'itemsPerPage': '100', 'next': ?next},
+      );
+      if (!mounted || ticket != revision) return;
+      final String? cursor = page['next'];
+      if (cursor != null && cursor.isNotEmpty && seen.contains(cursor)) {
+        throw const FormatException();
+      }
+      final items = <String, bool>{};
+      for (final file in rows(page['items'])) {
+        final id = file['id'], type = file['status']?['type'];
+        if (id is! String || !id.startsWith('$target/')) continue;
+        final name = id.substring(target.length + 1);
+        if (name.isEmpty || name.contains('/') || name == '.' || name == '..') {
+          continue;
+        }
+        if (type == 'DIRECTORY' || (widget.pickFile && type == 'FILE')) {
+          items[id] = type == 'DIRECTORY';
+        }
+      }
+      entries.addAll(items);
+      next = cursor == '' ? null : cursor;
+      if (next != null) seen.add(next!);
+    } catch (_) {
+      if (mounted && ticket == revision) failed = true;
+    } finally {
+      if (mounted && ticket == revision) setState(() => loading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final config = widget.config;
+    final drives = config.drives;
+    final root = path.isEmpty;
+    final options = root
+        ? {for (final id in drives.keys) '/$id': true}
+        : entries;
+    String label(String key) =>
+        root ? drives[key.substring(1)]! : key.split('/').last;
+    final keys =
+        options.keys
+            .where((id) => label(id).toLowerCase().contains(filter))
+            .toList()
+          ..sort((a, b) => label(a).compareTo(label(b)));
+    final parts = path.split('/').skip(1).toList();
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(widget.pickFile ? 'Choose file' : 'Browse folders'),
+      ),
+      body: SafeArea(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 760),
+            child: Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(config.workspace, style: strong),
+                      if (!root)
+                        ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          leading: const Icon(Icons.arrow_upward),
+                          title: Text(
+                            [
+                              drives[parts.first] ?? parts.first,
+                              ...parts.skip(1),
+                            ].join(' / '),
+                          ),
+                          subtitle: const Text('Up one level'),
+                          onTap: () =>
+                              open(path.substring(0, path.lastIndexOf('/'))),
+                        ),
+                      TextField(
+                        key: ValueKey(path),
+                        decoration: InputDecoration(
+                          prefixIcon: const Icon(Icons.search),
+                          labelText: root
+                              ? 'Filter drives'
+                              : 'Filter loaded items',
+                        ),
+                        onChanged: (v) =>
+                            setState(() => filter = v.toLowerCase()),
+                      ),
+                    ],
+                  ),
+                ),
+                if (loading) const LinearProgressIndicator(),
+                Expanded(
+                  child: ListView.builder(
+                    key: ValueKey(path),
+                    itemCount: keys.length + 1,
+                    itemBuilder: (context, j) {
+                      if (j == keys.length) {
+                        return Padding(
+                          padding: const EdgeInsets.all(16),
+                          child: Column(
+                            children: [
+                              if (failed) ...[
+                                const Text(
+                                  'Could not list this folder. You can also enter its path manually.',
+                                ),
+                                TextButton(
+                                  onPressed: () => open(path, more: true),
+                                  child: const Text('Retry'),
+                                ),
+                              ] else if (!loading) ...[
+                                if (keys.isEmpty)
+                                  Text(
+                                    root
+                                        ? 'No matching drives.'
+                                        : widget.pickFile
+                                        ? 'No matching items.'
+                                        : 'No subfolders found.',
+                                  ),
+                                if (next != null)
+                                  TextButton(
+                                    onPressed: () => open(path, more: true),
+                                    child: const Text('Load more'),
+                                  ),
+                              ],
+                            ],
+                          ),
+                        );
+                      }
+                      final key = keys[j], folder = options[key]!;
+                      return ListTile(
+                        leading: Icon(
+                          root
+                              ? Icons.storage
+                              : folder
+                              ? Icons.folder_outlined
+                              : Icons.insert_drive_file_outlined,
+                          color: blue,
+                        ),
+                        title: Text(label(key)),
+                        subtitle: root
+                            ? Text('Drive ${key.substring(1)}')
+                            : null,
+                        trailing: folder
+                            ? const Icon(Icons.chevron_right)
+                            : null,
+                        onTap: () =>
+                            folder ? open(key) : Navigator.pop(context, key),
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+      bottomNavigationBar: root || widget.pickFile
+          ? null
+          : _launchFooter(
+              path,
+              FilledButton(
+                onPressed: loading || failed
+                    ? null
+                    : () => Navigator.pop(context, path),
+                child: Text(
+                  parts.length == 1 ? 'Use entire drive' : 'Use folder',
+                ),
+              ),
+            ),
+    );
+  }
+}
+
+class _MountEditor extends StatefulWidget {
+  final Configuration config;
+  final Json? existing;
+  const _MountEditor(this.config, this.existing);
+  @override
+  State<_MountEditor> createState() => _MountEditorState();
+}
+
+class _MountEditorState extends State<_MountEditor> {
+  late Json item = {
+    'type': 'file',
+    'path': '',
+    'readOnly': false,
+    ...?widget.existing,
+  };
+  String? error;
+  void save() {
+    try {
+      JobOptions.checkPath(item, 'mounted folder');
+      if (item['mountPath'] == '') item.remove('mountPath');
+      Navigator.pop(context, item);
+    } on Problem catch (e) {
+      setState(() => error = e.text);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(
+      title: Text(widget.existing == null ? 'Add folder' : 'Edit folder'),
+    ),
+    body: _launchBody([
+      _launchCard(widget.config.workspace, [
+        _BrowsePath(widget.config, item, 'Mounted folder'),
+        const SizedBox(height: 14),
+        _destinationField(item),
+        const SizedBox(height: 12),
+        _MountAccess(item),
+        if (error != null) _launchNote(error!, warning: true),
+      ]),
+      if (widget.existing != null)
+        TextButton.icon(
+          onPressed: () => Navigator.pop(context, <String, dynamic>{}),
+          icon: const Icon(Icons.remove_circle_outline),
+          label: const Text('Remove mount'),
+        ),
+    ]),
+    bottomNavigationBar: _launchFooter(
+      'Draft only',
+      FilledButton(onPressed: save, child: const Text('Save folder')),
+    ),
+  );
+}
+
+class _MountAccess extends StatefulWidget {
+  final Json item;
+  const _MountAccess(this.item);
+  @override
+  State<_MountAccess> createState() => _MountAccessState();
+}
+
+class _MountAccessState extends State<_MountAccess> {
+  @override
+  Widget build(BuildContext context) => Wrap(
+    spacing: 8,
+    children: [
+      for (final readOnly in [false, true])
+        ChoiceChip(
+          showCheckmark: false,
+          label: Text(readOnly ? 'Read only' : 'Read & write'),
+          selected: (widget.item['readOnly'] == true) == readOnly,
+          onSelected: (_) => setState(() => widget.item['readOnly'] = readOnly),
+        ),
+    ],
+  );
+}
+
+class _BrowsePath extends StatefulWidget {
+  final Configuration config;
+  final Json item;
+  final String label;
+  final bool pickFile;
+  const _BrowsePath(
+    this.config,
+    this.item,
+    this.label, {
+    this.pickFile = false,
+  });
+  @override
+  State<_BrowsePath> createState() => _BrowsePathState();
+}
+
+class _BrowsePathState extends State<_BrowsePath> {
+  int revision = 0;
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      if (widget.config.drives.isNotEmpty)
+        OutlinedButton.icon(
+          icon: const Icon(Icons.folder_open),
+          label: Text(widget.pickFile ? 'Browse files' : 'Browse folders'),
+          onPressed: () async {
+            final path = await Navigator.push<String>(
+              context,
+              MaterialPageRoute(
+                builder: (_) =>
+                    _FolderBrowser(widget.config, pickFile: widget.pickFile),
+              ),
+            );
+            if (mounted && path != null) {
+              setState(() {
+                widget.item['path'] = path;
+                revision++;
+              });
+            }
+          },
+        ),
+      const SizedBox(height: 10),
+      DrivePath(
+        widget.item,
+        widget.config.drives,
+        widget.label,
+        key: ValueKey(revision),
+      ),
+    ],
+  );
+}
+
+Widget _destinationField(Json item) => TextFormField(
+  initialValue: item['mountPath'],
+  onChanged: (v) => item['mountPath'] = v,
+  decoration: const InputDecoration(
+    labelText: 'Path inside job (optional)',
+    hintText: 'Provider default',
+  ),
+);

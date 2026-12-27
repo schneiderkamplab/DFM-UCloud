@@ -2,7 +2,16 @@ import 'dart:collection';
 import 'dart:convert';
 import 'dart:typed_data';
 
-typedef Pane = ({String id, String label, int width, int height, int x, int y});
+typedef Pane = ({
+  String id,
+  String label,
+  int window,
+  bool active,
+  int width,
+  int height,
+  int x,
+  int y,
+});
 
 enum TmuxAction {
   create('New window', 'c', 'new-window'),
@@ -80,6 +89,8 @@ class TmuxControl {
           }
           final p = (
             id: v[0],
+            window: int.parse(v[1]),
+            active: v.last.endsWith("1"),
             label: 'Window ${v[1]} · Pane ${v[2]}',
             width: int.parse(v[3]),
             height: int.parse(v[4]),

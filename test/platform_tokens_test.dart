@@ -3,10 +3,13 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ucloud_app/cloud.dart';
 import 'package:ucloud_app/main.dart';
+
+import 'token_fixtures.dart';
 
 String fixture(int id) => 'uc${id.toRadixString(16)}-${'0' * 64}';
 Json metadata(
@@ -120,7 +123,10 @@ class _Response extends Stream<List<int>> implements HttpClientResponse {
 
 void main() {
   // Desktop widget tests must not wait on a native credential store.
-  setUp(() => FlutterSecureStorage.setMockInitialValues({}));
+  setUp(() {
+    FlutterSecureStorage.setMockInitialValues({});
+    SharedPreferences.setMockInitialValues({});
+  });
   for (final (failure, hint) in [
     (const SocketException('sensitive detail'), 'network access'),
     (const HandshakeException('sensitive detail'), 'TLS'),
@@ -242,11 +248,15 @@ void main() {
         await t.pumpAndSettle();
         await tap('Connect with API tokens');
         await t.enterText(find.byType(TextField), fixture(42));
+        await t.pumpAndSettle();
         await tap('Verify and add workspace');
         expect(find.text('Mimir'), findsOneWidget);
         expect(find.text('DFM'), findsNothing);
         expect(transport.sent.length, 3);
-        if (Platform.isMacOS) await tap('Save in Keychain');
+        expect(
+          t.widget<CheckboxListTile>(find.byType(CheckboxListTile)).value,
+          isTrue,
+        );
         await tap('Continue as alex');
         expect(find.byType(Home), findsOneWidget);
         expect(
@@ -259,16 +269,21 @@ void main() {
           ),
           isTrue,
         );
+        await tap('Account');
         await tap('API tokens');
         expect(find.text('Mimir'), findsOneWidget);
+        await tap('Add a workspace');
         await t.enterText(find.byType(TextField), fixture(44));
+        await t.pumpAndSettle();
         await tap('Verify and add workspace');
         expect(find.text('DFM'), findsOneWidget);
         await tap('Continue as alex');
+        await tap('Confirm');
         expect(
           t.widget<Home>(find.byType(Home)).api.tokenProjects,
           hasLength(2),
         );
+        await tap('Account');
         await tap('Sign out');
         expect(find.text('Connect with API tokens'), findsOneWidget);
         if (Platform.isMacOS) {
@@ -298,10 +313,213 @@ void main() {
     await tester.pumpAndSettle();
     final field = find.byType(TextField);
     expect(tester.widget<TextField>(field).obscureText, isTrue);
+    expect(
+      tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
+      isNull,
+    );
     await tester.enterText(field, 'invalid');
+    await tester.tap(find.byTooltip('Show token'));
+    await tester.pump();
+    expect(tester.widget<TextField>(field).obscureText, isFalse);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    expect(tester.widget<TextField>(field).obscureText, isTrue);
+    await tester.tap(find.byTooltip('Show token'));
+    await tester.pump();
+    await tester.tap(find.byTooltip('Hide token'));
+    await tester.pump();
+    expect(tester.widget<TextField>(field).obscureText, isTrue);
     await tester.tap(find.text('Verify and add workspace'));
     await tester.pumpAndSettle();
     expect(tester.widget<TextField>(field).controller!.text, isEmpty);
     expect(find.text('Enter a UCloud platform API token.'), findsOneWidget);
   });
+
+  testWidgets(
+    'scanning reports the count, verifies without a form and pins Continue',
+    (t) async {
+      t.view.devicePixelRatio = 1;
+      t.view.physicalSize = const Size(340, 540);
+      addTearDown(t.view.reset);
+      final initial = PlatformCloud();
+      addTearDown(initial.close);
+      final transport = _Transport();
+      await HttpOverrides.runZoned(() async {
+        await t.pumpWidget(
+          MaterialApp(
+            home: TokenLogin(
+              current: initial,
+              scan: true,
+              scanner: (_) async => bundle([42, 44]),
+            ),
+          ),
+        );
+        await t.pumpAndSettle();
+        expect(find.byType(TextField), findsNothing);
+        expect(find.text('Received 2 API tokens'), findsOneWidget);
+        expect(find.text('2 workspaces verified'), findsOneWidget);
+        expect(find.text('Continue as alex').hitTestable(), findsOneWidget);
+        expect(transport.sent, hasLength(6));
+      }, createHttpClient: (_) => transport);
+    },
+  );
+  testWidgets(
+    '55 workspaces leave the account action visible while scrolling',
+    (t) async {
+      await t.binding.setSurfaceSize(const Size(390, 720));
+      addTearDown(() => t.binding.setSurfaceSize(null));
+      final api = PlatformCloud();
+      addTearDown(api.close);
+      for (var id = 1; id <= 55; id++) {
+        api.add(await verify(id, [metadata(id, 'p$id')]));
+      }
+      await t.pumpWidget(MaterialApp(home: TokenLogin(current: api)));
+      await t.pumpAndSettle();
+      final button = find.text('Continue as alex').hitTestable();
+      final y = t.getCenter(button);
+      await t.drag(find.byType(SingleChildScrollView), const Offset(0, -2700));
+      await t.pumpAndSettle();
+      expect(t.getCenter(button), y);
+      expect(find.text('55 workspaces verified').hitTestable(), findsNothing);
+    },
+  );
+  testWidgets(
+    'login offers verified access directly and preserves unverified credentials',
+    (t) async {
+      final transport = _Transport();
+      final messenger = t.binding.defaultBinaryMessenger;
+      final saved = [fixture(42), fixture(99)];
+      String? written;
+      messenger.setMockMethodCallHandler(loginChannel, (call) async {
+        if (call.method == 'loadPlatform') return jsonEncode(saved);
+        if (call.method == 'savePlatform') written = call.arguments as String;
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(loginChannel, null));
+      if (!Platform.isMacOS) {
+        await CredentialStore.workspaces.write(jsonEncode(saved));
+      }
+      await HttpOverrides.runZoned(() async {
+        await t.pumpWidget(const UCloud());
+        await t.pumpAndSettle();
+        expect(find.text('1 of 2 workspaces verified'), findsOneWidget);
+        await t.tap(find.text('Continue as alex'));
+        await t.pumpAndSettle();
+        final api = t.widget<Home>(find.byType(Home)).api as PlatformCloud;
+        expect(api.connected, hasLength(1));
+        expect(api.issues, [TokenIssue.unverified]);
+        await api.saveTokens();
+        expect(
+          jsonDecode(written ?? (await CredentialStore.workspaces.read())!),
+          saved,
+        );
+      }, createHttpClient: (_) => transport);
+    },
+  );
+
+  testWidgets(
+    'a failed transfer keeps the previous account intact and offers retry',
+    (t) async {
+      final api = PlatformCloud()..add(await verify(42, [metadata(42, 'm')]));
+      addTearDown(api.close);
+      await HttpOverrides.runZoned(() async {
+        await t.pumpWidget(
+          MaterialApp(
+            home: TokenLogin(
+              current: api,
+              scan: true,
+              scanner: (_) async => bundle([44, 99]),
+            ),
+          ),
+        );
+        await t.pumpAndSettle();
+        expect(find.text('Received 2 API tokens'), findsOneWidget);
+        expect(find.text('Retry verification'), findsOneWidget);
+        expect(find.text('Mimir'), findsOneWidget);
+        expect(find.text('DFM'), findsNothing);
+        expect(find.byType(TextField), findsNothing);
+        expect(find.textContaining(bundle([44, 99])), findsNothing);
+      }, createHttpClient: (_) => _Transport());
+    },
+  );
+  test(
+    'replacement cannot change workspace and drafts leave the original intact',
+    () async {
+      await HttpOverrides.runZoned(() async {
+        final original = PlatformCloud()
+          ..add(await verify(42, [metadata(42, 'm')]));
+        final api = original.draft();
+        addTearDown(original.close);
+        addTearDown(api.close);
+        final old = api.connected.single;
+        await expectLater(
+          api.importTransfer(fixture(44), replace: old),
+          throwsA(isA<Problem>()),
+        );
+        expect(api.connected.single, same(old));
+        await api.importTransfer(fixture(42), replace: old);
+        expect(api.connected.single, isNot(same(old)));
+        expect(original.connected.single, same(old));
+      }, createHttpClient: (_) => _Transport());
+    },
+  );
+
+  testWidgets(
+    'save choice survives reconnects, and cancelling leaves it unchanged',
+    (t) async {
+      final api = PlatformCloud()..add(await verify(42, [metadata(42, 'm')]));
+      addTearDown(api.close);
+      final messenger = t.binding.defaultBinaryMessenger;
+      var writes = 0;
+      messenger.setMockMethodCallHandler(loginChannel, (call) async {
+        if (call.method == 'savePlatform') writes++;
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(loginChannel, null));
+      await t.pumpWidget(const MaterialApp(home: Scaffold()));
+      final nav = t.state<NavigatorState>(find.byType(Navigator));
+      final checkbox = find.byType(CheckboxListTile);
+      Future<void> connect(
+        bool expected, {
+        bool toggle = false,
+        bool cancel = false,
+      }) async {
+        final result = nav.push<PlatformCloud>(
+          MaterialPageRoute(builder: (_) => TokenLogin(current: api)),
+        );
+        await t.pumpAndSettle();
+        expect(t.widget<CheckboxListTile>(checkbox).value, expected);
+        if (toggle) {
+          await t.tap(checkbox);
+          await t.pumpAndSettle();
+        }
+        if (cancel) {
+          nav.pop();
+        } else {
+          await t.tap(find.text('Continue as alex'));
+        }
+        await t.pumpAndSettle();
+        final session = await result;
+        if (cancel) {
+          expect(session, isNull);
+        } else {
+          expect(session!.remembered, toggle ? !expected : expected);
+          session.close();
+        }
+      }
+
+      await connect(true, toggle: true);
+      await connect(false, toggle: true, cancel: true);
+      await connect(false);
+      expect(writes, 0);
+      expect(await CredentialStore.workspaces.read(), isNull);
+      await connect(false, toggle: true);
+      await CredentialStore.workspaces.delete();
+      await connect(true);
+      if (Platform.isMacOS) expect(writes, 2);
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getKeys().map(prefs.get), [true]);
+    },
+  );
 }

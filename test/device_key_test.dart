@@ -122,7 +122,7 @@ void main() {
       term.textInput('z');
       expect(out.toString(), '\x12x\x1a\x1b[1;5Az');
       for (var i = 1; i <= 26; i++) {
-        term.ctrl.value = true;
+        term.toggle(ShellModifier.ctrl);
         term.keyInput(TerminalKey.values[TerminalKey.keyA.index + i - 1]);
         expect(out.toString().codeUnits.last, i);
       }

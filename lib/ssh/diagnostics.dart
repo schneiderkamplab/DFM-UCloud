@@ -73,7 +73,53 @@ class SshLog {
     );
   }
 
+  SshEvent? last;
+  Map<String, String> get stages => switch (last) {
+    SshEvent.negotiation ||
+    SshEvent.hostAlgorithm ||
+    SshEvent.keyExchange ||
+    SshEvent.cipher ||
+    SshEvent.mac ||
+    SshEvent.handshake => const {
+      'Network': 'Reached',
+      'Negotiation': 'Failed',
+      'Authentication': 'Not reached',
+    },
+    SshEvent.auth || SshEvent.authClosed => const {
+      'Network': 'Reached',
+      'Negotiation': 'Complete',
+      'Authentication': 'Failed',
+    },
+    SshEvent.host => const {
+      'Host verification': 'Blocked',
+      'Authentication': 'Not reached',
+    },
+    SshEvent.invalidKey => const {
+      'Private key': 'Unavailable',
+      'Network': 'Not contacted',
+    },
+    SshEvent.connect => const {
+      'Network': 'Unreachable',
+      'Authentication': 'Not reached',
+    },
+    SshEvent.pty ||
+    SshEvent.exec => const {'Authentication': 'Complete', 'Terminal': 'Failed'},
+    _ => const {},
+  };
+  String? get hint => switch (last) {
+    SshEvent.negotiation ||
+    SshEvent.hostAlgorithm ||
+    SshEvent.keyExchange ||
+    SshEvent.cipher ||
+    SshEvent.mac => 'Negotiation failed before login. Check the client version and the algorithms allowed by the server.',
+    SshEvent.auth || SshEvent.authClosed =>
+      'Check the SSH username and the public key installed on this job.',
+    SshEvent.connect || SshEvent.timeout => 'Check network access, the SSH address and whether the job is still running.',
+    SshEvent.host => 'Verify the host fingerprint independently before changing trust settings.',
+    _ => null,
+  };
   void add(SshEvent event) {
+    last = event;
     if (_entries.length == 48) _entries.removeAt(0);
     final seconds = (_clock.elapsedMilliseconds / 1000).toStringAsFixed(2);
     _entries.add('${seconds}s  ${event.label}');

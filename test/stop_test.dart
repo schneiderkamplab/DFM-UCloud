@@ -116,7 +116,7 @@ void main() {
       if (action == 'wrong project') api.owner = 'q';
       if (action == 'ambiguous') api.malformed = true;
       await t.tap(
-        find.text(action == 'cancel' ? 'Keep job' : 'Confirm cancellation'),
+        find.text(action == 'cancel' ? 'Decline' : 'Approve cancellation'),
       );
       await t.pumpAndSettle();
       if (action != 'cancel' && action != 'confirm') {
@@ -124,13 +124,19 @@ void main() {
           proposal.state,
           action == 'ambiguous' ? 'outcome_unknown' : 'failed',
         );
+        if (action == 'ambiguous') {
+          await t.tap(find.text('Check job'));
+          await t.pumpAndSettle();
+          expect(find.textContaining('Current job state'), findsOneWidget);
+          expect(api.writes, hasLength(1));
+        }
         await t.tap(find.text('Close'));
         await t.pumpAndSettle();
       }
       expect(find.text("Agent stop request"), findsNothing);
       expect(await result, action == 'confirm' ? '22' : null);
       if (action == 'confirm' || action == 'ambiguous') {
-        expect(api.reads, 2);
+        expect(api.reads, action == 'ambiguous' ? 3 : 2);
         expect(api.writes, [
           {
             'items': [

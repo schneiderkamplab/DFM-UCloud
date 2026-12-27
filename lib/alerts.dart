@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'apple_transport.dart';
 import 'cloud.dart';
+import 'sections.dart';
 
 // Only render local labels. UCloud messages can contain names and private text.
 String? alertLabel(Json event, Json settings) {
@@ -279,23 +280,148 @@ class DeviceAlerts extends ChangeNotifier {
 
   Widget tile() => ListenableBuilder(
     listenable: this,
-    builder: (context, _) => Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        SwitchListTile(
-          dense: true,
-          contentPadding: const EdgeInsets.symmetric(horizontal: 10),
-          title: const Text('System alerts'),
-          subtitle: Text('$status · Uses email preferences'),
-          value: enabled,
-          onChanged: busy ? null : toggle,
-        ),
-        if (permissionBlocked)
-          TextButton(
-            onPressed: busy ? null : openSettings,
-            child: const Text('Open notification settings'),
-          ),
-      ],
+    builder: (context, _) => ListTile(
+      contentPadding: const EdgeInsets.symmetric(horizontal: 10),
+      horizontalTitleGap: 8,
+      minLeadingWidth: 20,
+      leading: Icon(
+        enabled
+            ? Icons.notifications_active_outlined
+            : Icons.notifications_outlined,
+        size: 18,
+      ),
+      title: const Text('System alerts'),
+      subtitle: Text(status),
+      onTap: () => Navigator.push<void>(
+        context,
+        MaterialPageRoute(builder: (_) => _AlertSettings(this)),
+      ),
     ),
   );
+}
+
+class _AlertSettings extends StatefulWidget {
+  const _AlertSettings(this.device);
+  final DeviceAlerts device;
+  @override
+  State<_AlertSettings> createState() => _AlertSettingsState();
+}
+
+class _AlertSettingsState extends State<_AlertSettings> {
+  bool checking = false, failed = false;
+  Json? settings;
+  Future<void> check() async {
+    setState(() {
+      checking = true;
+      failed = false;
+      settings = null;
+    });
+    try {
+      settings = await widget.device.alerts.settings();
+    } catch (_) {
+      failed = true;
+    }
+    if (mounted) setState(() => checking = false);
+  }
+
+  static const categories = {
+    'jobStarted': 'Job started',
+    'jobStopped': 'Job ended or failed',
+    'projectUserInvite': 'Project invitations',
+    'projectUserRemoved': 'Member removed',
+    'userLeft': 'Member left',
+    'userRoleChange': 'Role changed',
+    'lowFunds': 'Low balance',
+    'verificationReminder': 'Verification reminders',
+    'newGrantApplication': 'New applications',
+    'newCommentOnApplication': 'Grant comments',
+    'grantApplicationApproved': 'Grant awarded',
+    'grantApplicationRejected': 'Grant rejected',
+    'grantApplicationWithdrawn': 'Grant withdrawn',
+    'applicationTransfer': 'Application transferred',
+    'grantApplicationUpdated': 'Application updated',
+    'applicationStatusChange': 'Grant status changed',
+  };
+  @override
+  Widget build(BuildContext context) {
+    final d = widget.device;
+    return Scaffold(
+      appBar: AppBar(title: const Text('System alerts')),
+      body: SafeArea(
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 580),
+            child: ListenableBuilder(
+              listenable: d,
+              builder: (_, _) => ListView(
+                padding: const EdgeInsets.all(16),
+                children: [
+                  SettingsSection('This device', [
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Enable system alerts'),
+                      value: d.enabled,
+                      onChanged: d.busy ? null : d.toggle,
+                    ),
+                    SettingDetail(
+                      'Permission',
+                      d.permissionBlocked
+                          ? 'Blocked'
+                          : d.enabled
+                          ? (defaultTargetPlatform == TargetPlatform.iOS ||
+                                    defaultTargetPlatform ==
+                                        TargetPlatform.macOS
+                                ? 'Allowed'
+                                : 'Check system settings')
+                          : 'Not verified',
+                    ),
+                    SettingDetail('Live delivery', d.status),
+                    if (d.permissionBlocked)
+                      OutlinedButton(
+                        onPressed: d.busy ? null : d.openSettings,
+                        child: const Text('Open notification settings'),
+                      ),
+                    const SettingNotice(
+                      'Alerts require the app to be running with a live connection.',
+                    ),
+                  ]),
+                  SettingsSection('UCloud email preferences', [
+                    Text(d.api.user),
+                    const Text(
+                      'System alerts follow the events enabled for email in UCloud.',
+                    ),
+                    if (failed)
+                      const SettingNotice(
+                        'Could not read preferences. Check your connection and try again.',
+                        warning: true,
+                      ),
+                    if (checking) const LinearProgressIndicator(),
+                    if (settings != null)
+                      for (final e in categories.entries)
+                        SettingDetail(
+                          e.value,
+                          settings![e.key] == true
+                              ? 'On'
+                              : settings![e.key] == false
+                              ? 'Off'
+                              : 'Not reported',
+                        ),
+                    OutlinedButton(
+                      onPressed: checking ? null : check,
+                      child: Text(
+                        settings == null
+                            ? 'Check preferences'
+                            : 'Refresh preferences',
+                      ),
+                    ),
+                  ]),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }

@@ -121,7 +121,9 @@ void main() {
     await t.pumpAndSettle();
     expect(
       t
-          .widget<FilledButton>(find.widgetWithText(FilledButton, 'Confirm'))
+          .widget<FilledButton>(
+            find.widgetWithText(FilledButton, 'Enable access'),
+          )
           .onPressed,
       isNull,
     );
@@ -131,7 +133,7 @@ void main() {
       await t.tap(box(id));
       await t.pumpAndSettle();
     }
-    await t.tap(find.text('Confirm'));
+    await t.tap(find.text('Enable access'));
     await t.pumpAndSettle();
     expect(choice!.workspaces.keys, unorderedEquals(['other', 'personal']));
   });

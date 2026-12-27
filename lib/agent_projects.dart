@@ -11,22 +11,40 @@ class AgentProjects {
   final Future<AgentView> Function(String id, String tool) read;
   final Future<ObjectMap> Function(String id, ObjectMap args) availability;
   final Future<List<ObjectMap>> Function(String id) machines;
+  final Future<List<ObjectMap>> Function(String id)? grantForms;
+  Future<void>? completion(String ticket) {
+    final id = _tickets[ticket];
+    return id == null ? null : _jobs(id).completion(ticket);
+  }
+
   final AgentJobs Function(String id) create;
   final _tools = <String, AgentJobs>{};
   final _sessions = <String, String>{};
-  final _tickets = <String, String>{};
+  // Linked in-process sessions share request IDs, not workspace selection.
+  final Map<String, String> _tickets;
+  final AgentProjects? linked;
+
   AgentProjects(
     Map<String, String> workspaces, {
     required this.read,
     required this.availability,
     required this.machines,
     required this.create,
-  }) : allowed = Map.unmodifiable(workspaces) {
+    this.grantForms,
+    this.linked,
+  }) : _tickets = linked?._tickets ?? {},
+       allowed = Map.unmodifiable(workspaces) {
     if (allowed.isEmpty || allowed.keys.any((id) => !AgentJobs.text(id))) {
       throw ArgumentError('Choose a workspace.');
     }
   }
-  AgentJobs _jobs(String id) => _tools.putIfAbsent(id, () => create(id));
+  AgentJobs _jobs(String id) => _tools.putIfAbsent(id, () {
+    final jobs = create(id);
+    if (linked != null && linked!.allowed.containsKey(id)) {
+      jobs._requests = linked!._jobs(id)._requests;
+    }
+    return jobs;
+  });
   AgentJobs get defaults => _jobs(allowed.keys.first);
 
   String initialize() {
@@ -50,7 +68,8 @@ class AgentProjects {
               defaults,
             )!['result']['tools']
             as List;
-    const project = {
+    final project = {
+      'enum': allowed.keys.toList(),
       'type': 'string',
       'description': 'Approved project ID from ucloud_projects. Defaults to the current MCP selection.',
     };
@@ -86,7 +105,7 @@ class AgentProjects {
       schema(list, 'List shared workspaces and the selected project.', {}, []),
       schema(
         select,
-        'Select an approved project for this MCP session independently of the Mac dashboard.',
+        'Select an approved project for this MCP session independently of the dashboard.',
         {'projectId': project},
         ['projectId'],
       ),
@@ -205,6 +224,12 @@ class AgentProjects {
         if (args.isNotEmpty) return invalid();
       } else if (!jobs.tools.containsKey(tool) || !jobs.valid(tool, args)) {
         return invalid();
+      }
+      if (tool == AgentJobs.forms) {
+        final forms = await grantForms!(target);
+        return active() && known(session)
+            ? answer({...context, 'givers': forms})
+            : deny('Inactive session.');
       }
       final ticket = args['requestId'];
       bool conflict() =>

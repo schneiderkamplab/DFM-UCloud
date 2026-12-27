@@ -7,7 +7,7 @@ bool _jobMatches(Json job, String query) => [
   job['id'],
   job['status']['state'],
   _pastStates[job['status']['state']] ?? '',
-].join(' ').toLowerCase().contains(query);
+].join(' ').toLowerCase().contains(query.replaceFirst(RegExp(r'^#(?=\d)'), ''));
 
 const _pastStates = {
   'SUCCESS': 'Completed',
@@ -19,12 +19,14 @@ class _PastJobs extends StatefulWidget {
   final Cloud api;
   final String? project;
   final String title, query;
+  final Widget search;
   final VoidCallback submitted;
   const _PastJobs(
     this.api,
     this.project,
     this.title,
     this.query,
+    this.search,
     this.submitted, {
     required super.key,
   });
@@ -90,38 +92,156 @@ class _PastJobsState extends State<_PastJobs> {
     if (mounted && id != null) widget.submitted();
   }
 
+  String outcome = 'All outcomes';
+
   Widget tile(Json job) {
     final created = job['createdAt'];
     final date = created is int && created > 0
         ? MaterialLocalizations.of(context)
-              .formatMediumDate(DateTime.fromMillisecondsSinceEpoch(created))
+              .formatShortDate(DateTime.fromMillisecondsSinceEpoch(created))
         : null;
     final app = job['specification']['application'];
-    return ListTile(
-      title: Text(jobName(job), style: strong),
-      subtitle: Text(
-        [
-          '#${job["id"]}',
-          _pastStates[job['status']['state']]!,
-          ?date,
-          app['name'],
-          ?app['version'],
-          machineLabel(job),
-        ].join(' · '),
+    final state = job['status']['state'];
+    final color = switch (state) {
+      'SUCCESS' => sea,
+      'FAILURE' => const Color(0xffa93535),
+      _ => amber,
+    };
+    final String id = job['id'];
+    return Padding(
+      key: ValueKey(id),
+      padding: const EdgeInsets.only(bottom: 7),
+      child: panel(
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _PastSettings(
+                widget.api,
+                widget.project,
+                id,
+                () => review(job),
+                InkWell(
+                  onTap: () => review(job),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              jobName(job),
+                              style: strong.copyWith(fontSize: 16),
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 7,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: color.withValues(alpha: .09),
+                              borderRadius: BorderRadius.circular(7),
+                            ),
+                            child: Text(
+                              _pastStates[state]!,
+                              style: small.copyWith(
+                                color: color,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        [
+                          ?date,
+                          '#$id',
+                          app['name'],
+                          ?app['version'],
+                          machineLabel(job),
+                        ].join(' · '),
+                        style: small,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
-      trailing: TextButton(
-        onPressed: () => review(job),
-        child: const Text('Review & rerun'),
-      ),
-      onTap: () => review(job),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    final matches = jobs.values.where((job) => _jobMatches(job, widget.query));
+    final matches = jobs.values
+        .where(
+          (job) =>
+              (outcome == 'All outcomes' ||
+                  _pastStates[job['status']['state']] == outcome) &&
+              _jobMatches(job, widget.query),
+        )
+        .toList();
+    final filter = DropdownButtonHideUnderline(
+      child: DropdownButton<String>(
+        value: outcome,
+        style: strong.copyWith(fontSize: 13),
+        items: [
+          for (final v in ['All outcomes', ..._pastStates.values])
+            DropdownMenuItem(value: v, child: Text(v)),
+        ],
+        onChanged: (v) => setState(() => outcome = v!),
+      ),
+    );
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        LayoutBuilder(
+          builder: (_, c) =>
+              c.maxWidth < 320 ||
+                  MediaQuery.textScalerOf(context).scale(13) > 16
+              ? Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [widget.search, filter],
+                )
+              : Row(
+                  children: [
+                    Expanded(child: widget.search),
+                    const SizedBox(width: 10),
+                    filter,
+                  ],
+                ),
+        ),
+        Container(
+          margin: const EdgeInsets.symmetric(vertical: 10),
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            color: const Color(0xffe8f0fc),
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: const Text(
+            'Review & rerun opens a copy you can edit. You choose when to submit it.',
+            style: small,
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.only(bottom: 10),
+          child: Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            spacing: 10,
+            children: [
+              Text('Past jobs · ${matches.length}', style: strong),
+              Text('${jobs.length} loaded · Submission date', style: small),
+            ],
+          ),
+        ),
         for (final job in matches) tile(job),
         if (loading)
           const LinearProgressIndicator()
@@ -130,22 +250,175 @@ class _PastJobsState extends State<_PastJobs> {
           TextButton(onPressed: loadPage, child: const Text('Retry history')),
         ] else ...[
           if (matches.isEmpty)
-            ListTile(
-              title: Text(
-                next != null
-                    ? 'No matching past jobs on loaded pages'
-                    : widget.query.isEmpty
-                    ? 'No past jobs in this workspace'
-                    : 'No matching past jobs',
-              ),
+            Text(
+              next != null
+                  ? 'No matching past jobs on loaded pages'
+                  : jobs.isEmpty
+                  ? 'No past jobs in this workspace'
+                  : 'No matching past jobs',
             ),
           if (next != null)
-            TextButton(
+            OutlinedButton(
               onPressed: loadPage,
               child: const Text('Load older jobs'),
-            ),
+            )
+          else if (matches.isNotEmpty)
+            const Center(child: Text('End of history', style: small)),
         ],
       ],
     );
   }
+}
+
+class _PastSettings extends StatefulWidget {
+  final Cloud api;
+  final String? project;
+  final String id;
+  final VoidCallback review;
+  final Widget summary;
+  const _PastSettings(
+    this.api,
+    this.project,
+    this.id,
+    this.review,
+    this.summary,
+  );
+  @override
+  State<_PastSettings> createState() => _PastSettingsState();
+}
+
+class _PastSettingsState extends State<_PastSettings> {
+  Future<CloneDraft?>? preview;
+  Future<CloneDraft?> read() async {
+    try {
+      return CloneDraft.from(
+        await _readJobSource(
+          widget.api,
+          widget.project,
+          widget.id,
+          rerun: true,
+          checkScope: true,
+        ),
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      _JobHeader(
+        summary: widget.summary,
+        actions: Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            TextButton.icon(
+              style: TextButton.styleFrom(
+                padding: EdgeInsets.zero,
+                foregroundColor: muted,
+              ),
+              onPressed: () => setState(() {
+                preview = preview == null ? read() : null;
+              }),
+              iconAlignment: IconAlignment.end,
+              icon: Icon(
+                preview == null ? Icons.expand_more : Icons.expand_less,
+                size: 17,
+              ),
+              label: const Text('Settings'),
+            ),
+            FilledButton.tonal(
+              onPressed: widget.review,
+              child: const Text('Review & rerun ›'),
+            ),
+          ],
+        ),
+      ),
+      if (preview != null)
+        FutureBuilder<CloneDraft?>(
+          future: preview,
+          builder: (_, snapshot) {
+            if (snapshot.connectionState != ConnectionState.done) {
+              return const LinearProgressIndicator();
+            }
+            final draft = snapshot.data;
+            if (draft == null) {
+              return TextButton(
+                onPressed: () => setState(() {
+                  preview = read();
+                }),
+                child: const Text('Settings unavailable · Retry'),
+              );
+            }
+
+            final spec = draft.spec;
+            final time = spec['timeAllocation'];
+            final folders = [
+              for (final item in draft.resources)
+                if (item['type'] == 'file') item['path'],
+              for (final item in draft.parameters.values)
+                if (item is Map && item['type'] == 'file') item['path'],
+            ];
+            final scripts = draft.parameters.keys.where(
+              (key) => RegExp(
+                'script|startup|initCommand|commandToRun',
+                caseSensitive: false,
+              ).hasMatch(key),
+            );
+            final settings = {
+              'Machine': machineLabel({'specification': spec}),
+              'Time limit': time == null
+                  ? 'Not reported'
+                  : "${time['hours'] ?? 0}h ${time['minutes'] ?? 0}m ${time['seconds'] ?? 0}s",
+              if (draft.hostname != null) 'Hostname': draft.hostname!,
+              'Folders': folders.isEmpty ? 'None' : folders.join(', '),
+              if (spec['openedFile'] != null) 'Open file': spec['openedFile'],
+              'Startup options': scripts.isEmpty
+                  ? 'None identified'
+                  : scripts.join(', '),
+              'Parameters': draft.parameters.isEmpty
+                  ? 'None'
+                  : draft.parameters.keys.join(', '),
+              for (final item in draft.resources)
+                if (item['type'] != 'file')
+                  'Resource · ${item['type']}': 'Attached',
+              'SSH': draft.sshEnabled ? 'Enabled' : 'Disabled',
+              if (draft.omitted.isNotEmpty)
+                'Excluded bindings': draft.omitted.join(', '),
+            };
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Divider(color: line, height: 1),
+                for (final entry in settings.entries)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(flex: 2, child: Text(entry.key, style: small)),
+                        Expanded(
+                          flex: 3,
+                          child: Text(
+                            entry.value.toString(),
+                            textAlign: TextAlign.end,
+                            style: small.copyWith(color: ink),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                const Text(
+                  'Review & rerun shows parameter values and lets you edit them.',
+                  style: small,
+                ),
+              ],
+            );
+          },
+        ),
+    ],
+  );
 }

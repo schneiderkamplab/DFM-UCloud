@@ -1,0 +1,339 @@
+part of 'main.dart';
+
+extension _WorkspaceJobs on _HomeState {
+  String jobCount(int n, bool partial) => loading
+      ? '…'
+      : partial
+      ? (n == 0 ? '—' : '$n+')
+      : '$n';
+  String get workspaceStamp {
+    final updated = workspaceUpdated;
+    if (loading || updated == null) return 'Updating…';
+    if (errors.isNotEmpty) return 'Partial update';
+    return 'Updated ${TimeOfDay.fromDateTime(updated).format(context)}';
+  }
+
+  Widget workspaceJobs(bool wide, String query) {
+    final past = jobFilter == 'Past';
+    final active = [
+      if (jobFilter != 'Queued') ...jobs,
+      if (jobFilter != 'Running') ...queue,
+    ];
+    final matches = active.where((job) => _jobMatches(job, query)).toList();
+    final partial =
+        (jobFilter != 'Queued' && failed('Jobs')) ||
+        (jobFilter != 'Running' && failed('Queue'));
+    final filters = <String, String>{
+      'Active': jobCount(
+        jobs.length + queue.length,
+        failed('Jobs') || failed('Queue'),
+      ),
+      'Running': jobCount(jobs.length, failed('Jobs')),
+      'Queued': jobCount(queue.length, failed('Queue')),
+      'Past': '',
+    };
+    return ListView(
+      key: PageStorageKey((project, tab)),
+      padding: EdgeInsets.all(wide ? 22 : 12),
+      children: [
+        for (final e in errors) Text(e, style: const TextStyle(color: amber)),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: Container(
+            constraints: const BoxConstraints(maxWidth: 540),
+            decoration: BoxDecoration(
+              color: const Color(0xffe6edf6),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            padding: const EdgeInsets.all(4),
+            width: double.infinity,
+            child: Wrap(
+              alignment: WrapAlignment.spaceEvenly,
+              spacing: 2,
+              runSpacing: 3,
+              children: [
+                for (final e in filters.entries)
+                  _jobFilter(
+                    e.key,
+                    e.value,
+                    () => updateHome(() {
+                      historyVisited = historyVisited || past;
+                      jobFilter = e.key == 'Active' ? null : e.key;
+                    }),
+                  ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        if (past || historyVisited)
+          Visibility(
+            visible: past,
+            maintainState: true,
+            child: _PastJobs(
+              api,
+              project,
+              title,
+              pastSearch.text.trim().toLowerCase(),
+              past
+                  ? searchBox(pastSearch, localFocus, 'Search loaded jobs')
+                  : const SizedBox.shrink(),
+              () {
+                board.checked = null;
+                resetSearch();
+                load();
+              },
+              key: ValueKey((project, historyRefresh)),
+            ),
+          ),
+        if (!past) ...[
+          searchBox(localSearch, localFocus, 'Find job, app, machine or ID'),
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 13),
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              spacing: 10,
+              children: [
+                Text(
+                  "${jobFilter ?? 'Active jobs'} · ${jobCount(matches.length, partial)}",
+                  style: strong,
+                ),
+                Text(workspaceStamp, style: small),
+              ],
+            ),
+          ),
+          if (matches.isEmpty && !loading)
+            Text(
+              partial
+                  ? 'Job list incomplete'
+                  : query.isEmpty && jobFilter == null
+                  ? 'No active jobs to display'
+                  : 'No matching jobs',
+            ),
+          for (final j in matches) activeJob(j),
+        ],
+      ],
+    );
+  }
+
+  Widget _jobFilter(String name, String count, VoidCallback choose) {
+    final selected = (jobFilter ?? 'Active') == name;
+    return Semantics(
+      selected: selected,
+      child: TextButton(
+        style: TextButton.styleFrom(
+          backgroundColor: selected ? Colors.white : null,
+          foregroundColor: selected ? blue : muted,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          minimumSize: const Size(48, 38),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          textStyle: small.copyWith(fontWeight: FontWeight.w600, fontSize: 13),
+        ),
+        onPressed: choose,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [Text(name), if (count.isNotEmpty) Text(' $count')],
+        ),
+      ),
+    );
+  }
+
+  Widget activeJob(Json job) {
+    final scope = project;
+    final String id = job['id'];
+    final spec = job['specification'];
+    final running = job['status']['state'] == 'RUNNING';
+    final info = connectionsFor(job);
+    JobConnections? current() {
+      if (!mounted || scope != project || api.closed) return null;
+      for (final j in jobs) {
+        if (j['id'] == id) return connectionsFor(j);
+      }
+      return null;
+    }
+
+    void details() => openRun(scope, title, job, info);
+    final time = remaining(job);
+    final expanded = expandedJobs.contains(id);
+    return Padding(
+      key: ValueKey((scope, id, running)),
+      padding: const EdgeInsets.only(bottom: 7),
+      child: panel(
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _JobHeader(
+                summary: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    InkWell(
+                      onTap: details,
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(minHeight: 34),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                jobName(job),
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: strong.copyWith(fontSize: 16),
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            Text(
+                              'Details ›',
+                              style: strong.copyWith(color: blue),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    Wrap(
+                      spacing: 7,
+                      runSpacing: 3,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 7,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: running
+                                ? const Color(0xffe1f6ef)
+                                : const Color(0xfffff1dc),
+                            borderRadius: BorderRadius.circular(7),
+                          ),
+                          child: Text(
+                            running ? 'Running' : 'Queued',
+                            style: small.copyWith(
+                              fontWeight: FontWeight.w600,
+                              color: running ? sea : amber,
+                            ),
+                          ),
+                        ),
+                        Text(
+                          [
+                            spec['application']['name'],
+                            ?spec['product']?['id'],
+                            if (!running) queuedHardware(job),
+                            if (running && time.isNotEmpty) time,
+                            '#$id',
+                          ].join(' · '),
+                          style: small,
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+                actions: Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Wrap(
+                      spacing: 5,
+                      children: [
+                        if (running)
+                          ...jobActions(
+                            context,
+                            api,
+                            scope,
+                            job,
+                            info,
+                            current,
+                          ),
+                        OutlinedButton(
+                          style: OutlinedButton.styleFrom(
+                            minimumSize: const Size(48, 34),
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                          ),
+                          onPressed: () => reviewClone(job),
+                          child: const Text('Clone'),
+                        ),
+                      ],
+                    ),
+                    TextButton(
+                      style: TextButton.styleFrom(padding: EdgeInsets.zero),
+                      onPressed: () => updateHome(() {
+                        if (expanded) {
+                          expandedJobs.remove(id);
+                        } else {
+                          expandedJobs.add(id);
+                        }
+                      }),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            running ? 'Addresses' : 'Queue info',
+                            style: small,
+                          ),
+                          Icon(
+                            expanded ? Icons.expand_less : Icons.expand_more,
+                            size: 17,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (expanded) ...[
+                const Divider(height: 1, color: line),
+                if (running)
+                  ...connectionRows(
+                    context,
+                    api,
+                    scope,
+                    job,
+                    info,
+                    current,
+                    detail: false,
+                  )
+                else
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    child: Text(
+                      'Visible in this workspace · ${QueueDepth.count(queue, queuedMachine(job), spec['replicas'], current: job)?.summary(spec['replicas'], existing: true) ?? 'Queue comparison unavailable'}',
+                      style: small,
+                    ),
+                  ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _JobHeader extends StatelessWidget {
+  final Widget summary, actions;
+  const _JobHeader({required this.summary, required this.actions});
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (_, constraints) {
+      if (constraints.maxWidth >= 700 &&
+          MediaQuery.textScalerOf(context).scale(14) <= 17) {
+        return Padding(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          child: Row(
+            children: [
+              Expanded(child: summary),
+              const SizedBox(width: 32),
+              SizedBox(width: 330, child: actions),
+            ],
+          ),
+        );
+      }
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [summary, actions],
+      );
+    },
+  );
+}

@@ -182,12 +182,23 @@ class _QrState extends State<_Qr> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
+          Text(
+            pairing ? 'Receiver · 1 of 2' : 'Sender · 2 of 2',
+            style: Theme.of(context).textTheme.labelLarge,
+          ),
+          Text(
+            pairing
+                ? 'Let the sender scan this code. Then scan their encrypted key here.'
+                : 'Keep this open until the receiver confirms the key.',
+          ),
+          const SizedBox(height: 10),
           AspectRatio(
             aspectRatio: 1,
             child: CustomPaint(painter: QrPainter(images[frame])),
           ),
           if (images.length > 1) ...[
-            Text('Frame ${frame + 1} of ${images.length}'),
+            LinearProgressIndicator(value: (frame + 1) / images.length),
+            Text('Showing frame ${frame + 1} of ${images.length}'),
             Wrap(
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
@@ -235,7 +246,7 @@ class _QrState extends State<_Qr> {
                   : 'Copy encrypted transfer',
             ),
           ),
-          Text(widget.detail),
+          SelectableText(widget.detail),
         ],
       ),
     ),

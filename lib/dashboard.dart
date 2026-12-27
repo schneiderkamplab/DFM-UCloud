@@ -47,8 +47,7 @@ class _Space {
     this.problems,
   );
   int get total => running.length + waiting.length;
-  Iterable<Json> get low =>
-      balances.where((a) => (Allocation.from(a).fraction ?? 0) >= .9);
+  Iterable<Json> get low => balances.where((a) => Allocation.from(a).nearLimit);
   JobConnections connection(Json j) => JobConnections(
     j,
     addresses,
@@ -118,6 +117,10 @@ typedef _Run = (_Space, Json);
 
 class _Board {
   final spaces = <String?, _Space>{};
+  ({String? id})? selection;
+  _Space? get scope => selection == null ? null : spaces[selection!.id];
+  set scope(_Space? s) => selection = s == null ? null : (id: s.id);
+  final expanded = <(String?, String)>{};
   final search = TextEditingController();
   final focus = FocusNode();
   _Filter filter = _Filter.all;
@@ -151,6 +154,10 @@ extension _Global on _HomeState {
         title = 'My workspace';
       }
       board.spaces.removeWhere((k, v) => !directory.containsKey(k));
+      if (board.selection != null &&
+          !directory.containsKey(board.selection!.id)) {
+        board.scope = null;
+      }
       board.done = 0;
       dashboardReady = errors.isEmpty;
     });
@@ -188,143 +195,86 @@ extension _Global on _HomeState {
     }
   }
 
-  Widget metric(
-    String label,
-    int n,
-    IconData icon,
-    Color color,
-    _Filter type,
-    bool compact, {
-    bool incomplete = false,
-  }) {
-    final selected = type == board.filter;
-    return Expanded(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 3),
-        child: Material(
-          color: selected ? color.withValues(alpha: .09) : Colors.white,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(10),
-            side: BorderSide(color: selected ? color : line),
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: Semantics(
-            button: true,
-            selected: selected,
-            child: Tooltip(
-              message: switch (type) {
-                _Filter.running => 'Show running jobs',
-                _Filter.queued => 'Show queued jobs',
-                _Filter.workspaces => 'Open any workspace',
-                _ => 'Allocations at or above 90% usage',
-              },
-              child: InkWell(
-                onTap: () => updateHome(() {
-                  if ([
-                        _Filter.limits,
-                        _Filter.workspaces,
-                        _Filter.partial,
-                      ].contains(board.filter) ||
-                      [_Filter.limits, _Filter.workspaces].contains(type)) {
-                    board.search.clear();
-                  }
-                  board.filter = selected ? _Filter.all : type;
-                }),
-                child: Padding(
-                  padding: EdgeInsets.symmetric(
-                    vertical: compact ? 10 : 14,
-                    horizontal: compact ? 2 : 13,
-                  ),
-                  child: Column(
-                    crossAxisAlignment: compact
-                        ? CrossAxisAlignment.center
-                        : CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        mainAxisAlignment: compact
-                            ? MainAxisAlignment.center
-                            : MainAxisAlignment.start,
-                        children: [
-                          if (!compact) ...[
-                            Icon(icon, color: color, size: 19),
-                            const SizedBox(width: 9),
-                          ],
-                          Flexible(
-                            child: Text(
-                              incomplete && n == 0
-                                  ? '—'
-                                  : '$n${incomplete ? '+' : ''}',
-                              style: TextStyle(
-                                color: color,
-                                fontSize: compact ? 20 : 24,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 3),
-                      FittedBox(
-                        child: Text(
-                          label,
-                          style: TextStyle(
-                            fontSize: compact ? 11 : 13,
-                            color: ink,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
+  Future<_Space?> chooseDestination() {
+    final options = board.spaces.values.toList()
+      ..sort((a, b) => a.name.compareTo(b.name));
+    final preferred = board.scope?.id ?? project;
+    final first = board.scope ?? board.spaces[preferred];
+    if (first != null) {
+      options.remove(first);
+      options.insert(0, first);
+    }
+    return showDialog<_Space>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        title: const Text('Where should it run?'),
+        children: [
+          for (final s in options)
+            ListTile(
+              leading: Icon(
+                s.id == null ? Icons.person_outline : Icons.layers_outlined,
               ),
+              title: Text(s.name),
+              subtitle: s == first
+                  ? Text(
+                      board.scope == null
+                          ? 'Current workspace'
+                          : 'Selected on dashboard',
+                    )
+                  : null,
+              onTap: () => Navigator.pop(ctx, s),
             ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
           ),
-        ),
+        ],
       ),
     );
   }
 
   Widget activity(bool narrow) {
-    final spaces = board.spaces.values.toList()
+    final all = board.spaces.values.toList()
       ..sort(
         (a, b) => a.total != b.total
             ? b.total.compareTo(a.total)
             : a.name.compareTo(b.name),
       );
-    final query = board.search.text.trim().toLowerCase();
-    bool fits(String text) => text.toLowerCase().contains(query);
-    final running = <_Run>[
-      for (final s in spaces)
-        for (final j in s.running) (s, j),
-    ];
-    final waiting = <_Run>[
-      for (final s in spaces)
-        for (final j in s.waiting) (s, j),
-    ];
-    final failures = spaces.where((s) => s.problems.isNotEmpty).toList();
-    bool missing(String k) =>
-        loading ||
-        errors.isNotEmpty ||
-        failures.any((s) => s.problems.contains(k));
     final filter = board.filter;
     final directory = [
       _Filter.limits,
       _Filter.workspaces,
       _Filter.partial,
     ].contains(filter);
-    final runs =
-        [
-          if (filter != _Filter.queued) ...running,
-          if (filter != _Filter.running) ...waiting,
-        ].where((r) {
-          final (s, j) = r;
-          if (board.mine && j['owner']?['createdBy'] != api.user) return false;
-          if (query.isEmpty) return true;
-          return fits(
+    final spaces = board.scope == null || filter == _Filter.workspaces
+        ? all
+        : [board.scope!];
+    final failures = spaces.where((s) => s.problems.isNotEmpty).toList();
+    bool missing(String k) =>
+        loading ||
+        errors.isNotEmpty ||
+        failures.any((s) => s.problems.contains(k));
+    final low = spaces.fold<int>(0, (n, s) => n + s.low.length);
+    final query = board.search.text.trim().toLowerCase();
+    bool fits(String text) => text.toLowerCase().contains(query);
+    bool matches(_Space s, Json j) {
+      if (board.mine && j['owner']?['createdBy'] != api.user) return false;
+      return query.isEmpty ||
+          fits(
             "${s.name} ${jobName(j)} ${j['id']} ${j['specification']['application']['name']} ${machineLabel(j)} ${j['owner']?['createdBy'] ?? ''} ${s.connection(j).publicIps}",
           );
-        }).toList();
+    }
+
+    final running = <_Run>[
+      for (final s in spaces)
+        for (final j in s.running)
+          if (matches(s, j)) (s, j),
+    ];
+    final waiting = <_Run>[
+      for (final s in spaces)
+        for (final j in s.waiting)
+          if (matches(s, j)) (s, j),
+    ];
     final shown = spaces
         .where(
           (s) => switch (filter) {
@@ -338,186 +288,367 @@ extension _Global on _HomeState {
         )
         .toList();
     final label = switch (filter) {
-      _Filter.all => 'Active jobs',
-      _Filter.queued => 'Queued jobs',
-      _Filter.running => 'Running jobs',
       _Filter.limits => 'Allocations at 90% or more',
       _Filter.workspaces => 'Workspaces',
       _Filter.partial => 'Incomplete data',
+      _ => 'Active jobs',
     };
-    final length = directory ? shown.length : runs.length;
     final stamp = board.checked == null
         ? ''
         : TimeOfDay.fromDateTime(board.checked!).format(context);
-    return Padding(
-      padding: EdgeInsets.fromLTRB(narrow ? 10 : 23, 12, narrow ? 10 : 23, 14),
-      child: Column(
+    void change(_Filter f) => updateHome(() {
+      if (directory ||
+          [_Filter.workspaces, _Filter.limits, _Filter.partial].contains(f)) {
+        board.search.clear();
+      }
+      board.filter = f;
+    });
+    String count(int n, bool partial) =>
+        partial ? (n == 0 ? '—' : '$n+') : '$n';
+    Widget segment(_Filter f, String name, int n, bool partial) {
+      final selected = filter == f;
+      return Expanded(
+        child: Semantics(
+          selected: selected,
+          button: true,
+          child: Material(
+            color: selected ? Colors.white : Colors.transparent,
+            borderRadius: BorderRadius.circular(9),
+            child: InkWell(
+              onTap: () => change(f),
+              borderRadius: BorderRadius.circular(9),
+              child: Container(
+                height: 42,
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                alignment: Alignment.center,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: DefaultTextStyle(
+                    style: strong.copyWith(
+                      color: selected ? blue : muted,
+                      fontSize: 13,
+                    ),
+                    child: Row(
+                      children: [
+                        Text(name),
+                        const SizedBox(width: 6),
+                        Text(count(n, partial)),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    final segments = Container(
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(
+        color: const Color(0xffdfe7f1),
+        borderRadius: BorderRadius.circular(11),
+      ),
+      child: Row(
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  loading
-                      ? 'Checking workspaces · ${board.done} of $workspaceCount'
-                      : api is PlatformCloud
-                      ? 'Connected workspaces · Updated $stamp'
-                      : 'All workspaces  ·  Updated $stamp',
-                  style: small,
-                ),
-              ),
-              if (!directory)
-                IconButton(
-                  tooltip: board.dense
-                      ? 'Show expanded rows'
-                      : 'Show compact rows',
-                  icon: Icon(
-                    board.dense
-                        ? Icons.view_agenda_outlined
-                        : Icons.density_small,
-                    size: 17,
-                    color: muted,
-                  ),
-                  onPressed: () => updateHome(() => board.dense = !board.dense),
-                ),
-              if (failures.isNotEmpty)
-                TextButton.icon(
-                  icon: const Icon(Icons.warning_amber, size: 16),
-                  onPressed: () => updateHome(() {
-                    board.search.clear();
-                    board.filter = _Filter.partial;
-                  }),
-                  label: Text('${failures.length} incomplete'),
-                  style: TextButton.styleFrom(foregroundColor: amber),
-                ),
-            ],
+          segment(
+            _Filter.all,
+            'All',
+            running.length + waiting.length,
+            missing('Running') || missing('Queue'),
           ),
-          if (!api.demo) const ServiceStatus(),
-          for (final e in errors) Text(e, style: const TextStyle(color: amber)),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              metric(
-                'Running',
-                running.length,
-                Icons.play_circle_outline,
-                sea,
-                _Filter.running,
-                narrow,
-                incomplete: missing('Running'),
-              ),
-              metric(
-                'Queued',
-                waiting.length,
-                Icons.schedule,
-                amber,
-                _Filter.queued,
-                narrow,
-                incomplete: missing('Queue'),
-              ),
-              metric(
-                'Workspaces',
-                workspaceCount,
-                Icons.layers_outlined,
-                blue,
-                _Filter.workspaces,
-                narrow,
-                incomplete: errors.isNotEmpty,
-              ),
-              metric(
-                'Near limit',
-                spaces.fold<int>(0, (n, s) => n + s.low.length),
-                Icons.pie_chart_outline,
-                const Color(0xff7748ac),
-                _Filter.limits,
-                narrow,
-                incomplete: missing('Allocations'),
-              ),
-            ],
+          segment(
+            _Filter.running,
+            'Running',
+            running.length,
+            missing('Running'),
           ),
-          const SizedBox(height: 14),
-          Row(
-            children: [
-              if (!narrow)
-                Expanded(
-                  child: Text(
-                    label,
-                    style: const TextStyle(
-                      fontSize: 17,
-                      fontWeight: FontWeight.w700,
-                      color: ink,
-                    ),
-                  ),
-                ),
-              if (!directory)
-                Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: FilterChip(
-                    label: const Text('Mine'),
-                    selected: board.mine,
-                    showCheckmark: true,
-                    onSelected: (v) => updateHome(() => board.mine = v),
-                  ),
-                ),
-              if (filter != _Filter.all)
-                TextButton(
-                  onPressed: () => updateHome(() {
-                    board.filter = _Filter.all;
-                    board.mine = false;
-                    board.search.clear();
-                  }),
-                  child: const Text('All jobs'),
-                ),
-              Flexible(
-                child: searchBox(
-                  board.search,
-                  board.focus,
-                  directory ? 'Find workspace' : 'Find job, project, GPU or IP',
-                ),
-              ),
-            ],
-          ),
-          if (narrow)
-            Align(
-              alignment: Alignment.centerLeft,
-              child: Padding(
-                padding: const EdgeInsets.only(top: 6),
-                child: Text(label, style: strong),
-              ),
-            ),
-          const SizedBox(height: 10),
-          Expanded(
-            child: panel(
-              length == 0
-                  ? Center(
-                      child: Text(
-                        loading
-                            ? 'Checking activity…'
-                            : query.isNotEmpty
-                            ? 'No matches'
-                            : filter == _Filter.limits
-                            ? 'No reported allocations near limit'
-                            : failures.isNotEmpty || errors.isNotEmpty
-                            ? 'No results in the available data'
-                            : 'No matching activity',
-                        style: const TextStyle(color: muted),
-                      ),
-                    )
-                  : ListView.separated(
-                      key: query.isEmpty
-                          ? PageStorageKey(('activity', filter))
-                          : ValueKey((filter, query)),
-                      padding: EdgeInsets.zero,
-                      itemCount: length,
-                      separatorBuilder: (_, _) =>
-                          const Divider(height: 1, color: line),
-                      itemBuilder: (_, i) => directory
-                          ? spaceRow(shown[i], filter)
-                          : runRow(runs[i], narrow),
-                    ),
-            ),
-          ),
+          segment(_Filter.queued, 'Queued', waiting.length, missing('Queue')),
         ],
       ),
+    );
+    final search = Row(
+      children: [
+        Expanded(
+          child: searchBox(
+            board.search,
+            board.focus,
+            directory ? 'Find workspace' : 'Job, workspace, GPU or IP',
+          ),
+        ),
+        if (!directory) ...[
+          const SizedBox(width: 8),
+          FilterChip(
+            label: const Text('Mine'),
+            selected: board.mine,
+            onSelected: (v) => updateHome(() => board.mine = v),
+          ),
+        ],
+      ],
+    );
+    final groups = [
+      if (filter != _Filter.queued && running.isNotEmpty)
+        ('Running', running, sea, missing('Running')),
+      if (filter != _Filter.running && waiting.isNotEmpty)
+        ('Queued', waiting, amber, missing('Queue')),
+    ];
+    return CustomScrollView(
+      slivers: [
+        SliverPadding(
+          padding: EdgeInsets.symmetric(horizontal: narrow ? 12 : 22),
+          sliver: SliverMainAxisGroup(
+            slivers: [
+              SliverToBoxAdapter(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const SizedBox(height: 12),
+                    panel(
+                      Column(
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(
+                                child: PopupMenuButton<int>(
+                                  tooltip: 'Filter by workspace',
+                                  onSelected: (i) => updateHome(() {
+                                    board.scope = i == 0 ? null : all[i - 1];
+                                    if (directory) board.filter = _Filter.all;
+                                  }),
+                                  itemBuilder: (_) => [
+                                    for (int i = 0; i <= all.length; i++)
+                                      CheckedPopupMenuItem(
+                                        value: i,
+                                        checked: i == 0
+                                            ? board.scope == null
+                                            : board.scope == all[i - 1],
+                                        child: Text(
+                                          i == 0
+                                              ? 'All workspaces'
+                                              : all[i - 1].name,
+                                        ),
+                                      ),
+                                  ],
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(12),
+                                    child: Row(
+                                      children: [
+                                        const Icon(
+                                          Icons.layers_outlined,
+                                          color: blue,
+                                          size: 19,
+                                        ),
+                                        const SizedBox(width: 10),
+                                        Expanded(
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              Row(
+                                                children: [
+                                                  Flexible(
+                                                    child: Text(
+                                                      board.scope?.name ??
+                                                          'All workspaces ($workspaceCount)',
+                                                      style: strong,
+                                                      overflow:
+                                                          TextOverflow.ellipsis,
+                                                    ),
+                                                  ),
+                                                  const Icon(
+                                                    Icons.expand_more,
+                                                    size: 17,
+                                                  ),
+                                                ],
+                                              ),
+                                              Text(
+                                                loading
+                                                    ? 'Checking ${board.done} of $workspaceCount'
+                                                    : 'Updated $stamp',
+                                                style: small,
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              IconButton(
+                                tooltip: 'Workspaces',
+                                icon: const Icon(Icons.list_alt, size: 20),
+                                onPressed: () => change(_Filter.workspaces),
+                              ),
+                            ],
+                          ),
+                          const Divider(height: 1, color: line),
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: Wrap(
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                if (low > 0)
+                                  TextButton.icon(
+                                    style: TextButton.styleFrom(
+                                      foregroundColor: amber,
+                                    ),
+                                    onPressed: () => change(_Filter.limits),
+                                    icon: const Icon(
+                                      Icons.warning_amber,
+                                      size: 18,
+                                    ),
+                                    label: Text(
+                                      "${count(low, missing('Allocations'))} ${low == 1 ? 'allocation' : 'allocations'} near limit",
+                                    ),
+                                  )
+                                else
+                                  Padding(
+                                    padding: const EdgeInsets.all(12),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(
+                                          missing('Allocations')
+                                              ? Icons.info_outline
+                                              : Icons.check_circle_outline,
+                                          size: 17,
+                                          color: missing('Allocations')
+                                              ? muted
+                                              : sea,
+                                        ),
+                                        const SizedBox(width: 8),
+                                        Flexible(
+                                          child: Text(
+                                            missing('Allocations')
+                                                ? 'Allocation check incomplete'
+                                                : 'No allocations near limit',
+                                            style: small,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                if (failures.isNotEmpty)
+                                  TextButton(
+                                    onPressed: () => change(_Filter.partial),
+                                    style: TextButton.styleFrom(
+                                      foregroundColor: amber,
+                                    ),
+                                    child: Text(
+                                      '${failures.length} incomplete',
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (!api.demo) const ServiceStatus(),
+                    for (final e in errors)
+                      Text(e, style: const TextStyle(color: amber)),
+                    const SizedBox(height: 6),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            label,
+                            style: strong.copyWith(fontSize: 17),
+                          ),
+                        ),
+                        if (directory)
+                          TextButton(
+                            onPressed: () => change(_Filter.all),
+                            child: const Text('All jobs'),
+                          )
+                        else
+                          IconButton(
+                            tooltip: board.dense
+                                ? 'Show expanded rows'
+                                : 'Show compact rows',
+                            icon: Icon(
+                              board.dense
+                                  ? Icons.view_agenda_outlined
+                                  : Icons.density_small,
+                              size: 18,
+                              color: muted,
+                            ),
+                            onPressed: () =>
+                                updateHome(() => board.dense = !board.dense),
+                          ),
+                      ],
+                    ),
+                    if (directory)
+                      search
+                    else if (narrow) ...[
+                      segments,
+                      const SizedBox(height: 6),
+                      search,
+                    ] else
+                      Row(
+                        children: [
+                          Expanded(child: segments),
+                          const SizedBox(width: 14),
+                          Expanded(child: search),
+                        ],
+                      ),
+                    const SizedBox(height: 10),
+                    if (directory ? shown.isEmpty : groups.isEmpty)
+                      Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: Center(
+                          child: Text(
+                            loading
+                                ? 'Checking activity…'
+                                : query.isNotEmpty
+                                ? 'No matches'
+                                : filter == _Filter.limits
+                                ? 'No reported allocations near limit'
+                                : failures.isNotEmpty || errors.isNotEmpty
+                                ? 'No results in the available data'
+                                : 'No matching activity',
+                            style: small,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              if (directory)
+                SliverList.builder(
+                  itemCount: shown.length,
+                  itemBuilder: (_, i) => panel(spaceRow(shown[i], filter)),
+                )
+              else
+                for (final (name, runs, color, partial) in groups) ...[
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 9),
+                      child: Text(
+                        '${name.toUpperCase()} · ${count(runs.length, partial)}',
+                        style: small.copyWith(
+                          fontWeight: FontWeight.bold,
+                          letterSpacing: 1.2,
+                          color: color,
+                        ),
+                      ),
+                    ),
+                  ),
+                  SliverList.builder(
+                    itemCount: runs.length,
+                    itemBuilder: (_, i) => Padding(
+                      padding: const EdgeInsets.only(bottom: 4),
+                      child: panel(runRow(runs[i], narrow)),
+                    ),
+                  ),
+                ],
+              const SliverToBoxAdapter(child: SizedBox(height: 20)),
+            ],
+          ),
+        ),
+      ],
     );
   }
 
@@ -550,7 +681,7 @@ extension _Global on _HomeState {
       if (info.ssh != null) 'SSH ${info.ssh!.split(':').last}',
       if (info.addresses.isNotEmpty) info.publicIps,
     ].join('   ·   ');
-    final color = live ? sea : amber;
+
     final owner = j['owner']?['createdBy'];
     final identity = [
       if (owner is String) owner == api.user ? 'You' : owner.split('#').first,
@@ -558,109 +689,94 @@ extension _Global on _HomeState {
     ].join('  ·  ');
     final dense = board.dense;
 
+    final key = (s.id, j['id'] as String);
+    final expanded = board.expanded.contains(key);
+    JobConnections? current() {
+      if (!mounted) return null;
+      final space = board.spaces[s.id];
+      final fresh = space?.running.where((e) => e['id'] == key.$2).firstOrNull;
+      return fresh == null ? null : space!.connection(fresh);
+    }
+
+    final actions = live
+        ? jobActions(context, api, s.id, j, info, current)
+        : <Widget>[];
+    final details = [
+      spec['application']['name'],
+      machineLabel(j),
+      if (timing.isNotEmpty) timing,
+    ].join(' · ');
+    final controls = Wrap(
+      spacing: 6,
+      children: [
+        ...actions,
+        if (extra.isNotEmpty || dense)
+          IconButton(
+            tooltip: expanded ? 'Hide details' : 'Show details',
+            icon: Icon(
+              expanded ? Icons.expand_less : Icons.expand_more,
+              size: 19,
+            ),
+            onPressed: () => updateHome(() {
+              if (expanded) {
+                board.expanded.remove(key);
+              } else {
+                board.expanded.add(key);
+              }
+            }),
+          )
+        else
+          const Icon(Icons.chevron_right, size: 19, color: muted),
+      ],
+    );
+    final stack =
+        narrow && MediaQuery.sizeOf(context).width < 355 && actions.isNotEmpty;
     return InkWell(
       key: ValueKey(('open', s.id, j['id'])),
       onTap: () => openRun(s.id, s.name, j, info),
       child: Padding(
         padding: EdgeInsets.symmetric(
-          vertical: dense ? 3 : 9,
           horizontal: narrow ? 10 : 16,
+          vertical: dense ? 3 : 10,
         ),
-        child: Row(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Tooltip(
-              message: live ? 'Running' : 'Queued',
-              child: Icon(
-                live ? Icons.play_circle_fill : Icons.schedule_rounded,
-                size: 19,
-                color: color,
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
+            Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Flexible(
-                        child: Tooltip(
-                          message: jobName(j),
-                          child: Text(
-                            jobName(j),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: strong,
-                          ),
-                        ),
+                      Text(
+                        jobName(j),
+                        style: strong,
+                        maxLines: dense ? 1 : 2,
+                        overflow: TextOverflow.ellipsis,
                       ),
-                      const SizedBox(width: 10),
-                      Flexible(
-                        child: Text(
-                          identity,
-                          style: small,
-                          overflow: TextOverflow.ellipsis,
-                          maxLines: 1,
-                        ),
+                      Text(
+                        '${s.name} · $identity',
+                        style: small,
+                        maxLines: dense ? 1 : 2,
+                        overflow: TextOverflow.ellipsis,
                       ),
+                      if (!dense && !narrow) Text(details, style: small),
                     ],
                   ),
-                  Text(
-                    [
-                      if (narrow) s.name,
-                      if (!dense) spec['application']['name'],
-                      machineLabel(j),
-                      if (dense && live && extra.isNotEmpty) extra,
-                      if (narrow && timing.isNotEmpty) timing,
-                    ].join('  ·  '),
-                    maxLines: narrow ? 2 : 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: small,
-                  ),
-                  if (!dense && live && extra.isNotEmpty)
-                    Text(
-                      extra,
-                      style: small,
-                      maxLines: narrow ? 2 : 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                ],
-              ),
+                ),
+                if (!stack) controls,
+              ],
             ),
-            if (!narrow) ...[
-              SizedBox(
-                width: 144,
-                child: TextButton(
-                  style: TextButton.styleFrom(
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    minimumSize: const Size(40, 30),
-                  ),
-                  onPressed: () => goSpace(s.id, s.name, 0),
-                  child: Text(
-                    s.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-              ),
-              SizedBox(
-                width: 85,
-                child: Column(
-                  children: [
-                    Text(
-                      live ? 'Running' : 'Queued',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: color,
-                      ),
-                    ),
-                    if (timing.isNotEmpty) Text(timing, style: small),
-                  ],
-                ),
+            if (stack) controls,
+            if (expanded) ...[
+              const Divider(color: line),
+              if (dense || narrow) Text(details, style: small),
+              if (extra.isNotEmpty) Text(extra, style: small),
+              TextButton(
+                onPressed: () => goSpace(s.id, s.name, 0),
+                child: Text('Open ${s.name}'),
               ),
             ],
-            const Icon(Icons.chevron_right, size: 18, color: muted),
           ],
         ),
       ),

@@ -138,6 +138,8 @@ void main() {
         ),
       );
       await t.pumpAndSettle();
+      await t.tap(find.textContaining('Queue details'));
+      await t.pumpAndSettle();
       expect(find.textContaining('Few machines'), findsOneWidget);
       await t.enterText(find.byType(TextFormField), '2');
       await t.pumpAndSettle();

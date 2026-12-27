@@ -32,6 +32,8 @@ void main() {
         ),
       );
       Future<void> tap(String text) async {
+        await t.ensureVisible(find.text(text).last);
+        await t.pumpAndSettle();
         await t.tap(find.text(text).last);
         await t.pumpAndSettle();
       }
@@ -48,7 +50,7 @@ void main() {
         expect(
           t
               .widget<FilledButton>(
-                find.widgetWithText(FilledButton, 'Confirm'),
+                find.widgetWithText(FilledButton, 'Enable access'),
               )
               .onPressed,
           isNull,
@@ -56,7 +58,7 @@ void main() {
         await t.enterText(find.byType(TextFormField), '73');
         await t.pumpAndSettle();
       }
-      await tap('Confirm');
+      await tap('Enable access');
       expect(result, isNotNull);
       expect(
         result!.lifetime?.inMinutes,

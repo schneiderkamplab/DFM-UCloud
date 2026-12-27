@@ -79,7 +79,7 @@ class _RevealState extends State<_Reveal> {
               ),
               const SizedBox(height: 12),
               const Text(
-                'Scan from Connect with API tokens on your other device. Hides within 60 seconds. Copies remain valid until expiry or revocation.',
+                'Select Scan a transfer code on your other device. Hides within 60 seconds. Copies remain valid until expiry or revocation.',
               ),
             ] else
               const Text(
@@ -271,10 +271,10 @@ class _ScanState extends State<_Scan> {
                 invalid
                     ? 'Invalid code. Check both versions and use one matching transfer code.'
                     : widget.prefix == SshFrames.box
-                    ? 'Keep the entire code in view. Missing frames repeat automatically.'
+                    ? 'Scan the sender’s animation. Missing frames repeat. Verify the fingerprint before saving.'
                     : widget.prefix != null
                     ? 'Scan only the matching SSH code on your own device.'
-                    : 'Scan only a code you revealed on your own device. You can verify the workspace on the next screen.',
+                    : 'Scan only a code you revealed on your own device. Verification starts automatically after scanning.',
               ),
             ),
         ],

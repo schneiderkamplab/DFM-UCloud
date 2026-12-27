@@ -33,6 +33,7 @@ public final class Transport {
     private let send: (Int, String, Any?) -> Void
     private var receivers = [Int: KeyReceiver]()
     private var sessions = [Int: SSH]()
+    private var inference = [Int: Task<Void,Never>]()
     private var tasks = [Int: URLSessionTask]()
     private var pings = [Int: Timer]()
     private var pending = [Int: (URL, String)]()
@@ -63,6 +64,7 @@ public final class Transport {
     }
 
     private func close(_ id: Int) {
+        inference.removeValue(forKey: id)?.cancel()
         receivers[id] = nil
         sessions.removeValue(forKey: id)?.close()
         pending[id] = nil
@@ -83,6 +85,28 @@ public final class Transport {
         let rows = args["rows"] as? Int ?? 0
         let sizeOK = (1...1000).contains(cols) && (1...500).contains(rows)
         switch method {
+        case "appleModels": reply(AppleModels.available()); return
+        case "appleChat":
+            inference[id] = Task { @MainActor [weak self] in
+                let result = try? await AppleModels.generate(args)
+                self?.inference[id] = nil
+                reply(Task.isCancelled ? nil : result)
+            }
+            return
+        case "gguf":
+            guard let text = args["url"] as? String, let url = URL(string:text),
+                  url.scheme == "https", url.host == "huggingface.co", url.user == nil, url.password == nil,
+                  url.path.contains("/resolve/"), url.pathExtension.lowercased() == "gguf",
+                  let transfer = ModelTransfer(args: args, progress: { [weak self] value in
+                      self?.send(id, "progress", value)
+                  }, finish: { [weak self] ok in
+                      self?.tasks[id] = nil
+                      reply(ok)
+                  }) else { reply(false); return }
+            let task = transfer.task(url)
+            tasks[id] = task
+            task.resume()
+            return
         case "generateKey": reply(P256.Signing.PrivateKey().pemRepresentation); return
         case "publicKey":
             guard let pem = args["pem"] as? String, pem.utf8.count <= 16384,
@@ -126,14 +150,30 @@ public final class Transport {
             guard let ws = tasks[id] as? URLSessionWebSocketTask,
                   ws.originalRequest?.url?.path == "/api/tasks", pending[id] == nil else { reply(nil); return }
             transmit("READY", id, ws)
-        case "http", "follow":
+        case "http", "follow", "model":
             guard let text = args["url"] as? String, let url = URL(string: text),
-                  url.scheme == (method == "http" ? "https" : "wss"),
-                  (url.host == "cloud.sdu.dk" || (method == "http" && text == "https://status.cloud.sdu.dk/" &&
-                    args["body"] as? String == nil && (args["headers"] as? [String:String])?.isEmpty == true)), (url.port ?? 443) == 443, url.user == nil,
-                  url.password == nil, tasks[id] == nil else { reply(nil); return }
-            if method == "http" {
+                  url.user == nil, url.password == nil, tasks[id] == nil else { reply(nil); return }
+            if method == "model", url.scheme == "https", url.host == "huggingface.co",
+               url.path.hasPrefix("/api/models/"), url.query == "blobs=true",
+               args["body"] as? String == nil, (args["headers"] as? [String:String])?.isEmpty == true {
+                // Public GGUF metadata only.
+            } else if method == "model" {
+                // Model credentials are independent of UCloud authentication.
+                guard let host = url.host, !host.isEmpty, url.query == nil, url.fragment == nil,
+                      url.scheme == "https" || (url.scheme == "http" && ["127.0.0.1", "localhost", "::1"].contains(host)),
+                      url.path.hasSuffix("/chat/completions") || url.path.hasSuffix("/models"),
+                      let headers = args["headers"] as? [String:String],
+                      headers.keys.allSatisfy({ ["Content-Type", "Authorization"].contains($0) })
+                else { reply(nil); return }
+            } else {
+                guard url.scheme == (method == "http" ? "https" : "wss"),
+                      (url.host == "cloud.sdu.dk" || (method == "http" && text == "https://status.cloud.sdu.dk/" &&
+                       args["body"] as? String == nil && (args["headers"] as? [String:String])?.isEmpty == true)),
+                      (url.port ?? 443) == 443 else { reply(nil); return }
+            }
+            if method != "follow" {
                 var request = URLRequest(url: url)
+                if method == "model" { request.timeoutInterval = 120 }
                 for (key, value) in args["headers"] as? [String: String] ?? [:] {
                     guard value.rangeOfCharacter(from: .newlines) == nil else { reply(nil); return }
                     request.setValue(value, forHTTPHeaderField: key)

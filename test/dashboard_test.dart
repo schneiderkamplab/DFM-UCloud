@@ -42,10 +42,90 @@ void main() {
   }
 
   Future<void> tap(WidgetTester t, String label) async {
+    await t.ensureVisible(find.text(label).first);
     await t.tap(find.text(label).first);
     await t.pumpAndSettle();
   }
 
+  testWidgets(
+    'Compact Overview links, settings, queue and past runs stay in the workspace',
+    (t) async {
+      final api = BoardFixture();
+      await start(t, api, const Size(390, 844));
+      await t.tap(find.byTooltip('Navigation'));
+      await t.pumpAndSettle();
+      await tap(t, 'Overview');
+      expect(find.text('Active jobs · 2'), findsOneWidget);
+      expect(find.text('760 hours left'), findsOneWidget);
+      expect(find.text('Start app'), findsOneWidget);
+      expect(find.text('Details ›'), findsNWidgets(2));
+      final reads = api.reads;
+      await tap(t, 'SSH');
+      await tap(t, 'Close');
+      await tap(t, 'Web');
+      await tap(t, 'Cancel');
+      expect(api.reads, reads);
+      await tap(t, 'Queue info');
+      expect(find.textContaining('Visible in this workspace'), findsOneWidget);
+      await tap(t, 'Details ›');
+      expect(find.byType(JobView), findsOneWidget);
+      await t.pageBack();
+      await t.pumpAndSettle();
+      await tap(t, 'View past jobs & rerun');
+      expect(find.text('Previous analysis'), findsOneWidget);
+      await t.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'Overview distinguishes missing job data from an empty workspace',
+    (t) async {
+      final api = BoardFixture()..fail = true;
+      await start(t, api);
+      final dynamic home = t.state(find.byType(Home));
+      home.goSpace('nlp', 'Language lab', 0);
+      await t.pumpAndSettle();
+      expect(find.text('Active jobs · —'), findsOneWidget);
+      expect(find.text('Active job list incomplete'), findsOneWidget);
+      expect(find.text('Partial update'), findsOneWidget);
+      expect(find.text('760 hours left'), findsOneWidget);
+      await t.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets('Dashboard actions open only the requested chooser', (t) async {
+    final fixture = BoardFixture();
+    await start(t, fixture, const Size(390, 844));
+    final reads = fixture.reads;
+    await tap(t, 'SSH');
+    expect(find.text('SSH terminal'), findsOneWidget);
+    expect(find.byType(JobView), findsNothing);
+    await tap(t, 'Close');
+    await tap(t, 'Web');
+    expect(find.text('In-app browser'), findsOneWidget);
+    expect(find.text('Default browser'), findsOneWidget);
+    expect(find.byType(JobView), findsNothing);
+    await tap(t, 'Cancel');
+    expect(fixture.reads, reads);
+    await tap(t, 'Queued');
+    expect(find.text('SSH'), findsNothing);
+    expect(find.text('Web'), findsNothing);
+    await t.tap(find.byTooltip('Filter by workspace'));
+    await t.pumpAndSettle();
+    await t.tap(
+      find.widgetWithText(CheckedPopupMenuItem<int>, 'Medical imaging'),
+    );
+    await t.pumpAndSettle();
+    expect(find.text('Data preparation'), findsOneWidget);
+    await tap(t, 'Running');
+    expect(find.text('Segmentation'), findsOneWidget);
+    expect(find.text('Model training'), findsNothing);
+    await tap(t, 'Start app');
+    expect(find.text('Where should it run?'), findsOneWidget);
+    await tap(t, 'Cancel');
+    expect(find.text('Segmentation'), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+  });
   testWidgets(
     'Compact rows keep identities and return to the expanded presentation',
     (t) async {
@@ -53,7 +133,10 @@ void main() {
       await t.tap(find.byTooltip('Show compact rows'));
       await t.pumpAndSettle();
       expect(find.textContaining('#23'), findsOneWidget);
-      expect(find.textContaining('SSH 22441'), findsWidgets);
+      expect(find.textContaining('SSH 22441'), findsNothing);
+      await t.tap(find.byTooltip('Show details').first);
+      await t.pumpAndSettle();
+      expect(find.textContaining('SSH 22441'), findsOneWidget);
       await t.tap(find.byTooltip('Show expanded rows'));
       await t.pumpAndSettle();
       expect(find.byTooltip('Show compact rows'), findsOneWidget);
@@ -67,9 +150,18 @@ void main() {
     await t.tap(find.byIcon(Icons.menu));
     await t.pumpAndSettle();
     await tap(t, 'My workspace');
-    await t.tap(
-      find.widgetWithText(CheckedPopupMenuItem<String>, 'Language lab'),
+    await t.enterText(
+      find.widgetWithText(TextField, 'Find a workspace'),
+      'missing',
     );
+    await t.pumpAndSettle();
+    expect(find.text('No matching workspaces'), findsOneWidget);
+    await t.enterText(
+      find.widgetWithText(TextField, 'Find a workspace'),
+      'LANGUAGE',
+    );
+    await t.pumpAndSettle();
+    await t.tap(find.widgetWithText(ListTile, 'Language lab').last);
     await t.pumpAndSettle();
     expect(find.byType(Drawer), findsNothing);
     expect(find.text('Corpus analysis'), findsOneWidget);
@@ -113,11 +205,13 @@ void main() {
     await tap(t, 'Queued');
     expect(find.text('Model training'), findsNothing);
     expect(find.text('Data preparation'), findsNWidgets(3));
-    await tap(t, 'Near limit');
+    await tap(t, '1 allocation near limit');
     expect(find.text('Medical imaging'), findsOneWidget);
     await tap(t, 'Medical imaging');
     expect(find.text('91% used'), findsOneWidget);
     await tap(t, 'Overview');
+    expect(find.textContaining('91% used'), findsOneWidget);
+    await tap(t, 'All jobs ›');
     await tap(t, 'Queued');
     expect(find.text('Segmentation'), findsNothing);
     await tap(t, 'Running');
@@ -138,7 +232,8 @@ void main() {
     api.remove = true;
     await t.tap(find.byIcon(Icons.refresh));
     await t.pumpAndSettle();
-    await tap(t, 'Workspaces');
+    await t.tap(find.byTooltip('Workspaces'));
+    await t.pumpAndSettle();
     expect(find.text('Medical imaging'), findsNothing);
     expect(find.text('Language lab'), findsNothing);
     await t.pumpWidget(const SizedBox());
@@ -154,7 +249,8 @@ void main() {
       await t.pageBack();
       await t.pumpAndSettle();
       await tap(t, 'Queued');
-      await tap(t, 'Workspaces');
+      await t.tap(find.byTooltip('Workspaces'));
+      await t.pumpAndSettle();
       await tap(t, 'Language lab');
       await t.pumpWidget(const SizedBox());
     },

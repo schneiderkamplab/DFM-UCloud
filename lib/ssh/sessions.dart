@@ -60,7 +60,17 @@ class TmuxSession {
 
 class SessionPicker extends StatelessWidget {
   final List<TmuxSession> sessions;
-  const SessionPicker(this.sessions, {super.key});
+  final String? last;
+  final VoidCallback? create;
+  const SessionPicker(this.sessions, {this.last, this.create, super.key});
+  String activity(TmuxSession session) {
+    final seconds =
+        (DateTime.now().millisecondsSinceEpoch ~/ 1000 - session.activity);
+    if (seconds < 60) return 'Just now';
+    if (seconds < 3600) return '${seconds ~/ 60} min ago';
+    if (seconds < 86400) return '${seconds ~/ 3600} h ago';
+    return '${seconds ~/ 86400} d ago';
+  }
 
   @override
   Widget build(BuildContext context) => SimpleDialog(
@@ -74,10 +84,16 @@ class SessionPicker extends StatelessWidget {
         ListTile(
           title: Text(session.name),
           subtitle: Text(
-            '${session.windows} window${session.windows == 1 ? "" : "s"} · ${session.attached} attached',
+            '${session.windows} window${session.windows == 1 ? "" : "s"} · ${session.attached} attached · ${activity(session)}${last == session.name ? " · Last used" : ""}',
           ),
           trailing: const Icon(Icons.chevron_right),
           onTap: () => Navigator.pop(context, session),
+        ),
+      if (create != null)
+        TextButton.icon(
+          onPressed: create,
+          icon: const Icon(Icons.add),
+          label: const Text('New session'),
         ),
       TextButton(
         onPressed: () => Navigator.pop(context),

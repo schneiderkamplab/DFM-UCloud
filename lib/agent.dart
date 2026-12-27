@@ -323,7 +323,8 @@ class SavedSharing {
   final String? project;
   final String title, key;
   final int port;
-  final bool details, launches, stops;
+  final bool details, launches, stops, grants;
+  final Set<String> waived;
   SavedSharing(
     this.project,
     this.title,
@@ -332,6 +333,8 @@ class SavedSharing {
     this.details,
     this.launches, {
     this.stops = false,
+    this.grants = false,
+    this.waived = const {},
     this.workspaces,
   });
   String encode() => jsonEncode({
@@ -343,6 +346,8 @@ class SavedSharing {
     'details': details,
     'launches': launches,
     'stops': stops,
+    'grants': grants,
+    'waived': waived.toList(),
   });
   factory SavedSharing.decode(String text) {
     final data = jsonDecode(text) as ObjectMap;
@@ -363,6 +368,11 @@ class SavedSharing {
       data['details'],
       data['launches'],
       stops: data['stops'] == true,
+      grants: data['grants'] == true,
+      waived: (data['waived'] as List? ?? [])
+          .whereType<String>()
+          .where(AgentJobs.actions.containsKey)
+          .toSet(),
       workspaces: data['workspaces'] == null
           ? null
           : Map<String, String>.from(data['workspaces']),

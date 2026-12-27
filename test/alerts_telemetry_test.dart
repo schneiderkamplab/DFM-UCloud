@@ -43,6 +43,9 @@ void main() {
       expect(requests, isEmpty);
       await t.tap(find.text('System alerts'));
       await t.pumpAndSettle();
+      expect(requests, isEmpty);
+      await t.tap(find.text('Enable system alerts'));
+      await t.pumpAndSettle();
       expect(requests, [true]);
       expect(alerts.enabled, false);
       if (ios) {
@@ -92,7 +95,7 @@ void main() {
       }
 
       void visible(List<int> expected) {
-        for (final i in [1, 2, 7, 8, 9, 10]) {
+        for (final i in [1, 2, 7, 8]) {
           expect(
             find.byKey(ValueKey('chart-$i')),
             expected.contains(i) ? findsOneWidget : findsNothing,
@@ -101,14 +104,14 @@ void main() {
       }
 
       await render();
-      visible([1, 2, 7, 8, 9, 10]);
+      visible([1, 2, 7, 8]);
       await tap('GPU usage');
-      visible([7, 9]);
+      visible([7]);
       await tap('GPU memory');
-      visible([7, 8, 9, 10]);
+      visible([7, 8]);
       samples.add([2, 13, 2147483648]);
       await render();
-      visible([7, 8, 9, 10]);
+      visible([7, 8]);
       await tap('All');
       await tap('Memory');
       visible([2]);

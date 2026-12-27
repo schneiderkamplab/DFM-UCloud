@@ -136,10 +136,17 @@ void main() {
       await t.pumpAndSettle();
       await t.tap(find.textContaining('Window and pane picker').last);
       await t.pumpAndSettle();
-      await t.tap(find.text('Continue'));
+      await t.tap(find.text('Continue to login'));
       await t.pumpAndSettle();
-      expect(find.text('tmux -CC new-session -A -s ucloud-42'), findsOneWidget);
+      expect(find.text('ucloud-42'), findsOneWidget);
       expect(find.text('Minimum terminal size'), findsOneWidget);
+      await t.pageBack();
+      await t.pumpAndSettle();
+      final previous = await TerminalPreferences(
+        'fixture',
+        '42',
+      ).load(available: [], fallback: null);
+      expect(previous.mode, ShellMode.plain);
     },
     variant: const TargetPlatformVariant({
       TargetPlatform.macOS,
@@ -246,6 +253,12 @@ void main() {
         mode: ShellMode.integrated,
         session: 'ucloud-43',
       ));
+      await TerminalPreferences('a', '43').save(null, ShellMode.plain, '');
+      expect(await first.load(available: options, fallback: SshApp.terminal), (
+        app: SshApp.iTerm,
+        mode: ShellMode.integrated,
+        session: 'work',
+      ));
       final different = await TerminalPreferences(
         'b',
         '42',
@@ -280,6 +293,29 @@ void main() {
       );
     },
   );
+  test('Last connected session survives reopening and stays scoped to the job and account', () async {
+    final prefs = TerminalPreferences('demo', '42');
+    await prefs.connected(ShellMode.integrated, 'research');
+    await (await SharedPreferences.getInstance()).reload();
+    final saved = await TerminalPreferences(
+      'demo',
+      '42',
+    ).load(available: [], fallback: null);
+    expect(saved.session, 'research');
+    expect(saved.mode, ShellMode.integrated);
+    expect(await prefs.lastSession(['newer', 'research']), 'research');
+    await prefs.connected(ShellMode.integrated, 'data set');
+    expect(await prefs.lastSession(['research', 'data set']), 'data set');
+    expect(
+      await TerminalPreferences('demo', '43').lastSession(['data set']),
+      isNull,
+    );
+    expect(
+      await TerminalPreferences('other', '42').lastSession(['data set']),
+      isNull,
+    );
+    expect(await prefs.lastSession(['research']), isNull);
+  });
   testWidgets('Copy remembers session, Close discards later edits', (t) async {
     await dialog(t);
     await t.tap(find.text('Plain SSH'));

@@ -11,61 +11,88 @@ enum _Metric {
 }
 
 class TelemetryCharts extends StatefulWidget {
-  final List<List<double>> samples;
-  const TelemetryCharts(this.samples, {super.key});
-
+  final List<Series> samples;
+  final JobChoices? preferences;
+  const TelemetryCharts(this.samples, {this.preferences, super.key});
   @override
   State<TelemetryCharts> createState() => _TelemetryChartsState();
 }
 
 class _TelemetryChartsState extends State<TelemetryCharts> {
   final selected = <_Metric>{};
+  bool expanded = false, changed = false;
+  int? focus;
+  @override
+  void initState() {
+    super.initState();
+    if (widget.preferences != null) restore();
+  }
+
+  Future<void> restore() async {
+    try {
+      final value = widget.preferences!.load(
+        await SharedPreferences.getInstance(),
+      );
+      if (mounted && !changed && value == 'expanded') {
+        setState(() => expanded = true);
+      }
+    } catch (_) {}
+  }
+
+  Future<void> toggle() async {
+    setState(() {
+      expanded = !expanded;
+      focus = null;
+      changed = true;
+    });
+    try {
+      await widget.preferences?.save(
+        await SharedPreferences.getInstance(),
+        expanded ? 'expanded' : 'summary',
+      );
+    } catch (_) {}
+  }
 
   @override
   Widget build(BuildContext context) {
-    final samples = widget.samples;
-    if (samples.isEmpty) return const SizedBox.shrink();
-    final columns = samples.fold<int>(0, (n, row) => math.max(n, row.length));
-    final series =
-        <({String name, int index, _Metric type})>[
-          (name: 'CPU', index: 1, type: _Metric.cpu),
-          (name: 'Memory', index: 2, type: _Metric.memory),
-          for (int i = 7; i < columns; i += 2) ...[
-            (name: 'GPU ${(i - 7) ~/ 2 + 1}', index: i, type: _Metric.gpu),
-            (
-              name: 'GPU ${(i - 7) ~/ 2 + 1} memory',
-              index: i + 1,
-              type: _Metric.vram,
-            ),
-          ],
-        ]..removeWhere(
-          (s) => !samples.any(
-            (row) => row.length > s.index && row[s.index].isFinite,
-          ),
-        );
-    final available = series.map((s) => s.type).toSet();
+    if (widget.samples.isEmpty) return const SizedBox.shrink();
+    final data = TelemetrySeries(widget.samples);
+    bool valid(Series s) => s.any((v) => v.isFinite);
+    final available = <_Metric>{
+      if (valid(data.cpu)) _Metric.cpu,
+      if (valid(data.memory)) _Metric.memory,
+      if (data.compute.any(valid)) _Metric.gpu,
+      if (data.vram.any(valid)) _Metric.vram,
+    };
     final active = selected.intersection(available);
-    final visible = series
-        .where((s) => active.isEmpty || active.contains(s.type))
-        .toList();
+    bool show(_Metric m) =>
+        available.contains(m) && (active.isEmpty || active.contains(m));
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Wrap(
-          spacing: 8,
+          spacing: 6,
           children: [
             FilterChip(
+              showCheckmark: false,
+              labelStyle: small,
+              padding: EdgeInsets.zero,
+              labelPadding: const EdgeInsets.symmetric(horizontal: 6),
               label: const Text('All'),
               selected: active.isEmpty,
               onSelected: (_) => setState(selected.clear),
             ),
             for (final type in available)
               FilterChip(
+                showCheckmark: false,
+                labelStyle: small,
+                padding: EdgeInsets.zero,
+                labelPadding: const EdgeInsets.symmetric(horizontal: 6),
                 label: Text(type.label),
                 selected: active.contains(type),
-                onSelected: (value) => setState(() {
+                onSelected: (v) => setState(() {
                   selected.retainAll(available);
-                  if (value) {
+                  if (v) {
                     selected.add(type);
                   } else {
                     selected.remove(type);
@@ -75,105 +102,239 @@ class _TelemetryChartsState extends State<TelemetryCharts> {
               ),
           ],
         ),
-        LayoutBuilder(
-          builder: (_, c) {
-            final width = c.maxWidth >= 550 && visible.length > 1
-                ? (c.maxWidth - 12) / 2
-                : c.maxWidth;
-            return Wrap(
-              spacing: 12,
-              children: [
-                for (final s in visible)
-                  SizedBox(
-                    key: ValueKey('chart-${s.index}'),
-                    width: width,
-                    child: switch (s.type) {
-                      _Metric.memory ||
-                      _Metric.vram => chart(s.name, s.index, 1073741824, 'GiB'),
-                      _ => chart(s.name, s.index, 1, '%'),
-                    },
-                  ),
-              ],
-            );
-          },
-        ),
+        if (show(_Metric.gpu) || show(_Metric.vram))
+          gpuPanel(data, show(_Metric.gpu), show(_Metric.vram)),
+        const SizedBox(height: 10),
+        pair([
+          if (show(_Metric.cpu))
+            panel(chart(data, 1, 'CPU', [data.cpu], const Color(0xff724ab1))),
+          if (show(_Metric.memory))
+            panel(chart(data, 2, 'System memory', [data.memory], blue)),
+        ]),
       ],
     );
   }
 
-  Widget chart(String name, int index, double scale, String unit) {
-    final values = widget.samples
-        .where((v) => v.length > index && v[index].isFinite)
-        .map((v) => v[index] / scale)
-        .toList();
-    if (values.isEmpty) return const SizedBox.shrink();
+  Widget pair(List<Widget> children) => Row(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      for (int i = 0; i < children.length; i++) ...[
+        if (i > 0) const SizedBox(width: 8),
+        Expanded(child: children[i]),
+      ],
+    ],
+  );
+  Widget gpuPanel(TelemetrySeries d, bool compute, bool memory) {
+    final multi = d.count > 1;
+    final individual = multi && expanded;
+    final chosen = individual && focus != null && focus! < d.count
+        ? focus
+        : null;
+    final elapsed = Duration(
+      milliseconds: (d.times.last - d.times.first).round(),
+    );
     return Padding(
-      padding: const EdgeInsets.only(top: 16),
+      padding: const EdgeInsets.only(top: 8),
       child: panel(
         Padding(
-          padding: const EdgeInsets.all(18),
+          padding: const EdgeInsets.all(10),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Wrap(
-                alignment: WrapAlignment.spaceBetween,
-                spacing: 12,
+              Row(
                 children: [
-                  Text(name),
+                  const Icon(Icons.memory, color: sea, size: 21),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      multi ? '${d.count} GPUs' : '1 GPU',
+                      style: strong,
+                    ),
+                  ),
                   Text(
-                    '${values.last.toStringAsFixed(2)} $unit',
-                    style: const TextStyle(
-                      color: sea,
-                      fontWeight: FontWeight.bold,
+                    '${d.reporting}/${d.count} reporting',
+                    style: small.copyWith(
+                      color: d.reporting == d.count ? sea : amber,
                     ),
                   ),
                 ],
               ),
-              const SizedBox(height: 14),
-              SizedBox(
-                height: 100,
-                width: double.infinity,
-                child: CustomPaint(painter: Trace(values)),
-              ),
+              if (d.reporting < d.count)
+                const Text(
+                  'Incomplete sample · Missing values shown as gaps',
+                  style: TextStyle(color: amber, fontSize: 12),
+                )
+              else if (d.idle.isNotEmpty)
+                Text(
+                  '0% compute now · GPU ${d.idle.join(', ')}',
+                  style: const TextStyle(color: amber, fontSize: 12),
+                ),
+              if (multi)
+                TextButton.icon(
+                  onPressed: toggle,
+                  icon: Icon(
+                    individual ? Icons.expand_less : Icons.expand_more,
+                  ),
+                  label: Text(
+                    individual ? 'Collapse to summary' : 'Expand per GPU',
+                  ),
+                ),
+              if (individual)
+                Wrap(
+                  alignment: WrapAlignment.center,
+                  spacing: 4,
+                  children: [
+                    for (int i = 0; i < d.count; i++)
+                      ChoiceChip(
+                        avatar: CircleAvatar(
+                          radius: 5,
+                          backgroundColor: gpuColors[i % gpuColors.length],
+                        ),
+                        label: Text('GPU ${i + 1}', style: small),
+                        showCheckmark: false,
+                        selected: chosen == i,
+                        onSelected: (v) => setState(() => focus = v ? i : null),
+                        padding: EdgeInsets.zero,
+                        labelPadding: const EdgeInsets.symmetric(horizontal: 4),
+                      ),
+                  ],
+                ),
+              if (individual)
+                Text(
+                  chosen == null
+                      ? 'Select a GPU to highlight both charts'
+                      : 'GPU ${chosen + 1} selected · Tap again to show all',
+                  textAlign: TextAlign.center,
+                  style: small,
+                ),
+              pair([
+                if (compute)
+                  chart(
+                    d,
+                    7,
+                    chosen != null || !multi ? 'Compute' : 'Compute · min–max',
+                    individual
+                        ? d.compute
+                        : multi
+                        ? [d.minimum, d.maximum]
+                        : [d.maximum],
+                    sea,
+                    devices: individual,
+                    band: multi && !individual,
+                    highlight: chosen,
+                  ),
+                if (memory)
+                  chart(
+                    d,
+                    8,
+                    chosen == null && multi
+                        ? 'Total GPU memory used'
+                        : 'GPU memory used',
+                    individual ? d.vram : [d.total],
+                    blue,
+                    devices: individual,
+                    highlight: chosen,
+                  ),
+              ]),
+              if (elapsed.inSeconds > 0)
+                Text(
+                  'Last ${elapsed.inSeconds >= 60 ? formatMinutes(elapsed) : "${elapsed.inSeconds} s"} of samples',
+                  textAlign: TextAlign.center,
+                  style: small,
+                ),
             ],
           ),
         ),
       ),
     );
   }
-}
 
-class Trace extends CustomPainter {
-  final List<double> data;
-  Trace(this.data);
-  @override
-  void paint(Canvas canvas, Size size) {
-    final grid = Paint()
-      ..color = mist
-      ..strokeWidth = 1;
-    for (int i = 0; i <= 4; i++) {
-      final y = size.height * i / 4;
-      canvas.drawLine(Offset(0, y), Offset(size.width, y), grid);
-    }
-    final max = data.fold<double>(1, math.max) * 1.1;
-    final points = [
-      for (int i = 0; i < data.length; i++)
-        Offset(
-          i * size.width / math.max(1, data.length - 1),
-          size.height * (1 - data[i] / max),
-        ),
-    ];
-    final path = Path()..addPolygon(points, false);
-    canvas.drawPath(
-      path,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 2
-        ..color = sea,
+  String formatMinutes(Duration d) =>
+      '${d.inMinutes} min ${d.inSeconds % 60} s';
+  Widget chart(
+    TelemetrySeries d,
+    int index,
+    String label,
+    List<Series> series,
+    Color color, {
+    bool devices = false,
+    bool band = false,
+    int? highlight,
+  }) {
+    final percent = index == 1 || index == 7;
+    final maximum = series
+        .expand((s) => s)
+        .where((v) => v.isFinite)
+        .fold<double>(0, math.max);
+    final ceiling = percent && maximum <= 100
+        ? 100.0
+        : math.max(1.0, (maximum * 1.08).ceilToDouble());
+    final double value = highlight != null
+        ? series[highlight].last
+        : switch (index) {
+            7 => d.minimum.last,
+            8 => d.total.last,
+            _ => series.first.last,
+          };
+    String fmt(double v) =>
+        v.toStringAsFixed(percent && v == v.roundToDouble() ? 0 : 2);
+    final range = index == 7 && highlight == null && value != d.maximum.last;
+    final reading = !value.isFinite
+        ? '—'
+        : '${fmt(value)}${range ? "–${fmt(d.maximum.last)}" : ""}${percent ? "%" : " GiB"}';
+    return Padding(
+      key: ValueKey('chart-$index'),
+      padding: EdgeInsets.symmetric(
+        vertical: 10,
+        horizontal: index < 7 ? 12 : 4,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SizedBox(
+            height: MediaQuery.textScalerOf(context).scale(12) * 2.9,
+            child: Text(
+              label,
+              style: small,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          FittedBox(
+            alignment: Alignment.centerLeft,
+            fit: BoxFit.scaleDown,
+            child: Text(
+              reading,
+              style: strong.copyWith(
+                fontSize: 19,
+                color: highlight == null
+                    ? color
+                    : gpuColors[highlight % gpuColors.length],
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            '${ceiling.toInt()} ${percent ? "%" : "GiB"}${devices ? " per GPU" : ""}',
+            style: small,
+          ),
+          const SizedBox(height: 4),
+          SizedBox(
+            height: index < 7 ? 55 : 100,
+            child: CustomPaint(
+              painter: TelemetryPlot(
+                d.times,
+                series,
+                color,
+                ceiling: ceiling,
+                devices: devices,
+                band: band,
+                highlight: highlight,
+              ),
+            ),
+          ),
+        ],
+      ),
     );
-    canvas.drawCircle(points.last, 3, Paint()..color = sea);
   }
-
-  @override
-  bool shouldRepaint(Trace oldDelegate) => true;
 }

@@ -9,13 +9,15 @@ Source baseline is `../ucloud-api/ucloud` at `1126a433bd`. Verify production sep
 
 | Feature | Local source and behavior |
 | --- | --- |
+| Folder browser | The reference Files/FileSelectorSidebar.tsx lists files in the active project. GET files/browse with path, itemsPerPage and next returns full path IDs and status.type. Show immediate DIRECTORY children, plus FILE for file inputs. Selecting a path edits only the draft. |
+| Grants | UCloud frontend Grants/Editor.tsx and shared accounting/grants.go. POST grants/v2/retrieveGrantGivers reads eligibility for PersonalWorkspace or ExistingProject. POST grants/v2/submitRevision creates a new application only after review. Use lower camel case recipient types, structured answer forms with template revision numbers, per-giver raw amounts, inclusive UTC dates and project-scoped credentials. Never automatically repeat a submission. |
 | Login | `ucloud-cli/pkg/weblogin/session.go` validates a renewable session with POST /auth/refresh. macOS 14+ uses a per-attempt disk-backed WebKit store. Cleanup is asynchronous on completion or cancellation and retried on next launch. Earlier versions use ephemeral storage. Only the matching UCloud HTTP-only secure refresh cookie is passed to Dart. With explicit opt-in, the [device credential store](release.md) stores the refresh credential for automatic renewal on restart. Sign-out or rejected renewal clears the saved login. Failed restoration offers retry or removal. |
 | External browser | `frontend-web/webclient/app/Login/ExternalLogin.tsx` uses localhost port 59421 and /auth. Production rejected this service on 2026-12-17. The app no longer exposes this flow or opens a login listener. |
 | REST | Under `provider-integration/shared/pkg`, see rpc/00_module.go, foundation/projects.go, accounting and orchestrators. Use /api, Bearer access token, Project header for project scope and next cursors. Bulk writes use items and return responses. |
 | Resources | projects/v2, accounting/v2/browseWallets, products/v2, hpc/apps/search and jobs. Project invites, changeRole and deleteMember need project context. |
 | Monitoring | `frontend-web/webclient/app/Applications/Jobs/View.tsx` subscribes to jobs.follow on /api/jobs. JobViz/StreamProcessor.ts consumes utilization-data and utilization-data-reset. Queue utilization alone cannot establish job resource use. |
 | Charts | `provider-integration/im2/pkg/ucmetrics/cli.go` uses milliseconds, CPU percent, memory bytes, two network pairs and GPU utilization/memory pairs. The exported CSV adds limit fields absent in live rows. Separate ranks and cap retained history. |
-| Browser | POST jobs/interactiveSession with id, rank and WEB. Validate the returned job and open the HTTPS redirectClientTo without logging the link. |
+| Browser | POST jobs/interactiveSession with id, rank and WEB. Validate the returned job and HTTPS redirectClientTo. Open in the selected browser or copy only after explicit clipboard confirmation. Never log or persist the link. |
 
 ## Stops, system alerts and service events
 
@@ -73,3 +75,17 @@ The visible DFM-SSH-PAIR-2 format requires a 1.0.6 receiver. Reject older codes 
 Since 1.0.5, large encrypted boxes cycle through 512-character chunks every 650 ms. A truncated SHA-256 transfer identifier, frame count and one-based index support out-of-order assembly and duplicate suppression. Only a complete box with a matching digest reaches authenticated decryption. Frame metadata is untrusted. The client preserves the single-code format for small transfers and bounds key text at 8 KiB.
 
 The pinned NIOSSH extension signs the session-bound client authentication request with RSA-SHA2-512. The public blob retains the OpenSSH ssh-rsa encoding. This adds no SHA-1 fallback and does not change server host authentication.
+
+## Chat inference
+
+The sibling UCloud source under frontend-web/webclient/app/Inference/api.ts and ConfiguringTools.tsx defines GET jobs/inference/models with providerId, the server base URL, TextGeneration capabilities and chatSettings.disableTools. Match the INFERENCE wallet provider in accounting/v2/browseWallets. The provider may still reject an exhausted or locked wallet.
+
+The inference API token provider in provider-integration/im2/pkg/integrations/k8s/inference/api_tokens.go uses project context and the single inference/use permission. Browser-authenticated creation uses POST tokens in the chosen project. Verify owner, workspace, provider, expiry, requested permission and returned server before storing. Use status.token only at the selected model endpoint. A model configuration is separate from the UCloud session and any MCP grant.
+
+The [assistant](chat.md) uses GET models for optional discovery and POST chat/completions with non-streaming function calls. Model requests use a separate client. On Apple the model method allows only these suffixes, HTTP loopback or HTTPS, and model headers. Other UCloud requests retain the origin allowlist. Redirects are disabled. The in-process chat adapts MCP input schemas and uses the same scoped dispatcher and request tickets. Local tests use synthetic jobs and a loopback model. Production inference and issuance have not been tested.
+
+## Device inference
+
+The [assistant](chat.md) requests one completion at a time. In-process llama.cpp uses the GGUF chat template and typed tool parameters. The Apple system provider returns a guided choice of function, JSON arguments or answer. Both return to the same MCP session dispatcher. Only parsed tool calls enter validation. Provider text never runs as commands. The per-request workspace schema lists approved IDs and a sole optional workspace is implicit in the llama.cpp template. The host enforces original numeric bounds and confirmations.
+
+Hugging Face model lookup uses public repository metadata with file sizes and LFS SHA-256 digests. Resolve at the returned revision and verify the single GGUF before installing it by digest. No provider credentials are included. Apple uses an ephemeral system download task with redirects confined to HTTPS Hugging Face hosts. The llama.cpp runtime is separate from the Flutter networking engine. No custom PrefixLM patch is required.

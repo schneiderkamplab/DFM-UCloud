@@ -23,9 +23,11 @@ ComPtr<ICoreWebView2Controller> controller;
 ComPtr<ICoreWebView2CookieManager> cookies;
 unsigned long long generation = 0;
 bool checking = false;
+std::wstring job_url;
 
 void Finish(const std::string& value = {}, bool failed = false) {
-  if (!pending) return;
+  if (!pending && !panel && !controller) return;
+  job_url.clear();
   auto reply = std::move(pending);
   ++generation;
   checking = false;
@@ -35,6 +37,7 @@ void Finish(const std::string& value = {}, bool failed = false) {
   HWND window = panel;
   panel = nullptr;
   if (window) DestroyWindow(window);
+  if (!reply) return;
   if (failed) reply->Error("runtime", "WebView2 is unavailable");
   else if (value.empty()) reply->Success();
   else reply->Success(Value(value));
@@ -94,7 +97,7 @@ HRESULT Ready(HRESULT result, ICoreWebView2Controller* control) {
   ComPtr<ICoreWebView2> web;
   ComPtr<ICoreWebView2_2> newer;
   if (FAILED(result) || !control || FAILED(control->get_CoreWebView2(&web)) ||
-      FAILED(web.As(&newer)) || FAILED(newer->get_CookieManager(&cookies))) {
+      (job_url.empty() && (FAILED(web.As(&newer)) || FAILED(newer->get_CookieManager(&cookies))))) {
     Finish({}, true);
     return S_OK;
   }
@@ -135,8 +138,13 @@ HRESULT Ready(HRESULT result, ICoreWebView2Controller* control) {
         CoTaskMemFree(uri);
         return S_OK;
       }).Get(), &event);
-  if (FAILED(hr) || !SetTimer(panel, 1, 500, nullptr) ||
-      FAILED(web->Navigate(L"https://cloud.sdu.dk/"))) Finish({}, true);
+  if (FAILED(hr) || (job_url.empty() && !SetTimer(panel, 1, 500, nullptr)) ||
+      FAILED(web->Navigate(job_url.empty() ? L"https://cloud.sdu.dk/" : job_url.c_str()))) {
+    Finish({}, true);
+  } else if (!job_url.empty() && pending) {
+    auto reply = std::move(pending);
+    reply->Success();
+  }
   return S_OK;
 }
 
@@ -147,7 +155,7 @@ void Start(HWND owner) {
   wc.lpszClassName = kWindow;
   wc.hCursor = LoadCursor(nullptr, IDC_ARROW);
   RegisterClass(&wc);
-  panel = CreateWindow(kWindow, L"cloud.sdu.dk", WS_OVERLAPPEDWINDOW | WS_VISIBLE,
+  panel = CreateWindow(kWindow, job_url.empty() ? L"cloud.sdu.dk" : L"UCloud web interface", WS_OVERLAPPEDWINDOW | WS_VISIBLE,
       CW_USEDEFAULT, CW_USEDEFAULT, 950, 800, owner, nullptr, wc.hInstance, nullptr);
   LPWSTR local = nullptr;
   if (!panel || FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &local))) {
@@ -155,7 +163,7 @@ void Start(HWND owner) {
     return;
   }
   const auto id = ++generation;
-  const std::wstring folder = std::wstring(local) + LR"(\DFM-UCloud-WebView2)";
+  const std::wstring folder = std::wstring(local) + LR"(\DFM-UCloud-WebView2)" + (job_url.empty() ? L"" : L"-Jobs");
   CoTaskMemFree(local);
   HRESULT hr = CreateCoreWebView2EnvironmentWithOptions(nullptr, folder.c_str(), nullptr,
     Callback<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler>(
@@ -185,12 +193,22 @@ void InstallLogin(flutter::BinaryMessenger* messenger, HWND owner) {
   flutter::MethodChannel<Value> channel(messenger, "ucloud/login",
       &flutter::StandardMethodCodec::GetInstance());
   channel.SetMethodCallHandler([owner](const auto& call, std::unique_ptr<Reply> reply) {
-    if (call.method_name() == "start") {
-      if (pending) { reply->Error("busy", "Already signing in"); return; }
+    if (call.method_name() == "start" || call.method_name() == "jobWeb") {
+      if (pending || panel) { reply->Error("busy", "Close the browser first"); return; }
+      if (call.method_name() == "jobWeb") {
+        const auto* url = std::get_if<std::string>(call.arguments());
+        if (!url || url->compare(0, 8, "https://") != 0 ||
+            url->find_first_of("\r\n") != std::string::npos) {
+          reply->Error("invalid", "Invalid interface");
+          return;
+        }
+        // Dart Uri.toString supplies an ASCII, percent-encoded URL.
+        job_url.assign(url->begin(), url->end());
+      }
       pending = std::move(reply);
       Start(owner);
     } else if (call.method_name() == "cancel") {
-      Finish();
+      if (job_url.empty()) Finish();
       reply->Success();
     } else if (call.method_name() == "raise") {
       if (panel) { ShowWindow(panel, SW_RESTORE); SetForegroundWindow(panel); }

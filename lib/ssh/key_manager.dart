@@ -7,6 +7,7 @@ import 'package:file_selector/file_selector.dart';
 
 import '../apple_transport.dart';
 import '../cloud.dart';
+import '../sections.dart';
 import 'portable_keys.dart';
 import 'identities.dart';
 import 'key_qr.dart';
@@ -123,119 +124,126 @@ class _KeyManagerState extends State<KeyManager> {
             children: [
               Text(account, style: Theme.of(context).textTheme.titleLarge),
               const SizedBox(height: 12),
-              const Text(
-                'Generate a device key or import an unencrypted OpenSSH RSA-4096, OpenSSH Ed25519 or ECDSA PEM private key. Keys stay in secure storage after sign-out.',
+              Text(
+                'On this device · ${keys.length}',
+                style: Theme.of(context).textTheme.titleMedium,
               ),
+              const Text('Saved keys stay in secure storage after sign-out.'),
               const SizedBox(height: 12),
-              FilledButton.icon(
-                icon: const Icon(Icons.key),
-                onPressed: busy
-                    ? null
-                    : () => run(
-                        () => add(
-                          appleTransport
-                              ? keyOperation('generateKey')
-                              : generatePortableKey(),
-                        ),
-                      ),
-                label: const Text('Generate device key'),
-              ),
-              if (Platform.isMacOS ||
-                  Platform.isLinux ||
-                  Platform.isWindows) ...[
-                OutlinedButton(
-                  onPressed: busy ? null : () => run(() => add(chooseFile())),
-                  child: const Text('Import key file'),
-                ),
-                OutlinedButton(
-                  onPressed: busy
-                      ? null
-                      : () => run(() => add(chooseFile(), send: true)),
-                  child: const Text('Send key file'),
-                ),
-              ],
-              OutlinedButton.icon(
-                icon: const Icon(Icons.qr_code_scanner),
-                onPressed: busy
-                    ? null
-                    : () => run(() => add(receiveKey(context))),
-                label: const Text('Receive SSH key'),
-              ),
-              const Text(
-                'Update both devices to 1.0.6 or later. On the other device choose Send SSH key on a saved key or send a file from desktop. Without a camera, exchange the pairing code and encrypted transfer as text.',
-              ),
-              TextButton(
-                onPressed: busy
-                    ? null
-                    : () => run(
-                        () => add(
-                          Clipboard.getData(Clipboard.kTextPlain)
-                              .then((v) => v?.text),
-                        ),
-                      ),
-                child: const Text('Paste private key'),
-              ),
-              const Text(
-                'If you paste a key, clear the clipboard after import.',
-              ),
               if (busy) const Text('Working…'),
               if (status != null)
                 Text(status!, style: Theme.of(context).textTheme.titleSmall),
               for (final key in keys)
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                SettingsSection(
+                  key.label,
+                  [
+                    SettingDetail(
+                      'UCloud registration',
+                      registered.contains(key.public)
+                          ? 'Confirmed'
+                          : 'Not checked',
+                    ),
+                    SelectableText(key.fingerprint),
+                    Wrap(
                       children: [
-                        Text(
-                          key.label,
-                          style: Theme.of(context).textTheme.titleMedium,
+                        TextButton(
+                          onPressed: busy
+                              ? null
+                              : () =>
+                                    run(() => add(ring.read(key), send: true)),
+                          child: const Text('Send SSH key'),
                         ),
-                        SelectableText(key.fingerprint),
-                        Wrap(
-                          children: [
-                            TextButton(
-                              onPressed: busy
-                                  ? null
-                                  : () => run(
-                                      () => add(ring.read(key), send: true),
-                                    ),
-                              child: const Text('Send SSH key'),
-                            ),
-                            TextButton(
-                              onPressed: busy || registered.contains(key.public)
-                                  ? null
-                                  : () => run(() => register(key)),
-                              child: Text(
-                                registered.contains(key.public)
-                                    ? 'Registered'
-                                    : 'Register public key',
-                              ),
-                            ),
-                            TextButton(
-                              onPressed: busy
-                                  ? null
-                                  : () => run(() async {
-                                      await Clipboard.setData(
-                                        ClipboardData(text: key.public),
-                                      );
-                                      status = 'Public key copied.';
-                                    }),
-                              child: const Text('Copy public key'),
-                            ),
-                            TextButton(
-                              onPressed: busy
-                                  ? null
-                                  : () => run(() => remove(key)),
-                              child: const Text('Delete local key'),
-                            ),
-                          ],
+                        TextButton(
+                          onPressed: busy || registered.contains(key.public)
+                              ? null
+                              : () => run(() => register(key)),
+                          child: Text(
+                            registered.contains(key.public)
+                                ? 'Registered'
+                                : 'Register public key',
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: busy
+                              ? null
+                              : () => run(() async {
+                                  await Clipboard.setData(
+                                    ClipboardData(text: key.public),
+                                  );
+                                  status = 'Public key copied.';
+                                }),
+                          child: const Text('Copy public key'),
                         ),
                       ],
                     ),
+                  ],
+                  action: PopupMenuButton<String>(
+                    enabled: !busy,
+                    tooltip: 'Key options',
+                    onSelected: (_) => run(() => remove(key)),
+                    itemBuilder: (_) => [
+                      const PopupMenuItem(
+                        value: 'delete',
+                        child: Text('Delete local key'),
+                      ),
+                    ],
                   ),
                 ),
+              SettingsSection('Add a key', [
+                const Text(
+                  'Generate a device key or import an unencrypted OpenSSH RSA-4096, OpenSSH Ed25519 or ECDSA PEM private key.',
+                ),
+                const SizedBox(height: 12),
+                FilledButton.icon(
+                  icon: const Icon(Icons.key),
+                  onPressed: busy
+                      ? null
+                      : () => run(
+                          () => add(
+                            appleTransport
+                                ? keyOperation('generateKey')
+                                : generatePortableKey(),
+                          ),
+                        ),
+                  label: const Text('Generate device key'),
+                ),
+                if (Platform.isMacOS ||
+                    Platform.isLinux ||
+                    Platform.isWindows) ...[
+                  OutlinedButton(
+                    onPressed: busy ? null : () => run(() => add(chooseFile())),
+                    child: const Text('Import key file'),
+                  ),
+                  OutlinedButton(
+                    onPressed: busy
+                        ? null
+                        : () => run(() => add(chooseFile(), send: true)),
+                    child: const Text('Send key file'),
+                  ),
+                ],
+                OutlinedButton.icon(
+                  icon: const Icon(Icons.qr_code_scanner),
+                  onPressed: busy
+                      ? null
+                      : () => run(() => add(receiveKey(context))),
+                  label: const Text('Receive SSH key'),
+                ),
+                const Text('Pair with the sending device by QR or text.'),
+                TextButton(
+                  onPressed: busy
+                      ? null
+                      : () => run(
+                          () => add(
+                            Clipboard.getData(Clipboard.kTextPlain)
+                                .then((v) => v?.text),
+                          ),
+                        ),
+                  child: const Text('Paste private key'),
+                ),
+                const Text(
+                  'If you paste a key, clear the clipboard after import.',
+                ),
+              ]),
             ],
           ),
         ),

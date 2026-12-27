@@ -206,7 +206,8 @@ void main() {
       expect(notices.single, isNot(contains('private')));
       expect(sent.last, startsWith('list-panes'));
       reply('%1 0 0 90 30 1 2 11');
-      await t.tap(find.text('Ctrl+B'));
+      await t.tap(find.text('Ctrl'));
+      terminal.keyInput(TerminalKey.keyB);
       expect(control.prefix, isTrue);
       terminal.textInput('c');
       expect(sent.last, 'new-window\n');
@@ -219,6 +220,32 @@ void main() {
       control.input('\x02');
       control.input('\x02');
       expect(sent.last, 'send-keys -H -t %1 02\n');
+    },
+  );
+  testWidgets(
+    'Window tabs group panes and select the active pane in each window',
+    (t) async {
+      final sent = <String>[];
+      final mux = TmuxControl(sent.add, (_) {}, () {}, fail);
+      for (final line in [
+        '%begin 1 1 1',
+        '%end 1 1 1',
+        '%begin 1 2 1',
+        '%1 0 0 80 25 0 0 11',
+        '%2 1 0 80 25 0 0 00',
+        '%3 1 1 80 25 0 0 01',
+        '%end 1 2 1',
+        '%begin 1 3 1',
+        '%end 1 3 1',
+      ]) {
+        mux.line(line);
+      }
+      await t.pumpWidget(
+        MaterialApp(home: Scaffold(body: TmuxTabs(mux, 'research'))),
+      );
+      expect(find.text('Window 1'), findsOneWidget);
+      await t.tap(find.text('Window 1'));
+      expect(sent.last, 'select-window -t %3\n');
     },
   );
   testWidgets('existing sessions rank by activity and attach by numeric ID', (
@@ -240,7 +267,7 @@ void main() {
       sessions.first.attach(ShellMode.tmux),
       "tmux attach-session -t '\$2'",
     );
-    await t.pumpWidget(MaterialApp(home: SessionPicker(sessions)));
+    await t.pumpWidget(MaterialApp(home: SessionPicker(sessions, last: "old")));
     expect(
       t.getTopLeft(find.text('latest; example')).dy,
       lessThan(t.getTopLeft(find.text('old')).dy),
@@ -311,6 +338,133 @@ void main() {
       });
     }
   });
+  testWidgets(
+    'Soft Return submits once in a shell and tmux control mode',
+    (t) async {
+      final sent = <String>[];
+      final term = ShellTerminal()..onOutput = sent.add;
+      await t.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: TerminalViewport(
+              term,
+              minCols: 80,
+              minRows: 24,
+              resize: (_, _) {},
+            ),
+          ),
+        ),
+      );
+      await t.tapAt(const Offset(150, 90));
+      await t.pump(const Duration(milliseconds: 400));
+      await t.pump();
+      expect(t.testTextInput.isVisible, isTrue);
+      t.testTextInput.enterText('  \n');
+      await t.pump();
+      expect(sent, ['\r']);
+      final mux = TmuxControl(sent.add, term.write, () {}, fail);
+      for (final frame in [
+        '%begin 1 1 0',
+        '%end 1 1 0',
+        '%begin 2 2 1',
+        '%7 1 0 100 30 0 0 11',
+        '%end 2 2 1',
+        '%begin 3 3 1',
+        '%end 3 3 1',
+      ]) {
+        mux.line(frame);
+      }
+      term.onOutput = mux.input;
+      sent.clear();
+      t.testTextInput.enterText('  \n');
+      await t.pump();
+      expect(sent, ['send-keys -H -t %7 0d\n']);
+      await t.sendKeyEvent(LogicalKeyboardKey.enter);
+      await t.pump();
+      expect(sent, ['send-keys -H -t %7 0d\n', 'send-keys -H -t %7 0d\n']);
+      await t.pumpWidget(const SizedBox());
+    },
+    variant: const TargetPlatformVariant({
+      TargetPlatform.iOS,
+      TargetPlatform.android,
+    }),
+  );
+  test(
+    'Return normalization preserves intentional line feeds and pasted text',
+    () {
+      final sent = <String>[];
+      final term = ShellTerminal()..onOutput = sent.add;
+      term.textInput('\r\n');
+      term.toggle(ShellModifier.ctrl);
+      term.textInput('j');
+      term.textInput('one\ntwo');
+      term.paste('\n');
+      term.keyInput(TerminalKey.enter);
+      term.keyInput(TerminalKey.numpadEnter);
+      expect(sent, ['\r', '\n', 'one\ntwo', '\n', '\r', '\r']);
+    },
+  );
+  testWidgets(
+    'One-shot Shift and Meta combine with Ctrl, arrows and Return',
+    (t) async {
+      final sent = <String>[];
+      final term = ShellTerminal()..onOutput = sent.add;
+      await t.pumpWidget(MaterialApp(home: Scaffold(body: KeyBar(term))));
+      Future<void> tap(String label) async {
+        await t.tap(find.textContaining(label));
+        await t.pump();
+      }
+
+      const meta = 'Meta';
+      expect(
+        t.getCenter(find.text('Shift')).dx,
+        lessThan(t.getCenter(find.text('Ctrl')).dx),
+      );
+      expect(
+        t.getCenter(find.text('Ctrl')).dx,
+        lessThan(t.getCenter(find.text(meta)).dx),
+      );
+      await tap(meta);
+      await tap('→');
+      await tap('Shift');
+      await tap('Enter');
+      await tap('Enter');
+      await tap('Shift');
+      await tap('Tab');
+      await tap('Meta');
+      term.keyInput(TerminalKey.keyB);
+      await tap('Shift');
+      term.textInput('5');
+      await tap('Ctrl');
+      await tap('Shift');
+      await tap('Meta');
+      await tap('←');
+      await tap('Meta');
+      await tap('Ctrl');
+      term.textInput('x');
+      await tap('Meta');
+      await tap('Meta');
+      term.textInput('b');
+      term.keyInput(TerminalKey.enter, shift: true);
+      expect(sent, [
+        '\x1b[1;3C',
+        '\n',
+        '\r',
+        '\x1b[Z',
+        '\x1bb',
+        '%',
+        '\x1b[1;8D',
+        '\x1b\x18',
+        'b',
+        '\n',
+      ]);
+      expect(term.modifiers.value, isEmpty);
+    },
+    variant: const TargetPlatformVariant({
+      TargetPlatform.iOS,
+      TargetPlatform.android,
+    }),
+  );
   terminalGestureTest();
   testWidgets('touch keyboard and control keys send input to the terminal', (
     t,
@@ -342,7 +496,8 @@ void main() {
     expect(t.testTextInput.isVisible, true);
     t.testTextInput.enterText('  x');
     await t.pump();
-    await t.tap(find.text('Ctrl+C'));
+    await t.tap(find.text('Ctrl'));
+    t.testTextInput.enterText('  c');
     await t.pump();
     expect(output.toString(), endsWith('x\x03'));
     await t.tap(find.text('Ctrl'));
@@ -351,7 +506,8 @@ void main() {
     t.testTextInput.enterText('  a');
     await t.pump();
     expect(output.toString(), endsWith('\x01'));
-    await t.tap(find.text('Ctrl+B'));
+    await t.tap(find.text('Ctrl'));
+    t.testTextInput.enterText('  b');
     await t.pump();
     expect(t.testTextInput.isVisible, true);
     t.testTextInput.enterText('  c');
@@ -431,7 +587,7 @@ void main() {
       ),
     );
     await t.pumpAndSettle();
-    await t.drag(find.byType(ListView), const Offset(0, -400));
+
     await t.pumpAndSettle();
     await t.tap(find.text('Connect'));
     await t.pumpAndSettle();
@@ -469,19 +625,14 @@ void main() {
       ),
     );
     await t.pumpAndSettle();
+    final size = find.text('Minimum terminal size');
+    await t.ensureVisible(size);
+    await t.pumpAndSettle();
+    await t.tap(size);
+    await t.pumpAndSettle();
     expect(find.text('113'), findsOneWidget);
     expect(find.text('39'), findsOneWidget);
     await t.enterText(find.widgetWithText(TextField, 'Columns'), '8');
-    await t.scrollUntilVisible(
-      find.text('Connect'),
-      180,
-      scrollable: find
-          .descendant(
-            of: find.byType(ListView),
-            matching: find.byType(Scrollable),
-          )
-          .first,
-    );
     await t.pumpAndSettle();
     await t.tap(find.text('Connect'));
     await t.pumpAndSettle();

@@ -1,0 +1,408 @@
+part of 'main.dart';
+
+class ModelSettings extends StatefulWidget {
+  final Cloud api;
+  final Map<String, String> spaces;
+  final ChatProfile? current;
+  const ModelSettings(this.api, this.spaces, this.current, {super.key});
+  @override
+  State<ModelSettings> createState() => _ModelSettingsState();
+}
+
+class _ModelSettingsState extends State<ModelSettings> {
+  late final catalog = InferenceCatalog(widget.api);
+  final endpoint = TextEditingController(),
+      name = TextEditingController(),
+      key = TextEditingController();
+  late bool ucloud =
+      !widget.api.demo && widget.current?.billing != null ||
+      !widget.api.demo && widget.current == null;
+  late String provider = widget.current?.builtin == true
+      ? widget.current!.base.scheme
+      : ucloud
+      ? 'cloud'
+      : 'api';
+  bool get remote => provider == 'cloud' || provider == 'api';
+  ModelFile? selected;
+  List<String> available = [];
+  bool libraryBusy = false;
+  bool busy = false, show = false;
+  String? error;
+  List<AiWallet>? wallets;
+  AiWallet? chosen;
+  List<String> models = [];
+  ChatProfile? bound;
+  @override
+  void initState() {
+    super.initState();
+    SystemChat.available().then((models) {
+      if (mounted) setState(() => available = models);
+    });
+    bound = widget.current?.builtin == true ? null : widget.current;
+    if (bound != null) {
+      endpoint.text = bound!.base.toString();
+      name.text = bound!.model;
+      key.text = bound!.token;
+    }
+  }
+
+  @override
+  void dispose() {
+    for (final c in [endpoint, name, key]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  void clear() {
+    endpoint.clear();
+    resetIdentity();
+  }
+
+  void resetIdentity() {
+    bound = null;
+    name.clear();
+    key.clear();
+    models = [];
+    chosen = null;
+    show = false;
+    error = null;
+  }
+
+  Future<void> run(Future<void> Function() work) async {
+    if (busy) return;
+    setState(() {
+      busy = true;
+      error = null;
+    });
+    try {
+      await work();
+    } catch (e) {
+      error = e is Problem
+          ? e.text
+          : 'Could not finish setup. Check access and secure storage.';
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> discover() async {
+    wallets = await catalog.wallets(widget.spaces);
+    if (wallets!.isEmpty) {
+      throw Problem(
+        'No available UCloud AI allowance found. Check project access or select OpenAI compatible to enter the URL and key.',
+      );
+    }
+  }
+
+  Future<void> choose(AiWallet wallet) async {
+    clear();
+    final info = await catalog.models(wallet);
+    if (!mounted) return;
+    chosen = wallet;
+    endpoint.text = info.base.toString();
+    models = info.models.toSet().toList();
+    if (models.isNotEmpty) name.text = models.first;
+  }
+
+  ChatProfile profile() {
+    final v = ChatProfile(
+      endpoint.text,
+      name.text.trim(),
+      key.text.trim(),
+      billing: bound?.billing,
+      expires: bound?.expires,
+    );
+    if (bound != null && v.base != bound!.base) {
+      throw Problem('Re-enter the credential for this endpoint.');
+    }
+    if (ucloud && v.token.isEmpty) {
+      throw Problem('Paste an inference token or generate one.');
+    }
+    return v;
+  }
+
+  Future<void> generate() async {
+    final w = chosen!;
+    final base = modelBase(endpoint.text);
+    final model = name.text.trim();
+    if (!models.contains(model)) {
+      throw Problem('Select a tool-capable UCloud model.');
+    }
+    if (!await confirm(
+      context,
+      'Generate inference token?',
+      '${widget.api.user} · ${w.title} · ${w.provider}\n$base\n\nCreate a 30-day inference-only token. Requests will use this project’s allowance. Closing settings does not revoke the token.',
+    )) {
+      return;
+    }
+    if (!mounted) return;
+    final issued = await catalog.issue(w, base, model);
+    if (!mounted) return;
+    bound = issued;
+    key.text = issued.token;
+    show = false;
+  }
+
+  Future<void> listModels() async {
+    final v = ChatProfile(endpoint.text, 'discovery', key.text.trim());
+    final result = await v.request();
+    if (!mounted) return;
+    models = rows(result['data'])
+        .map((m) => m['id'])
+        .whereType<String>()
+        .toSet()
+        .toList();
+    if (models.isNotEmpty && !models.contains(name.text)) {
+      name.text = models.first;
+    }
+    if (models.isEmpty) {
+      throw Problem('No models listed. Enter the model ID manually.');
+    }
+  }
+
+  Future<void> save() async {
+    final v = remote
+        ? profile()
+        : provider == 'gguf'
+        ? ChatProfile.builtin('gguf', selected!.name, digest: selected!.digest)
+        : ChatProfile.builtin(provider, systemModels[provider]!);
+    if (!widget.api.demo) await v.save(widget.api.user);
+    if (mounted) Navigator.pop(context, v);
+  }
+
+  @override
+  Widget build(BuildContext context) => PopScope(
+    canPop: !busy && !libraryBusy,
+    child: Scaffold(
+      appBar: AppBar(title: const Text('Model settings')),
+      body: SafeArea(
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 620),
+            child: AbsorbPointer(
+              absorbing: busy,
+              child: ListView(
+                padding: const EdgeInsets.all(16),
+                children: [
+                  SettingsSection('Provider', [
+                    DropdownButtonFormField<String>(
+                      initialValue: provider,
+                      isExpanded: true,
+                      items: [
+                        if (!widget.api.demo)
+                          const DropdownMenuItem(
+                            value: 'cloud',
+                            child: Text('UCloud AI'),
+                          ),
+                        const DropdownMenuItem(
+                          value: 'api',
+                          child: Text('OpenAI compatible'),
+                        ),
+                        const DropdownMenuItem(
+                          value: 'gguf',
+                          child: Text('On device · llama.cpp'),
+                        ),
+                        for (final entry in systemModels.entries)
+                          if (available.contains(entry.key) ||
+                              provider == entry.key ||
+                              entry.key == 'apple' && appleTransport)
+                            DropdownMenuItem(
+                              value: entry.key,
+                              child: Text(entry.value),
+                            ),
+                      ],
+                      onChanged: libraryBusy
+                          ? null
+                          : (value) => setState(() {
+                              clear();
+                              provider = value!;
+                              ucloud = value == 'cloud';
+                              selected = null;
+                            }),
+                    ),
+                    if (provider == 'gguf' && !supportsGguf)
+                      const SettingNotice(
+                        'Requires a 64-bit device and, on Apple, iOS 16.4 or macOS 14 or newer.',
+                        warning: true,
+                      ),
+                    if (systemModels.containsKey(provider) &&
+                        !available.contains(provider))
+                      const SettingNotice(
+                        'Unavailable. Check system support and Apple Intelligence settings.',
+                        warning: true,
+                      ),
+                    if (ucloud) ...[
+                      const SizedBox(height: 10),
+                      const Text(
+                        'Generated tokens bill the selected project. Pasted keys use their own allowance. MCP chooses job destinations separately.',
+                      ),
+                      OutlinedButton(
+                        onPressed: () => run(discover),
+                        child: const Text('Find AI allowances'),
+                      ),
+                      if (catalog.partial)
+                        const SettingNotice(
+                          'Some workspaces could not be checked.',
+                          warning: true,
+                        ),
+                      if (chosen == null && endpoint.text.isEmpty)
+                        const Text(
+                          'Choose an allowance to load the provider URL and models before entering a key.',
+                        ),
+                      for (final w in wallets ?? <AiWallet>[])
+                        ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: Text(w.title),
+                          subtitle: Text('${w.provider} · ${w.balance}'),
+                          selected: w == chosen,
+                          trailing: Icon(
+                            w == chosen ? Icons.check : Icons.chevron_right,
+                          ),
+                          onTap: () => run(() => choose(w)),
+                        ),
+                    ],
+                    if (remote && (!ucloud || endpoint.text.isNotEmpty)) ...[
+                      const SizedBox(height: 10),
+                      TextField(
+                        controller: endpoint,
+                        readOnly: ucloud,
+                        autocorrect: false,
+                        enableSuggestions: false,
+                        decoration: const InputDecoration(
+                          labelText: 'API base URL',
+                          hintText: 'https://example.org/v1',
+                        ),
+                        onChanged: (_) => setState(resetIdentity),
+                      ),
+                    ],
+                  ]),
+                  if (provider == 'gguf' && supportsGguf)
+                    ModelLibrary(
+                      selected?.digest ??
+                          (widget.current?.base.scheme == 'gguf'
+                              ? widget.current?.base.path
+                              : null),
+                      (file) => setState(() => selected = file),
+                      (value) => setState(() => libraryBusy = value),
+                    ),
+                  if (remote && (!ucloud || endpoint.text.isNotEmpty))
+                    SettingsSection('Model and authentication', [
+                      if (models.isNotEmpty)
+                        DropdownButtonFormField<String>(
+                          key: ValueKey(models),
+                          initialValue: models.contains(name.text)
+                              ? name.text
+                              : null,
+                          isExpanded: true,
+                          items: [
+                            for (final m in models)
+                              DropdownMenuItem(
+                                value: m,
+                                child: Text(m, overflow: TextOverflow.ellipsis),
+                              ),
+                          ],
+                          onChanged: (v) => setState(() => name.text = v!),
+                          decoration: const InputDecoration(
+                            labelText: 'Available models',
+                          ),
+                        ),
+                      if (!ucloud || models.isEmpty)
+                        TextField(
+                          controller: name,
+                          decoration: const InputDecoration(
+                            labelText: 'Model ID',
+                          ),
+                          autocorrect: false,
+                        ),
+                      const SizedBox(height: 10),
+                      TextField(
+                        controller: key,
+                        obscureText: !show,
+                        autocorrect: false,
+                        enableSuggestions: false,
+                        onChanged: (_) => setState(() => bound = null),
+                        decoration: InputDecoration(
+                          labelText: ucloud
+                              ? 'Paste inference token'
+                              : 'API key if required',
+                          suffixIcon: IconButton(
+                            tooltip: show ? 'Hide key' : 'Show key',
+                            onPressed: () => setState(() => show = !show),
+                            icon: Icon(
+                              show ? Icons.visibility_off : Icons.visibility,
+                            ),
+                          ),
+                        ),
+                      ),
+                      if (ucloud && chosen != null && widget.api.canProvision)
+                        OutlinedButton(
+                          onPressed: () => run(generate),
+                          child: const Text('Generate token'),
+                        ),
+                      if (ucloud && !widget.api.canProvision)
+                        const Text(
+                          'Browser sign-in is required to generate a new token.',
+                        ),
+                      if (!ucloud)
+                        OutlinedButton(
+                          onPressed: () => run(listModels),
+                          child: const Text('List models'),
+                        ),
+                      if (bound?.expires != null)
+                        Text(
+                          '${bound!.billing} · expires ${MaterialLocalizations.of(context).formatShortDate(bound!.expires!.toLocal())}',
+                        ),
+                    ]),
+                  SettingNotice(
+                    provider == 'pcc'
+                        ? 'Messages and permitted MCP results will be sent to Apple Private Cloud Compute.'
+                        : !remote
+                        ? 'Inference runs on this device. MCP actions still use your configured workspace access.'
+                        : widget.api.demo
+                        ? 'Demo · Synthetic MCP data only. Your messages go to the configured endpoint. Settings last until you leave chat.'
+                        : 'Saving replaces the model settings in secure storage and clears this conversation. Your messages and permitted tool results go to the selected endpoint.',
+                  ),
+                  if (widget.current != null && !libraryBusy)
+                    TextButton(
+                      onPressed: () => run(() async {
+                        if (!widget.api.demo) {
+                          await ChatProfile.forget(widget.api.user);
+                        }
+                        if (context.mounted) Navigator.pop(context, false);
+                      }),
+                      child: const Text('Forget settings on this device'),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+      bottomNavigationBar: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (busy) const LinearProgressIndicator(),
+              if (error != null) SettingNotice(error!, warning: true),
+              FilledButton(
+                onPressed:
+                    busy ||
+                        libraryBusy ||
+                        provider == 'gguf' && selected == null ||
+                        systemModels.containsKey(provider) &&
+                            !available.contains(provider)
+                    ? null
+                    : () => run(save),
+                child: const Text('Use model'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+}

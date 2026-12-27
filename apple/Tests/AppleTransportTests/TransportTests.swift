@@ -30,6 +30,18 @@ final class TransportTests: XCTestCase {
         }
     }
 
+    func testModelTransportRejectsUnsafeRequests() {
+        let transport = Transport { _, _, _ in XCTFail("Unexpected event") }
+        for (url, headers) in [("http://example.invalid/v1/models", [:]),
+                                ("https://example.invalid/api/jobs", [:]),
+                                ("https://example.invalid/v1/models?key=fixture", [:]),
+                                ("https://example.invalid/v1/models", ["Project": "test"])] {
+            var rejected = false
+            transport.handle("model", ["id": 1, "url": url, "headers": headers]) { rejected = $0 == nil }
+            XCTAssertTrue(rejected)
+        }
+    }
+
     func testRejectsForeignOriginsBeforeCreatingTasks() {
         let transport = Transport { _, _, _ in XCTFail("Unexpected event") }
         for (method, url) in [("http", "https://example.invalid/api/jobs"),

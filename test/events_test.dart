@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ucloud_app/alerts.dart';
 import 'package:ucloud_app/apple_transport.dart';
@@ -30,6 +31,66 @@ class _Events extends Cloud {
 }
 
 void main() {
+  testWidgets(
+    'Service details refresh in place, keep stale results, and recover',
+    (t) async {
+      var count = 0;
+      await t.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ServiceStatus(
+              fetch: () async {
+                count++;
+                if (count == 2) throw const FormatException();
+                if (count == 3) return [];
+                return [
+                  for (final current in [true, false])
+                    (
+                      ongoing: current,
+                      title: current ? 'Outage' : 'Maintenance',
+                      period: 'Jan 4',
+                      summary: 'Fixture',
+                    ),
+                ];
+              },
+            ),
+          ),
+        ),
+      );
+      await t.pumpAndSettle();
+      await t.tap(find.textContaining('1 ongoing'));
+      await t.pumpAndSettle();
+      expect(find.text('Ongoing'), findsOneWidget);
+      expect(find.text('Upcoming'), findsOneWidget);
+      await t.tap(find.text('Refresh'));
+      await t.pumpAndSettle();
+      expect(find.textContaining('Refresh failed'), findsOneWidget);
+      expect(find.text('Maintenance'), findsOneWidget);
+      await t.tap(find.text('Refresh'));
+      await t.pumpAndSettle();
+      expect(find.text('Maintenance'), findsNothing);
+      expect(find.text('No ongoing or upcoming events'), findsWidgets);
+      await t.pumpWidget(const SizedBox());
+    },
+  );
+  testWidgets(
+    'Email settings are checked separately from enabling device alerts',
+    (t) async {
+      final api = _Events()..starts = false;
+      final alerts = DeviceAlerts(api)..busy = false;
+      addTearDown(alerts.dispose);
+      await t.pumpWidget(MaterialApp(home: Scaffold(body: alerts.tile())));
+      await t.tap(find.text('System alerts'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Check preferences'));
+      await t.pumpAndSettle();
+      expect(find.text('Job started'), findsOneWidget);
+      expect(find.text('Job ended or failed'), findsOneWidget);
+      expect(find.text('On'), findsOneWidget);
+      expect(alerts.enabled, false);
+    },
+  );
+
   test('SDU sections exclude historical events and retain source periods', () {
     String section(String label) =>
         '<div class="month">$label</div><ul class="hist"><li><h2>$label &amp; title</h2><span class="summary"><p>Details</p></span><span class="period">Jan 4, 08:00</span></li></ul>';

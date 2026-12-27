@@ -1,0 +1,703 @@
+part of 'main.dart';
+
+class Launch extends StatefulWidget {
+  final String? sourceId;
+  final bool rerun;
+  final Cloud api;
+  final String? project;
+  final String title;
+  final JobRequest? proposal;
+  final bool Function()? authorized;
+  const Launch(
+    this.api,
+    this.project,
+    this.title, {
+    this.sourceId,
+    this.rerun = false,
+    this.proposal,
+    this.authorized,
+    super.key,
+  });
+  @override
+  State<Launch> createState() => _LaunchState();
+}
+
+class _LaunchState extends State<Launch> {
+  List<Json> apps = [], products = [];
+  Json? app, product;
+  String query = '', name = '', hours = '1', error = '';
+  bool busy = false;
+  bool ssh = false;
+  String host = '', openedFile = '';
+  String minutes = '0', seconds = '0', replicas = '1';
+  JobOptions options = JobOptions();
+  bool get cloning => widget.sourceId != null;
+  CloneDraft? draft;
+  @override
+  void initState() {
+    super.initState();
+    if (widget.proposal != null) {
+      prepare();
+    } else if (cloning) {
+      loadSource();
+    }
+    loadDrives();
+    loadBalances();
+    if (!cloning && widget.proposal == null) loadRecent();
+  }
+
+  Map<String, String> drives = {};
+  Future<void> loadDrives() async {
+    try {
+      final list = await widget.api.list(
+        'files/collections/browse',
+        project: widget.project,
+      );
+      if (mounted) {
+        setState(
+          () => drives = {
+            for (final d in list)
+              if (d['id'] is String && d['specification']?['title'] is String)
+                d['id']: d['specification']['title'],
+          },
+        );
+      }
+    } catch (_) {
+      /* Absolute paths remain editable without drive listing permission. */
+    }
+  }
+
+  bool preparing = false, invalid = false;
+  bool get allowed =>
+      widget.proposal == null || widget.authorized?.call() == true;
+  Future<void> prepare() async {
+    preparing = true;
+    final args = widget.proposal!.arguments;
+    try {
+      if (cloning) {
+        await loadSource();
+      } else {
+        final version = args['version'];
+        await search(
+          '${args["application"]}${version == null ? "" : ":$version"}',
+        );
+      }
+      if (!mounted) return;
+      if (app == null || products.isEmpty) {
+        throw Problem(
+          'Cannot load the requested app or machine. Close this request and check the app ID, version and workspace.',
+        );
+      }
+      final ref = args['product'];
+      if (ref != null) {
+        final chosen = products
+            .where(
+              (p) =>
+                  machineKey(p) ==
+                  (ref['provider'], ref['category'], ref['id']),
+            )
+            .firstOrNull;
+        if (chosen == null) {
+          throw Problem(
+            'The requested machine is unavailable in this workspace.',
+          );
+        }
+        options.changeMachine(product, chosen);
+        product = chosen;
+        error = '';
+      }
+      name = args['name'] ?? name;
+      replicas = '${args["nodes"] ?? replicas}';
+      if (args.containsKey('hours') || args.containsKey('minutes')) {
+        hours = '${args["hours"] ?? 0}';
+        minutes = '${args["minutes"] ?? 0}';
+        seconds = '0';
+      }
+      ssh = args['ssh'] ?? ssh;
+      if (args['parameters'] != null) {
+        options.applyInputs(args['parameters'], product);
+      }
+    } catch (e) {
+      invalid = true;
+      error = message(e);
+    } finally {
+      if (mounted) setState(() => preparing = false);
+      if (mounted && widget.proposal!.automatic) {
+        WidgetsBinding.instance.addPostFrameCallback((_) async {
+          if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
+          if (error.isEmpty && !invalid && options.warning.isEmpty) {
+            await submit();
+          }
+          if (mounted &&
+              ModalRoute.of(context)?.isCurrent == true &&
+              widget.proposal!.state == 'pending_review') {
+            widget.proposal!.state = 'failed';
+            Navigator.pop(context);
+          }
+        });
+      }
+    }
+  }
+
+  bool checkAccess() {
+    if (allowed) return true;
+    setState(() {
+      busy = false;
+      invalid = true;
+      error = 'Agent access ended. Close this draft and request a new review.';
+    });
+    return false;
+  }
+
+  Future<void> loadSource() async {
+    setState(() {
+      busy = true;
+      error = '';
+    });
+    try {
+      final source = await _readJobSource(
+        widget.api,
+        widget.project,
+        widget.sourceId!,
+        rerun: widget.rerun,
+        checkScope: widget.rerun || widget.proposal != null,
+      );
+      final d = CloneDraft.from(source);
+      final spec = d.spec, time = spec['timeAllocation'];
+      draft = d;
+      app = {
+        'metadata': spec['application'],
+        'invocation': source['status']?['resolvedApplication']?['invocation'],
+      };
+      name = d.name;
+      replicas = '${spec["replicas"] ?? 1}';
+      hours = '${time?["hours"] ?? 1}';
+      minutes = '${time?["minutes"] ?? 0}';
+      seconds = '${time?["seconds"] ?? 0}';
+      ssh = d.sshEnabled;
+      host = d.hostname ?? '';
+      openedFile = spec['openedFile'] ?? '';
+      options = JobOptions(d);
+      await options.load(widget.api, widget.project, app!);
+      await loadProducts();
+    } catch (e) {
+      app = null;
+      apps = [];
+      error = message(e);
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> loadProducts() async {
+    products = await widget.api.list(
+      'products/v2/browse',
+      project: widget.project,
+      query: {'filterProductType': 'COMPUTE', 'filterUsable': 'true'},
+    );
+    product = cloning ? products.where(draft!.matches).firstOrNull : null;
+    if (products.isEmpty) {
+      error = 'No usable compute products in this workspace.';
+    } else if (cloning && product == null) {
+      error = 'Original product unavailable. Select another compute product.';
+    }
+  }
+
+  Future<void> search([String? direct]) async {
+    final text = direct ?? query.trim();
+    if (busy || text.isEmpty) return;
+    setState(() {
+      busy = true;
+      app = null;
+      options = JobOptions();
+      name = '';
+      ssh = false;
+      hours = '1';
+      minutes = '0';
+      seconds = '0';
+      replicas = '1';
+      error = '';
+      apps = [];
+      products = [];
+      product = null;
+    });
+    try {
+      apps = await catalogMatches(widget.api, widget.project, text);
+      if (apps.isEmpty) {
+        error = 'No matching apps.';
+        return;
+      }
+      if (direct != null &&
+          apps.first['metadata']['name'] == direct.split(':').first) {
+        app = apps.first;
+        await options.load(widget.api, widget.project, app!);
+      }
+      await loadProducts();
+    } catch (e) {
+      app = null;
+      apps = [];
+      error = message(e);
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> selectApp(Json selected) async {
+    setState(() => busy = true);
+    await options.load(widget.api, widget.project, selected);
+    if (mounted) {
+      setState(() {
+        app = selected;
+        busy = false;
+      });
+    }
+  }
+
+  Future<void> submit() async {
+    if (busy || product == null || invalid || !checkAccess()) return;
+    final nodes = int.tryParse(replicas);
+    if (nodes == null || nodes < 1 || runtimeSeconds == null) return;
+    final h = int.parse(hours),
+        min = int.parse(minutes),
+        sec = int.parse(seconds);
+    Json values;
+    List<Json> attachments;
+    try {
+      if (openedFile.isNotEmpty) {
+        JobOptions.checkPath({'path': openedFile}, 'file to open');
+      }
+      values = options.validated(product!);
+      attachments = options.resources;
+    } on Problem catch (e) {
+      if (widget.proposal?.automatic != true) settingsController.expand();
+      setState(() => error = e.text);
+      return;
+    }
+    final missing = <String>{};
+    if (drives.isNotEmpty) {
+      for (final item in [
+        ...values.values,
+        ...attachments,
+        if (openedFile.isNotEmpty) {'type': 'file', 'path': openedFile},
+      ]) {
+        if (item['type'] != 'file') continue;
+        final path = item['path'] as String;
+        if (!drives.containsKey(path.split('/')[1])) missing.add(path);
+      }
+    }
+    final automatic = widget.proposal?.automatic == true;
+    if (automatic && missing.isNotEmpty) return;
+    if (missing.isNotEmpty &&
+        !await confirm(
+          context,
+          'Unlisted drive',
+          'These paths refer to drives outside the visible drive list. Check the paths or confirm to review them anyway.\n${missing.join("\n")}',
+        )) {
+      return;
+    }
+    if (!mounted) return;
+    setState(() => error = '');
+    final m = app!['metadata'], p = product!, category = p['category'];
+    final label = name.trim().isEmpty
+        ? m['name']
+        : name == draft?.name
+        ? name
+        : name.trim();
+    final hostname = host.trim().isEmpty ? null : host;
+    FocusScope.of(context).unfocus();
+    final action = automatic
+        ? 'start'
+        : await Navigator.push<String>(
+            context,
+            MaterialPageRoute(
+              builder: (c) => _LaunchReview(
+                workspace: widget.title,
+                label: label,
+                metadata: m,
+                machine: p,
+                nodes: nodes,
+                time: durationLabel,
+                impact: impact(p),
+                ssh: ssh,
+                host: hostname,
+                openedFile: openedFile,
+                values: values,
+                attachments: attachments,
+                origin: origin,
+                agent: widget.proposal != null,
+                omitted: draft?.omitted ?? const [],
+                warning: [
+                  options.warning,
+                  if (missing.isNotEmpty)
+                    'Unverified paths · ${missing.join(", ")}',
+                ].where((v) => v.isNotEmpty).join('\n'),
+              ),
+            ),
+          );
+    if (!mounted) return;
+    if (action != 'start') {
+      if (action != null) {
+        if (action == 'settings') {
+          settingsController.expand();
+        }
+        final target = sections[action]?.currentContext;
+        if (target != null && target.mounted) {
+          await Scrollable.ensureVisible(
+            target,
+            alignment: 0,
+            duration: const Duration(milliseconds: 220),
+          );
+        }
+      }
+      return;
+    }
+    if (!mounted || !checkAccess()) return;
+    widget.proposal?.state = 'submitting';
+    setState(() {
+      busy = true;
+      error = '';
+    });
+    try {
+      final item = <String, dynamic>{
+        'application': {'name': m['name'], 'version': m['version']},
+        'product': {
+          'id': p['name'],
+          'provider': category['provider'],
+          'category': category['name'],
+        },
+        'name': label,
+        'hostname': ?hostname,
+        if (openedFile.isNotEmpty) 'openedFile': openedFile,
+        'replicas': nodes,
+        'sshEnabled': ssh,
+        'parameters': values,
+        'resources': attachments,
+        'timeAllocation': {'hours': h, 'minutes': min, 'seconds': sec},
+      };
+      Json result;
+      try {
+        result = await widget.api.bulk('jobs', widget.project, item);
+      } on DuplicateJob {
+        if (!mounted) return;
+        if (automatic) {
+          widget.proposal!.state = "failed";
+          Navigator.pop(context);
+          return;
+        }
+        if (!mounted) return;
+        widget.proposal?.state = 'pending_review';
+        setState(() => busy = false);
+        if (!await confirm(
+          context,
+          'Start a duplicate job?',
+          'UCloud found a matching job. Starting $label in ${widget.title} will use additional allocation and may write to the same files.',
+        )) {
+          return;
+        }
+        if (!mounted || !checkAccess()) return;
+        widget.proposal?.state = 'submitting';
+        setState(() => busy = true);
+        result = await widget.api.bulk('jobs', widget.project, {
+          ...item,
+          'allowDuplicateJob': true,
+        });
+      }
+      if (result['id'] == null) throw Problem('No job ID returned.');
+      if (mounted) Navigator.pop(context, result['id']);
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          widget.proposal?.state = 'outcome_unknown';
+          invalid = true;
+          error = '${message(e)} Check Jobs before retrying.';
+          busy = false;
+        });
+      }
+    }
+  }
+
+  final settingsController = ExpansibleController();
+  @override
+  void dispose() {
+    settingsController.dispose();
+    super.dispose();
+  }
+
+  final sections = {
+    for (final id in ['resources', 'job', 'settings']) id: GlobalKey(),
+  };
+  List<Allocation> balances = [];
+  List<String> recent = [];
+  Future<void> loadBalances() async {
+    try {
+      final wallets = await widget.api.list(
+        'accounting/v2/browseWallets',
+        project: widget.project,
+      );
+      final items = wallets.map(Allocation.from).toList();
+      if (mounted) setState(() => balances = items);
+    } catch (_) {
+      /* Optional when the account cannot read wallets. */
+    }
+  }
+
+  Future<void> loadRecent() async {
+    try {
+      final page = await widget.api.request(
+        'jobs/browse',
+        project: widget.project,
+        query: const {'itemsPerPage': '30'},
+      );
+      final names = <String>{};
+      for (final job in rows(page['items'])) {
+        final ref = job['specification']?['application'];
+        if (ref?['name'] is String) {
+          names.add(
+            [ref['name'], if (ref['version'] != null) ref['version']].join(':'),
+          );
+        }
+      }
+      if (mounted) setState(() => recent = names.take(5).toList());
+    } catch (_) {
+      /* App search remains available without job history access. */
+    }
+  }
+
+  String get origin => cloning
+      ? '${widget.rerun ? "Rerun" : "Clone"} of job ${widget.sourceId}'
+      : '';
+  String get durationLabel => '${hours}h ${minutes}m ${seconds}s';
+  int? get runtimeSeconds {
+    final h = int.tryParse(hours),
+        m = int.tryParse(minutes),
+        s = int.tryParse(seconds);
+    if (h == null ||
+        m == null ||
+        s == null ||
+        h < 0 ||
+        m < 0 ||
+        s < 0 ||
+        m >= 60 ||
+        s >= 60 ||
+        h + m + s == 0) {
+      return null;
+    }
+    return h * 3600 + m * 60 + s;
+  }
+
+  String impact(Json p) {
+    final n = int.tryParse(replicas), time = runtimeSeconds;
+    if (n == null || n < 1 || time == null) return 'Check nodes and duration.';
+    final key = machineKey(p);
+    final wallet = balances
+        .where((a) => a.provider == key.$1 && a.name == key.$2)
+        .firstOrNull;
+    return launchImpact(p, n, time, wallet);
+  }
+
+  Future<void> changeVersion() async {
+    final id = app!['metadata']['name'];
+    final previous = app!['metadata']['version'];
+    var version = '';
+    final versions =
+        (app!['versions'] as List?)
+            ?.whereType<String>()
+            .where((s) => s != previous)
+            .toSet() ??
+        <String>{};
+    final choice = await showDialog<String>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text('Change $id version'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text(
+                'Changing version reloads app settings. Your machine, time, job name, SSH and mounts stay in the draft.',
+              ),
+              for (final v in versions)
+                ListTile(title: Text(v), onTap: () => Navigator.pop(c, v)),
+              const SizedBox(height: 12),
+              TextField(
+                autofocus: versions.isEmpty,
+                decoration: const InputDecoration(labelText: 'Exact version'),
+                onChanged: (v) => version = v.trim(),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(c),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(c, version),
+            child: const Text('Use version'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || choice == null || choice.isEmpty || choice == previous) {
+      return;
+    }
+    setState(() {
+      busy = true;
+      error = '';
+    });
+    try {
+      final next = (await catalogMatches(
+        widget.api,
+        widget.project,
+        '$id:$choice',
+      )).single;
+      final settings = JobOptions()..resources.addAll(options.resources);
+      await settings.load(widget.api, widget.project, next);
+      if (mounted) {
+        setState(() {
+          options = settings;
+          app = next;
+        });
+      }
+    } catch (e) {
+      if (mounted) setState(() => error = message(e));
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> changeApp() async {
+    if (!await confirm(
+          context,
+          'Change application?',
+          'This discards the current draft. To keep the machine and access settings, use Change version instead.',
+        ) ||
+        !mounted) {
+      return;
+    }
+    setState(() {
+      query = app!['metadata']['name'];
+      app = null;
+      product = null;
+      apps = [];
+      products = [];
+      options = JobOptions();
+      error = '';
+      name = '';
+      host = '';
+      ssh = false;
+      hours = '1';
+      minutes = '0';
+      seconds = '0';
+      replicas = '1';
+    });
+  }
+
+  void updateEditor(VoidCallback change) => setState(change);
+  @override
+  Widget build(BuildContext context) {
+    if (widget.proposal?.automatic == true &&
+        widget.proposal!.state != 'outcome_unknown') {
+      return const PopScope(
+        canPop: false,
+        child: Scaffold(body: Center(child: Text('MCP · Preparing job…'))),
+      );
+    }
+    final p = product;
+    final n = int.tryParse(replicas) ?? 0;
+    final configured = app != null && !invalid && !preparing;
+    final feedback = error.isNotEmpty
+        ? error
+        : n < 1
+        ? 'Enter at least one node.'
+        : runtimeSeconds == null
+        ? 'Enter a positive duration with minutes and seconds between 0 and 59.'
+        : '';
+    return Scaffold(
+      appBar: _launchBar(
+        widget.rerun
+            ? 'Review past job'
+            : cloning
+            ? 'Clone job'
+            : configured
+            ? 'Configure job'
+            : 'Choose an app',
+        widget.title,
+        configured || cloning ? 1 : 0,
+      ),
+      bottomNavigationBar: !configured
+          ? null
+          : _launchFooter(
+              feedback.isNotEmpty
+                  ? feedback
+                  : p == null
+                  ? 'Choose a machine'
+                  : '${p["name"]} · $replicas node(s) · $durationLabel',
+              FilledButton(
+                onPressed: busy || p == null || n < 1 || runtimeSeconds == null
+                    ? null
+                    : submit,
+                child: const Text('Review launch'),
+              ),
+              warning: feedback.isNotEmpty,
+            ),
+      body: preparing
+          ? const Center(child: CircularProgressIndicator())
+          : invalid
+          ? Center(
+              child: Padding(
+                padding: const EdgeInsets.all(18),
+                child: Text(error),
+              ),
+            )
+          : AbsorbPointer(
+              absorbing: busy,
+              child: _launchBody(
+                [
+                  if (widget.proposal != null)
+                    _launchNote(
+                      'Agent request ${widget.proposal!.arguments["requestId"]} · Check hardware, scripts and shared files. Back cancels the request.',
+                    ),
+                  if (cloning) ...[
+                    _launchNote(
+                      '$origin · New job, no runtime state copied. Shared files reference their original paths.',
+                    ),
+                    if (draft != null && draft!.omitted.isNotEmpty)
+                      _launchNote(
+                        'Excluded bindings: ${draft!.omitted.join(", ")}. Review required resources before launch.',
+                        warning: true,
+                      ),
+                    if (!busy && app == null)
+                      OutlinedButton(
+                        onPressed: loadSource,
+                        child: const Text('Retry source lookup'),
+                      ),
+                  ],
+                  if (busy) const LinearProgressIndicator(),
+                  if (error.isNotEmpty && app == null)
+                    _launchNote(error, warning: true),
+                  if (!cloning && app == null) ...discovery(),
+                  if (app != null) ...editor(),
+                ],
+                scrollKey: ValueKey(configured),
+                summary: !configured
+                    ? null
+                    : _launchCard('Current request', [
+                        Text(widget.title, style: strong),
+                        Text(appLabel),
+                        const Divider(),
+                        if (p != null) ...[
+                          Text(_productLabel(p)),
+                          if (n > 0) Text(hardware(p, n)),
+                          _launchNote(impact(p)),
+                        ] else
+                          const Text('Choose a machine'),
+                        Text('$replicas node(s) · $durationLabel'),
+                        Text('SSH ${ssh ? "on" : "off"}'),
+                      ]),
+              ),
+            ),
+    );
+  }
+}

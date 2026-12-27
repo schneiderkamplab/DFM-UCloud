@@ -84,6 +84,60 @@ void main() {
   }
 
   testWidgets(
+    'Switching tabs preserves loaded history, outcome and independent searches',
+    (t) async {
+      final api = History();
+      await open(t, api);
+      await t.enterText(find.byType(TextField).first, 'Shell');
+      await t.pumpAndSettle();
+      await tap(t, 'Load older jobs');
+      await tap(t, 'All outcomes');
+      await t.tap(find.text('Expired').last);
+      await t.pumpAndSettle();
+      expect(find.text('Timeout'), findsOneWidget);
+      expect(find.text('Experiment'), findsNothing);
+      await tap(t, 'Active');
+      await t.enterText(find.byType(TextField).first, '#41');
+      await t.pumpAndSettle();
+      expect(find.text('Model training'), findsOneWidget);
+      expect(find.text('Data preparation'), findsNothing);
+      await tap(t, 'Past');
+      expect(find.text('Shell'), findsOneWidget);
+      expect(find.text('Timeout'), findsOneWidget);
+      expect(find.text('Experiment'), findsNothing);
+      expect(api.pages, [null, 'older']);
+      expect(api.submitted, isNull);
+      await t.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'Settings uses the original source without submitting or exposing parameter values',
+    (t) async {
+      await t.binding.setSurfaceSize(const Size(320, 800));
+      addTearDown(() => t.binding.setSurfaceSize(null));
+      final api = History();
+      await open(t, api);
+      await t.tap(find.text('Settings').first);
+      await t.pumpAndSettle();
+      expect(find.text('Enabled'), findsOneWidget);
+      expect(find.text('/1/data'), findsOneWidget);
+      expect(find.text('/1/start.sh'), findsOneWidget);
+      expect(find.text('./start.sh'), findsNothing);
+      expect(find.text('2h 15m 0s'), findsOneWidget);
+      await t.tap(find.text('Settings').first);
+      await t.pumpAndSettle();
+      expect(find.text('/1/data'), findsNothing);
+      api.past['status']['state'] = 'RUNNING';
+      await t.tap(find.text('Settings').first);
+      await t.pumpAndSettle();
+      expect(find.text('Settings unavailable · Retry'), findsOneWidget);
+      expect(api.submitted, isNull);
+      await t.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
     'Phone layout reviews exported duration and warns about exclusive bindings',
     (t) async {
       t.view.devicePixelRatio = 1;
@@ -102,7 +156,7 @@ void main() {
         findsOneWidget,
       );
       await tap(t, 'Review launch');
-      expect(find.textContaining('2h 15m 0s'), findsNWidgets(2));
+      expect(find.textContaining('2h 15m 0s'), findsOneWidget);
       await tap(t, 'Cancel');
       expect(api.submitted, isNull);
       await t.pumpWidget(const SizedBox());
@@ -115,7 +169,7 @@ void main() {
     await open(t, api);
     api.fail = false;
     await tap(t, 'Retry history');
-    expect(find.text('Active'), findsNothing);
+    expect(find.text('Active'), findsOneWidget);
     expect(find.text('Stopped'), findsOneWidget);
     await tap(t, 'Load older jobs');
     expect(api.pages, [null, null, 'older']);
@@ -156,7 +210,7 @@ void main() {
       await tap(t, 'Cancel');
       expect(api.submitted, isNull);
       await tap(t, 'Review launch');
-      await tap(t, 'Confirm');
+      await tap(t, 'Start job');
       final spec = api.past['specification'];
       for (final key in [
         'name',

@@ -1,0 +1,488 @@
+part of 'main.dart';
+
+Future<void> _checkGrantRole(Cloud api, String? project) async {
+  if (project == null) return;
+  final data = await api.request(
+    'projects/v2/retrieve',
+    project: project,
+    query: {'id': project},
+  );
+  if (!['PI', 'ADMIN'].contains(data['status']?['myRole'])) {
+    throw Problem('Project administrator or PI access is required.');
+  }
+}
+
+Future<List<_GrantGiver>> _grantOptions(
+  Cloud api,
+  String? project, {
+  bool agent = false,
+}) async {
+  if (agent) await _checkGrantRole(api, project);
+  final result = await api.request(
+    'grants/v2/retrieveGrantGivers',
+    project: project,
+    body: project == null
+        ? {'type': 'PersonalWorkspace'}
+        : {'type': 'ExistingProject', 'id': project},
+  );
+
+  if (result['grantGivers'] is! List) throw const FormatException();
+  return rows(result['grantGivers'])
+      .map((v) => _GrantGiver.from(v, project == null))
+      .where((g) => g.categories.isNotEmpty)
+      .toList();
+}
+
+class GrantApplication extends StatefulWidget {
+  final Cloud api;
+  final JobRequest? proposal;
+  final String? project;
+  final String title;
+  final bool Function() current;
+  const GrantApplication(
+    this.api,
+    this.project,
+    this.title,
+    this.current, {
+    this.proposal,
+    super.key,
+  });
+  @override
+  State<GrantApplication> createState() => _GrantApplicationState();
+}
+
+class _GrantApplicationState extends State<GrantApplication> {
+  final form = GlobalKey<FormState>();
+  late final account = widget.api.user;
+  late final now = DateTime.now().toUtc();
+  late DateTime start = DateTime.utc(now.year, now.month),
+      end = DateTime.utc(now.year, now.month + 3, 0);
+  List<_GrantGiver>? givers;
+  final collapsed = <String>{};
+  int? months = 3;
+  bool busy = false;
+  void edit(VoidCallback update) {
+    setState(() {
+      error = null;
+      update();
+    });
+  }
+
+  String? error, receipt;
+  bool get allowed =>
+      widget.current() && widget.api.user == account && !widget.api.closed;
+  String date(DateTime d) =>
+      MaterialLocalizations.of(context).formatShortDate(d);
+
+  @override
+  void initState() {
+    super.initState();
+    load();
+  }
+
+  Future<void> load() async {
+    setState(() {
+      busy = true;
+      error = null;
+    });
+    try {
+      if (!allowed) throw Problem('Workspace access changed.');
+      final options = await _grantOptions(
+        widget.api,
+        widget.project,
+        agent: widget.proposal != null,
+      );
+      if (!mounted) return;
+      final proposal = widget.proposal;
+      if (proposal != null) {
+        final args = proposal.arguments;
+        final giver = options.singleWhere(
+          (g) => g.id == args['giverId'] && g.revision == args['revision'],
+        );
+        giver.apply(args);
+        months = args['months'];
+        end = DateTime.utc(start.year, start.month + months!, 0);
+      }
+      givers = options;
+    } catch (e) {
+      error = e is Problem
+          ? e.text
+          : 'Could not load grant forms for this workspace.';
+    } finally {
+      if (mounted) setState(() => busy = false);
+      if (mounted && widget.proposal?.automatic == true) {
+        WidgetsBinding.instance.addPostFrameCallback((_) async {
+          if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
+          if (givers != null) await review();
+          if (mounted &&
+              ModalRoute.of(context)?.isCurrent == true &&
+              widget.proposal!.state == 'pending_review') {
+            widget.proposal!.state = 'failed';
+            Navigator.pop(context);
+          }
+        });
+      }
+    }
+  }
+
+  Future<void> changePeriod() async {
+    final selected = await showDateRangePicker(
+      context: context,
+      firstDate: DateTime(now.year, now.month),
+      lastDate: DateTime(9999, 12, 31),
+      initialDateRange: DateTimeRange(start: start, end: end),
+      helpText: 'Allocation period (UTC)',
+    );
+    if (!mounted || selected == null) return;
+    DateTime utc(DateTime d) => DateTime.utc(d.year, d.month, d.day);
+    edit(() {
+      months = null;
+      start = utc(selected.start);
+      end = utc(selected.end);
+    });
+  }
+
+  void warn(String text) => setState(() => error = text);
+  Future<void> review() async {
+    if (busy || receipt != null) return;
+    FocusScope.of(context).unfocus();
+    final invalid = form.currentState!.validateGranularly();
+    if (invalid.isNotEmpty) {
+      Scrollable.ensureVisible(invalid.first.context, alignment: .35);
+      warn('Complete the required questions.');
+      return;
+    }
+    final chosen = givers!.where((g) => g.selected).toList();
+    if (chosen.isEmpty) {
+      warn('Choose a grant giver.');
+      return;
+    }
+    final period = {
+      'start': start.millisecondsSinceEpoch,
+      'end': end.add(const Duration(days: 1)).millisecondsSinceEpoch - 1,
+    };
+    if (period['end']! < DateTime.now().millisecondsSinceEpoch) {
+      warn('Choose a period ending today or later.');
+      return;
+    }
+    final requests = <Json>[];
+    try {
+      for (final g in chosen) {
+        requests.addAll(g.requests(period));
+      }
+    } on Problem catch (e) {
+      collapsed.clear();
+      warn(e.text);
+      return;
+    }
+    final project = widget.project;
+    final body = <String, dynamic>{
+      'comment': 'Submitted the application',
+      'revision': {
+        'recipient': project == null
+            ? {'type': 'personalWorkspace', 'username': account}
+            : {'type': 'existingProject', 'id': project},
+        'referenceIds': null,
+        'revisionComment': null,
+        'parentProjectId': chosen.first.id,
+        'allocationPeriod': period,
+        'allocationRequests': requests,
+        'form': {
+          'type': 'structured',
+          'text': '',
+          'subAllocator': false,
+          'answerForms': [for (final g in chosen) g.form],
+        },
+      },
+    };
+    final confirmed =
+        widget.proposal?.automatic == true ||
+        await showDialog<bool>(
+              context: context,
+              builder: (c) => AlertDialog(
+                scrollable: true,
+                title: const Text('Review grant application'),
+                content: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('${widget.title} · $account', style: strong),
+                    if (project != null) Text(project, style: small),
+                    Text('${date(start)} – ${date(end)} (UTC)'),
+                    for (final g in chosen) ...[
+                      const Divider(),
+                      Text(g.title, style: strong),
+                      for (final r in requests.where(
+                        (r) => r['grantGiver'] == g.id,
+                      ))
+                        Text(requestSummary(g, r)),
+                      for (final (i, f) in g.fields.indexed) ...[
+                        const SizedBox(height: 8),
+                        Text(f['title'], style: strong),
+                        Text(g.answers[i] ?? '—'),
+                      ],
+                    ],
+                    const Divider(),
+                    Text(
+                      widget.api.demo
+                          ? 'Demo only. No application will be sent.'
+                          : 'Submitting sends your answers and resource requests to UCloud for review.',
+                    ),
+                  ],
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(c, false),
+                    child: const Text('Back to edit'),
+                  ),
+                  FilledButton(
+                    onPressed: () => Navigator.pop(c, true),
+                    child: Text(
+                      widget.api.demo
+                          ? 'Simulate submission'
+                          : 'Submit application',
+                    ),
+                  ),
+                ],
+              ),
+            ) ==
+            true;
+    if (!mounted || confirmed != true || busy) return;
+    if (!allowed) {
+      setState(() => error = 'Workspace access changed. Reopen Allocations.');
+      return;
+    }
+    setState(() {
+      busy = true;
+      error = null;
+    });
+    try {
+      if (widget.proposal != null) {
+        try {
+          await _checkGrantRole(widget.api, project);
+        } catch (_) {
+          error = 'Project access could not be verified. No application sent.';
+          return;
+        }
+        if (!mounted || !allowed || ModalRoute.of(context)?.isCurrent != true) {
+          error = 'Access ended. No application sent.';
+          return;
+        }
+      }
+      widget.proposal?.state = 'submitting';
+      final result = await widget.api.request(
+        'grants/v2/submitRevision',
+        project: project,
+        body: body,
+      );
+      final id = result['id'];
+      if (id is! String || id.trim().isEmpty) throw const FormatException();
+      if (widget.proposal != null) {
+        if (mounted) Navigator.pop(context, id);
+        return;
+      }
+      receipt = widget.api.demo
+          ? 'Demo complete · No application sent'
+          : 'Application submitted · #$id';
+    } catch (e) {
+      if (widget.proposal != null) {
+        widget.proposal!.state = 'outcome_unknown';
+        receipt =
+            'Submission unconfirmed. Check sent applications before retrying.';
+      } else if (e is Problem) {
+        error = e.text;
+      } else {
+        receipt = 'Submission unconfirmed. Check your sent grant applications in UCloud before trying again.';
+      }
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  String requestSummary(_GrantGiver g, Json r) {
+    final category = g.categories.firstWhere(
+      (c) => c['provider'] == r['provider'] && c['name'] == r['category'],
+    );
+    final scale = AccountingScale.from(category);
+    final amount = (r['balanceRequested'] as int) * scale.factor;
+    return "${r['category']} · ${r['provider']} · ${amount == amount.roundToDouble() ? amount.toInt() : amount} ${scale.label}";
+  }
+
+  Widget get periodCard => panel(
+    Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text('${widget.title} · $account', style: strong),
+          const Divider(),
+          Wrap(
+            crossAxisAlignment: WrapCrossAlignment.center,
+            alignment: WrapAlignment.spaceBetween,
+            spacing: 10,
+            children: [
+              const Text('Allocation period', style: strong),
+              DropdownButtonHideUnderline(
+                child: DropdownButton<int>(
+                  value: months ?? 0,
+                  style: strong.copyWith(color: blue),
+                  items: [
+                    for (final n in [1, 3, 6, 12, 24, 0])
+                      DropdownMenuItem(
+                        value: n,
+                        child: Text(
+                          n == 0
+                              ? 'Custom dates'
+                              : n == 1
+                              ? '1 month'
+                              : '$n months',
+                        ),
+                      ),
+                  ],
+                  onChanged: (n) {
+                    if (n == null) return;
+                    if (n == 0) {
+                      changePeriod();
+                      return;
+                    }
+                    edit(() {
+                      months = n;
+                      start = DateTime.utc(now.year, now.month);
+                      end = DateTime.utc(now.year, now.month + n, 0);
+                    });
+                  },
+                ),
+              ),
+            ],
+          ),
+          InkWell(
+            onTap: changePeriod,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '${date(start)} – ${date(end)} (UTC)',
+                      style: small,
+                    ),
+                  ),
+                  const Icon(
+                    Icons.edit_calendar_outlined,
+                    size: 18,
+                    color: blue,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+
+  Widget footer(List<_GrantGiver> chosen) {
+    int requests = 0, missing = 0;
+    for (final g in chosen) {
+      requests += g.amounts.values.where((v) => v.trim().isNotEmpty).length;
+      for (final (i, f) in g.fields.indexed) {
+        if (f['optional'] != true && (g.answers[i] ?? '').trim().isEmpty) {
+          missing++;
+        }
+      }
+    }
+    return Material(
+      color: Colors.white,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (error != null)
+              Text(error!, style: strong.copyWith(color: amber)),
+            Text(
+              chosen.isEmpty
+                  ? 'Select a grant giver to see available resources.'
+                  : '$requests resource${requests == 1 ? '' : 's'} · ${missing == 0 ? 'Required answers complete' : '$missing required answer${missing == 1 ? '' : 's'} left'}',
+              style: small,
+            ),
+            const SizedBox(height: 6),
+            FilledButton(
+              onPressed: busy || chosen.isEmpty ? null : review,
+              child: Text(busy ? 'Submitting…' : 'Review application'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => PopScope(
+    canPop: !busy && (widget.proposal?.automatic != true || receipt != null),
+    child: Scaffold(
+      appBar: AppBar(title: const Text('Apply for resources')),
+      body: SafeArea(
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 760),
+            child: Column(
+              children: [
+                if (busy) const LinearProgressIndicator(),
+                Expanded(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.all(16),
+                    child: Form(
+                      key: form,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (receipt != null) ...[
+                            Text(receipt!),
+                            TextButton(
+                              onPressed: () => Navigator.pop(context),
+                              child: const Text('Done'),
+                            ),
+                          ] else if (givers == null) ...[
+                            if (!busy) ...[
+                              Text(error ?? 'Could not load grant givers.'),
+                              TextButton(
+                                onPressed: load,
+                                child: const Text('Retry'),
+                              ),
+                            ],
+                          ] else if (givers!.isEmpty)
+                            const Text(
+                              'No eligible grant givers offer resources for this workspace.',
+                            )
+                          else
+                            AbsorbPointer(
+                              absorbing: busy,
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  if (widget.proposal != null)
+                                    SettingNotice(
+                                      'Agent application · ${widget.proposal!.arguments["requestId"]}',
+                                    ),
+                                  periodCard,
+                                  _GrantInputs(givers!, collapsed, edit),
+                                ],
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                if (receipt == null && givers?.isNotEmpty == true)
+                  footer(givers!.where((g) => g.selected).toList()),
+              ],
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}

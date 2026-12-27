@@ -1,12 +1,54 @@
 import 'package:flutter/material.dart';
 
+import 'dart:convert';
+
+import 'package:crypto/crypto.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
 import 'cloud.dart';
+import 'sections.dart';
+import 'ssh/key_manager.dart';
 import 'token_qr.dart';
+
+enum TokenLifetime {
+  week('7 days', 7),
+  thirtyDays('30 days', 30),
+  ninetyDays('90 days', 90),
+  sixMonths('6 months', 6),
+  year('12 months', 12),
+  specific('Specific date', 0);
+
+  const TokenLifetime(this.label, this.count);
+  final String label;
+  final int count;
+
+  DateTime expiration(DateTime today, {DateTime? specificDate}) {
+    switch (this) {
+      case specific:
+        return DateUtils.dateOnly(specificDate!);
+      case sixMonths:
+      case year:
+        final month = DateUtils.addMonthsToMonthDate(today, count);
+        final last = DateUtils.getDaysInMonth(month.year, month.month);
+        return DateTime(month.year, month.month, today.day.clamp(1, last));
+      default:
+        return DateUtils.addDaysToDate(today, count);
+    }
+  }
+}
 
 class ConnectDevice extends StatefulWidget {
   final Cloud api;
   final String? initial;
-  const ConnectDevice({super.key, required this.api, required this.initial});
+  final VoidCallback? manageTokens;
+  final String? workspace;
+  const ConnectDevice({
+    this.manageTokens,
+    this.workspace,
+    super.key,
+    required this.api,
+    required this.initial,
+  });
   @override
   State<ConnectDevice> createState() => _ConnectDeviceState();
 }
@@ -16,21 +58,61 @@ class _ConnectDeviceState extends State<ConnectDevice> {
   final spaces = <String?, String>{};
   final selected = <String?>{};
   final created = <WorkspaceToken>[];
-  static const lengths = {1: '1 hour', 24: '24 hours', 168: '7 days'};
-  int hours = 24;
+  late final lifetimeKey =
+      'device.lifetime.${sha256.convert(utf8.encode(account))}';
+  TokenLifetime lifetime = TokenLifetime.thirtyDays;
+  DateTime? specificDate;
+
+  String expiryText(DateTime date) =>
+      'Expires at the start of ${MaterialLocalizations.of(context).formatFullDate(date)} (local time).';
+
+  Future<void> pickDate() async {
+    final tomorrow = DateUtils.addDaysToDate(DateTime.now(), 1);
+    final date = await showDatePicker(
+      context: context,
+      firstDate: tomorrow,
+      lastDate: DateTime(9999, 12, 31),
+      initialDate: specificDate?.isBefore(tomorrow) == false
+          ? specificDate
+          : tomorrow,
+      helpText: 'Select expiration date',
+    );
+    if (!mounted || date == null) return;
+    setState(() {
+      specificDate = date;
+      lifetime = TokenLifetime.specific;
+    });
+  }
+
   bool loading = true, busy = false, stop = false;
   String? label, error;
+  String search = '';
 
   @override
   void initState() {
     super.initState();
-    load();
+    if (widget.api.canProvision) {
+      load();
+    } else {
+      loading = false;
+    }
   }
 
   Future<void> load() async {
     final api = widget.api;
     final owner = account;
     try {
+      try {
+        final saved = (await SharedPreferences.getInstance()).getString(
+          lifetimeKey,
+        );
+        lifetime =
+            TokenLifetime.values
+                .where((v) => v != TokenLifetime.specific && v.name == saved)
+                .firstOrNull ??
+            TokenLifetime.thirtyDays;
+      } catch (_) {}
+      if (!mounted) return;
       final projects = await api.workspaceProjects();
       if (!mounted) return;
       if (!api.canProvision || api.user != owner) throw ExpiredSession();
@@ -53,7 +135,11 @@ class _ConnectDeviceState extends State<ConnectDevice> {
     if (mounted) setState(() => loading = false);
   }
 
-  Future<void> review() async {
+  Future<void> review(DateTime expires) async {
+    if (!expires.isAfter(DateTime.now())) {
+      await pickDate();
+      return;
+    }
     if (busy ||
         label != null ||
         selected.isEmpty ||
@@ -69,10 +155,13 @@ class _ConnectDeviceState extends State<ConnectDevice> {
         content: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              'Create one reusable UCloud API token for each selection as $account. Each lasts ${lengths[hours]} and carries your account permissions, including writes.',
+            SettingDetail('Account', account),
+            SettingDetail('Reusable API tokens', ids.length.toString()),
+            Text(expiryText(expires)),
+            const SettingNotice(
+              'Each token carries your account permissions, including writes. Your browser session and SSH keys stay here.',
+              warning: true,
             ),
-            const SizedBox(height: 12),
             for (final id in ids)
               Text('• ${spaces[id]}${id == null ? '' : ' ($id)'}'),
             const SizedBox(height: 12),
@@ -97,7 +186,10 @@ class _ConnectDeviceState extends State<ConnectDevice> {
     );
     if (!mounted || confirmed != true || busy || label != null) return;
     final now = DateTime.now().toUtc();
-    final expires = now.add(Duration(hours: hours));
+    if (!expires.isAfter(now)) {
+      await pickDate();
+      return;
+    }
     setState(() {
       busy = true;
       label = 'DFM UCloud ${now.toIso8601String().split('.').first}Z';
@@ -120,11 +212,25 @@ class _ConnectDeviceState extends State<ConnectDevice> {
         break;
       }
     }
+    if (created.isNotEmpty) {
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        if (lifetime == TokenLifetime.specific) {
+          await prefs.remove(lifetimeKey);
+        } else {
+          await prefs.setString(lifetimeKey, lifetime.name);
+        }
+      } catch (_) {}
+    }
     if (mounted) setState(() => busy = false);
   }
 
   @override
   Widget build(BuildContext context) {
+    final expires = lifetime.expiration(
+      DateTime.now(),
+      specificDate: specificDate,
+    );
     final all = selected.length == spaces.length;
     final tooMany = selected.length > WorkspaceTransfer.limit;
     return PopScope(
@@ -134,6 +240,39 @@ class _ConnectDeviceState extends State<ConnectDevice> {
           title: const Text('Connect another device'),
           automaticallyImplyLeading: !busy,
         ),
+        bottomNavigationBar:
+            loading ||
+                error != null ||
+                label != null ||
+                !widget.api.canProvision
+            ? null
+            : SafeArea(
+                top: false,
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text('${selected.length} of ${spaces.length} selected'),
+                      Text(
+                        expiryText(expires),
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                      if (tooMany)
+                        const Text(
+                          'One QR code holds up to ${WorkspaceTransfer.limit} workspaces. Choose a smaller batch.',
+                        ),
+                      FilledButton.icon(
+                        icon: const Icon(Icons.qr_code_2),
+                        label: const Text('Review transfer'),
+                        onPressed: selected.isEmpty || tooMany
+                            ? null
+                            : () => review(expires),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
         body: SafeArea(
           child: Align(
             alignment: Alignment.topCenter,
@@ -144,6 +283,48 @@ class _ConnectDeviceState extends State<ConnectDevice> {
                 children: [
                   Text(account, style: Theme.of(context).textTheme.titleLarge),
                   const SizedBox(height: 12),
+                  if (label == null) ...[
+                    SettingsSection('SSH key', [
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        dense: true,
+                        title: const Text('Send or receive a key'),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: () => Navigator.push<void>(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => KeyManager(
+                              widget.api,
+                              widget.initial,
+                              widget.workspace ??
+                                  spaces[widget.initial] ??
+                                  widget.initial ??
+                                  'My workspace',
+                            ),
+                          ),
+                        ),
+                      ),
+                    ]),
+                    if (!widget.api.canProvision)
+                      SettingsSection('Workspace access', [
+                        const Text(
+                          'Open Manage on a verified workspace to show its QR code.',
+                        ),
+                        if (widget.manageTokens != null)
+                          FilledButton(
+                            onPressed: () {
+                              Navigator.pop(context);
+                              widget.manageTokens!();
+                            },
+                            child: const Text('Manage API tokens'),
+                          ),
+                      ])
+                    else
+                      Text(
+                        'Workspace access',
+                        style: Theme.of(context).textTheme.titleMedium,
+                      ),
+                  ],
                   if (loading) const LinearProgressIndicator(),
                   if (error != null)
                     Text(
@@ -152,45 +333,66 @@ class _ConnectDeviceState extends State<ConnectDevice> {
                         color: Theme.of(context).colorScheme.error,
                       ),
                     ),
-                  if (!loading && error == null && label == null) ...[
-                    const Text(
-                      'Choose workspaces to connect with one QR code. UCloud will create a separate token for each workspace. Your browser session stays on this device.',
-                    ),
+                  if (widget.api.canProvision &&
+                      !loading &&
+                      error == null &&
+                      label == null) ...[
+                    const Text('One QR code · One new API token per workspace'),
                     const SizedBox(height: 16),
-                    DropdownButtonFormField<int>(
-                      initialValue: hours,
+                    InputDecorator(
                       decoration: const InputDecoration(
                         labelText: 'Token lifetime',
                       ),
-                      items: [
-                        for (final e in lengths.entries)
-                          DropdownMenuItem(value: e.key, child: Text(e.value)),
-                      ],
-                      onChanged: (v) => setState(() => hours = v!),
+                      child: DropdownButtonHideUnderline(
+                        child: DropdownButton<TokenLifetime>(
+                          value: lifetime,
+                          isExpanded: true,
+                          isDense: true,
+                          items: [
+                            for (final option in TokenLifetime.values)
+                              DropdownMenuItem(
+                                value: option,
+                                child: Text(option.label),
+                              ),
+                          ],
+                          onChanged: (v) {
+                            if (v == TokenLifetime.specific) {
+                              pickDate();
+                            } else if (v != null) {
+                              setState(() => lifetime = v);
+                            }
+                          },
+                        ),
+                      ),
                     ),
+                    const SizedBox(height: 8),
+
                     CheckboxListTile(
                       contentPadding: EdgeInsets.zero,
                       title: const Text('Select all workspaces'),
-                      subtitle: Text(
-                        '${selected.length} of ${spaces.length} selected',
-                      ),
                       value: all,
                       onChanged: (v) => setState(() {
                         selected.clear();
                         if (v == true) selected.addAll(spaces.keys);
                       }),
                     ),
-                    if (tooMany)
-                      const Text(
-                        'One QR code holds up to ${WorkspaceTransfer.limit} workspaces. Choose a smaller batch.',
-                      ),
-                    FilledButton.icon(
-                      icon: const Icon(Icons.qr_code_2),
-                      label: const Text('Review transfer'),
-                      onPressed: selected.isEmpty || tooMany ? null : review,
-                    ),
                     const Divider(),
-                    for (final e in spaces.entries)
+                    if (spaces.length > 5)
+                      TextField(
+                        decoration: const InputDecoration(
+                          prefixIcon: Icon(Icons.search),
+                          hintText: 'Find a workspace',
+                        ),
+                        onChanged: (v) =>
+                            setState(() => search = v.trim().toLowerCase()),
+                      ),
+                    if (!spaces.values.any(
+                      (name) => name.toLowerCase().contains(search),
+                    ))
+                      const Text('No matching workspaces'),
+                    for (final e in spaces.entries.where(
+                      (e) => e.value.toLowerCase().contains(search),
+                    ))
                       CheckboxListTile(
                         contentPadding: EdgeInsets.zero,
                         title: Text(e.value),
@@ -222,7 +424,7 @@ class _ConnectDeviceState extends State<ConnectDevice> {
                     ] else if (created.isNotEmpty) ...[
                       const SizedBox(height: 12),
                       const Text(
-                        'On your other device choose Connect with API tokens → Scan token QR code. Only confirmed workspaces are included.',
+                        'On your other device choose Scan a transfer code. Only confirmed workspaces are included.',
                       ),
                       FilledButton.icon(
                         onPressed: () =>
@@ -237,10 +439,23 @@ class _ConnectDeviceState extends State<ConnectDevice> {
                     Text(
                       'To revoke, look for “$label” under API tokens in UCloud.',
                     ),
+                    if (!busy)
+                      for (final id in selected.skip(created.length))
+                        ListTile(
+                          leading: const Icon(Icons.info_outline),
+                          title: Text(spaces[id]!),
+                          subtitle: Text(
+                            error != null &&
+                                    id == selected.elementAt(created.length)
+                                ? 'Unconfirmed · Check UCloud'
+                                : 'Not attempted',
+                          ),
+                        ),
                     for (final t in created)
                       ListTile(
                         leading: const Icon(Icons.check),
                         title: Text(t.title),
+                        subtitle: const Text('Confirmed'),
                       ),
                   ],
                 ],

@@ -1,0 +1,42 @@
+---
+type: User guide
+title: Assistant and MCP permissions
+description: Configure an inference endpoint, choose billing and control which UCloud operations a model can request.
+---
+# Assistant and MCP permissions
+
+Open **Assistant** under **Across workspaces** on any of the five clients. Chat works without workspace access. Configure a model first. The selected model receives your messages and any permitted tool results. Do not paste credentials into messages. Messages are kept in memory while this screen is open. The provider may retain the data it receives.
+
+## Choose a model
+
+- **UCloud AI** is the default when signed in. Choose **Find AI allowances** and a project to discover providers, remaining balance where available and models that advertise text generation with tools. This step reads wallet metadata from accessible workspaces. Only model calls send chat content to the provider.
+- Choose **Generate token** after browser sign-in to review the account, provider, billing project and 30-day lifetime. This creates a separate inference-only key. Save it with **Use model**. Closing setup after issuance leaves the token active at UCloud. Review and revoke unused keys there.
+- Alternatively paste a provider inference token. The supplied key determines billing. Workspace API tokens and MCP keys serve different purposes. For expired or denied credentials, check the project balance and replace the key.
+- **OpenAI compatible** uses the same base URL field for remote and local servers. Include the API prefix such as `/v1`. Use HTTPS, except that HTTP is allowed for device loopback. With Ollama running locally, for example, use `http://127.0.0.1:11434/v1` and an installed model such as `gemma4:e4b`. On a phone loopback means the phone itself. Use **List models** or enter the model ID. MCP requires a model that supports function calls.
+- Changing the endpoint clears the key and model fields. Using a different profile resets the conversation and MCP access. Model settings are stored in platform secure storage per account. **Forget settings on this device** removes the saved profile. The offline demo uses synthetic UCloud data and keeps configuration in memory. A configured model still receives what you type.
+
+## Run a model on the device
+
+Choose **On device · llama.cpp** in Model settings. The recommended download is [Liquid AI LFM2.5 1.2B Thinking](https://huggingface.co/LiquidAI/LFM2.5-1.2B-Thinking-GGUF) in Q4_K_M format (731 MB). Tap the download icon, confirm and keep the app open for verification. Select an installed file and choose **Use model**. The download is optional and separate from the app. This runtime requires 64-bit hardware, iOS 16.4 or newer on iPhone, and macOS 14 or newer on Mac. No local server or inference key is needed. Models are shared by accounts on this device. The trash icon removes a download for all of them. Forgetting settings only removes the profile.
+
+For another model enter a public Hugging Face repository ID such as `owner/model-GGUF`, choose **List files** and download one quantization. Choose a trusted chat model with a suitable license, embedded template and tool support. Private repositories, split weights, separate vision projectors and raw safetensors are unsupported. Storage size is smaller than the memory needed during inference. Large models may exhaust memory. The app verifies the file against the repository digest. That check cannot establish whether the author is trustworthy.
+
+On compatible Macs and iPhones, choose **Apple Intelligence · On device** to use the system model. Enable Apple Intelligence in system settings first. **Apple Private Cloud Compute** is a separate remote choice requiring OS 27, Apple’s managed entitlement and runtime availability. The app does not switch providers automatically.
+
+Local inference keeps the model conversation on device. Downloads contact Hugging Face. MCP operations still use workspace services when connected. Small models can invent IDs or misread a result. Review action details and keep confirmations enabled. A short chat and a single workspace are a good starting point.
+
+## Choose MCP permissions
+
+**Configure MCP access** opens the same [permissions](agents.md) used for desktop clients. This starts an in-process session with no HTTP listener. Select workspaces and a duration. The initial scope is read-only. The billing project does not choose where jobs run.
+
+If a desktop grant is already active, **Use active MCP permissions** links to that grant's permissions, ticket history and expiry. Workspace selection stays separate. Stopping chat access clears the conversation and leaves the desktop listener alone.
+
+The assistant can request every tool in the active MCP schema. Job details, starting and cloning jobs, stopping jobs and submitting resource applications are optional. **Require confirmation** starts enabled for each of the four write actions. Turning one off requires accepting a warning. Automatic actions can spend resources, modify files, end jobs or submit grant answers without further input. Incorrect model output or malicious instructions in returned data can cause unintended actions. Use read-only access whenever possible.
+
+Ask for running jobs, available machines or allocation summaries. For multiple launches, specify the workspace, application, machine, number of jobs, duration and desired parameters. MCP handles each request in order. With review enabled, edit the normal job or application form and confirm each submission. Cancelling an action or an uncertain result stops the remaining batch. Read the MCP activity entries for request IDs and returned job or application IDs. Check Jobs or submitted applications before retrying. Stopping a response prevents further tool calls and cannot undo completed requests.
+
+## Fixture verification
+
+Run `flutter test --no-pub` for the synthetic suite. The optional local check uses an isolated Ollama listener on 127.0.0.1 port 51871 with an already installed Gemma 4 E4B model. Run `flutter test --no-pub --dart-define=LOCAL_FIXTURE=true test/local_model_test.dart` with that listener active. Only the preview project and synthetic jobs are supplied. No production service or account is required.
+
+Use `flutter test --no-pub --dart-define=GGUF_FIXTURE=/absolute/path/to/model.gguf test/local_model_test.dart` to exercise local inference against the two synthetic jobs. The optional Apple system model check uses `APPLE_MODEL_FIXTURE=1 swift test --package-path apple --filter ModelServicesTests` and skips when on-device inference is unavailable. Neither check requires a UCloud account.

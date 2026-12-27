@@ -13,4 +13,4 @@ Use one Flutter codebase for macOS, iOS, Linux, Windows and Android. Keep API an
 4. Search the catalog, select a version and compute product, configure inputs, review charges and submit once. Verify the queued job appears in the intended project.
 5. Follow the job through execution. Render native charts, logs and per-rank controls. Hand off a fresh authorized HTTPS web session to the browser.
 6. Verify real end-to-end flows on Mac before expanding platform-specific authentication and packaging. Track exit criteria in [TODOs](todo.md).
-7. Support [local agent access](agents.md) through opt-in MCP with configurable duration, explicit workspace selection, per-client project choice and GPU availability queries. Keep credentials private and require local confirmation for each launch.
+7. Support [local agent access](agents.md) through opt-in MCP with configurable duration, explicit workspace selection, per-client project choice and GPU availability queries. Keep credentials private and require local confirmation for writes by default. Allow an explicit warning and opt-out per action for [chat and other MCP clients](chat.md).

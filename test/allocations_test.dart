@@ -1,0 +1,282 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ucloud_app/allocation.dart';
+import 'package:ucloud_app/main.dart';
+import 'package:ucloud_app/cloud.dart';
+
+class _Fixture extends Preview {
+  final sends = <Json>[];
+  final scopes = <String?>[];
+  bool fail = false;
+  bool empty = false;
+  bool timeout = false;
+  bool multiple = false;
+  @override
+  Future<Json> request(
+    String path, {
+    String? project,
+    Json? body,
+    Map<String, String> query = const {},
+  }) async {
+    if (path == 'accounting/v2/browseWallets') {
+      if (fail) throw Problem('Offline');
+      return {
+        'items': [
+          if (!empty)
+            for (final r in [
+              ('CPU', 'north', 100, 100),
+              ('Storage', 'north', 94, 100),
+              ('GPU', 'south', 1, 10),
+              ('Archive', 'south', 5, null),
+            ])
+              {
+                'paysFor': {
+                  'name': r.$1,
+                  'provider': r.$2,
+                  'accountingUnit': {
+                    'namePlural': r.$1 == 'Storage' ? 'GB' : 'hours',
+                  },
+                },
+                'totalUsage': r.$3,
+                'quota': r.$4,
+              },
+        ],
+      };
+    }
+    if (path.startsWith('grants/')) {
+      scopes.add(project);
+      if (path == 'grants/v2/retrieveGrantGivers') {
+        expect(
+          body,
+          project == null
+              ? {'type': 'PersonalWorkspace'}
+              : {'type': 'ExistingProject', 'id': project},
+        );
+        if (multiple) {
+          final response = await super.request(
+            path,
+            project: project,
+            body: body,
+          );
+          final Json giver = response['grantGivers'].single;
+          final Json template = giver['templates']['structured'];
+          template['existingProject'] = [
+            ...template['existingProject'],
+            {
+              'title': 'Storage plan',
+              'name': 'storage',
+              'rows': 3,
+              'optional': false,
+            },
+            {'title': 'Additional notes', 'name': 'notes', 'optional': true},
+          ];
+          final Json cpu = giver['categories'].first;
+          giver['categories'] = [
+            for (final provider in ['North', 'South'])
+              {...cpu, 'provider': provider},
+          ];
+          return response;
+        }
+      } else {
+        expect(path, 'grants/v2/submitRevision');
+        sends.add(body!);
+        if (timeout) throw TimeoutException('lost response');
+      }
+    }
+    return super.request(path, project: project, body: body, query: query);
+  }
+}
+
+void main() {
+  Future<void> tap(WidgetTester t, String label) async {
+    final match = find.text(label).first;
+    await t.ensureVisible(match);
+    await t.pumpAndSettle();
+    await t.tap(match);
+    await t.pumpAndSettle();
+  }
+
+  Future<void> start(WidgetTester t, _Fixture api, {String? project}) async {
+    await t.pumpWidget(MaterialApp(home: Home(api, () {})));
+    await t.pumpAndSettle();
+    final dynamic home = t.state(find.byType(Home));
+    home.goSpace(project, 'Test workspace', 4);
+    await t.pumpAndSettle();
+  }
+
+  testWidgets('Allocations and Overview share balances, scope and filters', (
+    t,
+  ) async {
+    final api = _Fixture();
+    await start(t, api);
+    expect(find.text('0 hours left'), findsOneWidget);
+    expect(find.text('6 GB left'), findsOneWidget);
+    expect(find.text('At limit'), findsOneWidget);
+    await tap(t, 'Unknown  1');
+    expect(find.text('Quota unknown'), findsOneWidget);
+    expect(find.byType(LinearProgressIndicator), findsNothing);
+    await tap(t, 'Near limit  2');
+    expect(find.text('Archive'), findsNothing);
+    await tap(t, 'All providers');
+    await t.tap(find.text('south').last);
+    await t.pumpAndSettle();
+    await tap(t, 'Clear filters');
+    await t.enterText(find.byType(TextField).first, 'GPU');
+    await t.pumpAndSettle();
+    expect(find.text('9 hours left'), findsOneWidget);
+    expect(find.text('6 GB left'), findsNothing);
+    await tap(t, 'Overview');
+    expect(find.text('6 GB left'), findsOneWidget);
+    expect(find.text('At limit'), findsOneWidget);
+    expect(find.text('Archive'), findsNothing);
+    await tap(t, 'View all ›');
+    expect(find.text('Archive'), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+  });
+  testWidgets(
+    'Empty workspace can apply, failed reads retry, members cannot apply',
+    (t) async {
+      final api = _Fixture()..fail = true;
+      await start(t, api, project: 'vision');
+      expect(find.text('Apply for resources'), findsNothing);
+      api
+        ..fail = false
+        ..empty = true;
+      await tap(t, 'Retry allocations');
+      expect(find.text('No allocations in this workspace.'), findsOneWidget);
+      final dynamic home = t.state(find.byType(Home));
+      home.goSpace('nlp', 'Language lab', 4);
+      await t.pumpAndSettle();
+      await tap(t, 'Apply for resources');
+      expect(api.scopes, ['nlp']);
+      expect(api.sends, isEmpty);
+      await t.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'Grant form keeps provider-specific amounts and required and optional answers separate',
+    (t) async {
+      final api = _Fixture()..multiple = true;
+      await start(t, api, project: 'nlp');
+      await tap(t, 'Apply for resources');
+      await tap(t, 'Research computing');
+      expect(find.text('North'), findsOneWidget);
+      expect(find.text('South'), findsOneWidget);
+      await tap(t, '3 months');
+      await t.tap(find.text('6 months').last);
+      await t.pumpAndSettle();
+      expect(find.text('6 months'), findsOneWidget);
+      expect(find.text('Additional notes (optional)'), findsOneWidget);
+      await t.enterText(
+        find.byKey(const ValueKey(('amount', 'demo-fund', 1))),
+        '12',
+      );
+      await tap(t, 'South');
+      expect(find.text('CPU · 12 CPU-hours'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey(('amount', 'demo-fund', 1))),
+        findsNothing,
+      );
+      await t.enterText(
+        find.byKey(const ValueKey(('answer', 'demo-fund', 0))),
+        'Fixture purpose',
+      );
+      await tap(t, 'Review application');
+      expect(find.text('Required'), findsOneWidget);
+      await t.enterText(
+        find.byKey(const ValueKey(('answer', 'demo-fund', 1))),
+        'Fixture plan',
+      );
+      await tap(t, 'Review application');
+      expect(find.text('CPU · South · 12 CPU-hours'), findsOneWidget);
+      expect(api.sends, isEmpty);
+      await tap(t, 'Simulate submission');
+      final rev = api.sends.single['revision'];
+      final item = rev['allocationRequests'].single;
+      final startDate = DateTime.fromMillisecondsSinceEpoch(
+        item['period']['start'],
+        isUtc: true,
+      );
+      expect(
+        item['period']['end'],
+        DateTime.utc(
+              startDate.year,
+              startDate.month + 6,
+            ).millisecondsSinceEpoch -
+            1,
+      );
+      expect(item['provider'], 'South');
+      expect(item['balanceRequested'], 720);
+      expect(
+        [
+          for (final field in rev['form']['answerForms'].single['answerFields'])
+            field['answer'],
+        ],
+        ['Fixture purpose', 'Fixture plan', ''],
+      );
+      await t.pumpWidget(const SizedBox());
+    },
+  );
+
+  for (final project in [null, 'nlp']) {
+    testWidgets(
+      'Grant application for $project validates, reviews, edits and sends once',
+      (t) async {
+        final api = _Fixture();
+        await start(t, api, project: project);
+        await tap(t, 'Apply for resources');
+        await tap(t, 'Research computing');
+        await tap(t, 'Review application');
+        expect(find.text('Required'), findsOneWidget);
+        await t.enterText(
+          find.byKey(const ValueKey(('answer', 'demo-fund', 0))),
+          'Fixture purpose',
+        );
+        final amount = find.byKey(const ValueKey(('amount', 'demo-fund', 0)));
+        await t.enterText(amount, '1.5');
+        await tap(t, 'Review application');
+        expect(api.sends, isEmpty);
+        await tap(t, 'Back to edit');
+        await t.enterText(amount, '2');
+        api.timeout = project == null;
+        await tap(t, 'Review application');
+        await tap(t, 'Simulate submission');
+        expect(api.scopes, [project, project]);
+        final rev = api.sends.single['revision'];
+        expect(
+          rev['recipient'],
+          project == null
+              ? {'type': 'personalWorkspace', 'username': 'alex'}
+              : {'type': 'existingProject', 'id': project},
+        );
+        final request = rev['allocationRequests'].single;
+        expect(request['balanceRequested'], 120);
+        expect(request['period'], rev['allocationPeriod']);
+        expect(request['period']['end'] % 86400000, 86399999);
+        final form = rev['form']['answerForms'].single;
+        expect(form['templateRevisionNumber'], 1);
+        expect(form['answerFields'].single['answer'], 'Fixture purpose');
+        expect(
+          find.textContaining(
+            api.timeout ? 'Submission unconfirmed' : 'Demo complete',
+          ),
+          findsOneWidget,
+        );
+        expect(find.text('Review application'), findsNothing);
+        await t.pumpWidget(const SizedBox());
+      },
+    );
+  }
+  test('Grant units convert hours and microcredits without silently accepting nonpositive amounts', () {
+    final scale = AccountingScale.from({
+      'accountingUnit': {'floatingPoint': true, 'namePlural': 'credits'},
+    });
+    expect(scale.toRaw(1.0000001), 1000000);
+    for (final n in [0.0, -1.0, double.nan, double.infinity]) {
+      expect(() => scale.toRaw(n), throwsFormatException);
+    }
+  });
+}

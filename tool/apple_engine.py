@@ -185,6 +185,8 @@ def audit_app(app, platform):
     if platform == 'ios':
         ios_icons(app)
     contents = app / 'Contents' if platform == 'macos' else app
+    if platform == 'ios':
+        _model_framework(contents)
     name = 'FlutterMacOS' if platform == 'macos' else 'Flutter'
     installed = contents / f'Frameworks/{name}.framework/{name}'
     reference = engine_binary(platform)
@@ -215,9 +217,32 @@ def audit_app(app, platform):
     return audited
 
 
+def _model_framework(contents, *, install=False):
+    """Flutter sets the wrapper minimum to the app target, even for newer optional libraries."""
+    framework = contents / 'Frameworks/llamadart.framework'
+    binary = framework / 'llamadart'
+    version = subprocess.check_output(['xcrun', 'vtool', '-show-build', str(binary)], text=True)
+    match = re.search(r'\bminos\s+([0-9.]+)', version)
+    if not match:
+        raise ValueError('Missing GGUF runtime deployment version')
+    minimum = match.group(1)
+    path = framework / 'Info.plist'
+    info = plistlib.loads(path.read_bytes())
+    if info.get('MinimumOSVersion') != minimum:
+        if not install:
+            raise ValueError('GGUF framework metadata does not match the binary')
+        info['MinimumOSVersion'] = minimum
+        path.write_bytes(plistlib.dumps(info))
+        identity = os.environ.get('EXPANDED_CODE_SIGN_IDENTITY')
+        if os.environ.get('CODE_SIGNING_ALLOWED') != 'NO' and identity:
+            subprocess.run(['codesign', '--force', '--sign', identity, '--timestamp=none', str(framework)], check=True)
+
+
 def install():
     env = os.environ
     release = env.get('CONFIGURATION', '').lower().startswith('release')
+    if release and env.get('PLATFORM_NAME') == 'iphoneos':
+        _model_framework((Path(env['TARGET_BUILD_DIR']) / env['FRAMEWORKS_FOLDER_PATH']).parent, install=True)
     if release and env.get('PLATFORM_NAME') == 'macosx':
         _mac_icons()
     if env.get('UCLOUD_UNSIGNED_PREVIEW') == '1' and (

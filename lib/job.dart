@@ -1,5 +1,38 @@
 part of 'main.dart';
 
+Future<Json> _readJobSource(
+  Cloud api,
+  String? project,
+  String id, {
+  required bool rerun,
+  required bool checkScope,
+}) async {
+  final source = await api.request(
+    'jobs/retrieve',
+    project: project,
+    query: {
+      'id': id,
+      'includeParameters': 'true',
+      'includeApplication': 'true',
+    },
+  );
+  if (source['id'] != id) {
+    throw Problem('Unexpected source job.');
+  }
+  if (checkScope && !api.demo) {
+    final owner = source['owner'];
+    if (owner is! Json ||
+        !owner.containsKey('project') ||
+        owner['project'] != project) {
+      throw Problem('Source job is outside the authorized workspace.');
+    }
+  }
+  if (rerun && !_pastStates.containsKey(source['status']?['state'])) {
+    throw Problem('Job is no longer in history. Refresh the job list.');
+  }
+  return source;
+}
+
 Future<String?> cloneJob(
   BuildContext context,
   Cloud api,
@@ -19,667 +52,6 @@ Future<String?> cloneJob(
     notice(context, 'Submitted job $result');
   }
   return result;
-}
-
-class Launch extends StatefulWidget {
-  final String? sourceId;
-  final bool rerun;
-  final Cloud api;
-  final String? project;
-  final String title;
-  final JobRequest? proposal;
-  final bool Function()? authorized;
-  const Launch(
-    this.api,
-    this.project,
-    this.title, {
-    this.sourceId,
-    this.rerun = false,
-    this.proposal,
-    this.authorized,
-    super.key,
-  });
-  @override
-  State<Launch> createState() => _LaunchState();
-}
-
-class _LaunchState extends State<Launch> {
-  List<Json> apps = [], products = [];
-  Json? app, product;
-  String query = '', name = '', hours = '1', error = '';
-  bool busy = false;
-  bool ssh = false;
-  String host = '', openedFile = '';
-  String minutes = '0', seconds = '0', replicas = '1';
-  JobOptions options = JobOptions();
-  bool get cloning => widget.sourceId != null;
-  CloneDraft? draft;
-  @override
-  void initState() {
-    super.initState();
-    if (widget.proposal != null) {
-      prepare();
-    } else if (cloning) {
-      loadSource();
-    }
-    loadDrives();
-  }
-
-  Map<String, String> drives = {};
-  Future<void> loadDrives() async {
-    try {
-      final list = await widget.api.list(
-        'files/collections/browse',
-        project: widget.project,
-      );
-      if (mounted) {
-        setState(
-          () => drives = {
-            for (final d in list)
-              if (d['id'] is String && d['specification']?['title'] is String)
-                d['id']: d['specification']['title'],
-          },
-        );
-      }
-    } catch (_) {
-      /* Absolute paths remain editable without drive listing permission. */
-    }
-  }
-
-  bool preparing = false, invalid = false;
-  bool get allowed =>
-      widget.proposal == null || widget.authorized?.call() == true;
-  Future<void> prepare() async {
-    preparing = true;
-    final args = widget.proposal!.arguments;
-    try {
-      if (cloning) {
-        await loadSource();
-      } else {
-        final version = args['version'];
-        await search(
-          '${args["application"]}${version == null ? "" : ":$version"}',
-        );
-      }
-      if (!mounted) return;
-      if (app == null || products.isEmpty) {
-        throw Problem(
-          'Cannot load the requested app or machine. Close this request and check the app ID, version and workspace.',
-        );
-      }
-      final ref = args['product'];
-      if (ref != null) {
-        final chosen = products
-            .where(
-              (p) =>
-                  machineKey(p) ==
-                  (ref['provider'], ref['category'], ref['id']),
-            )
-            .firstOrNull;
-        if (chosen == null) {
-          throw Problem(
-            'The requested machine is unavailable in this workspace.',
-          );
-        }
-        options.changeMachine(product, chosen);
-        product = chosen;
-        error = '';
-      }
-      name = args['name'] ?? name;
-      replicas = '${args["nodes"] ?? replicas}';
-      if (args.containsKey('hours') || args.containsKey('minutes')) {
-        hours = '${args["hours"] ?? 0}';
-        minutes = '${args["minutes"] ?? 0}';
-        seconds = '0';
-      }
-      ssh = args['ssh'] ?? ssh;
-      if (args['parameters'] != null) {
-        options.applyInputs(args['parameters'], product);
-      }
-    } catch (e) {
-      invalid = true;
-      error = message(e);
-    } finally {
-      if (mounted) setState(() => preparing = false);
-    }
-  }
-
-  bool checkAccess() {
-    if (allowed) return true;
-    setState(() {
-      busy = false;
-      invalid = true;
-      error = 'Agent access ended. Close this draft and request a new review.';
-    });
-    return false;
-  }
-
-  Future<void> loadSource() async {
-    setState(() {
-      busy = true;
-      error = '';
-    });
-    try {
-      final source = await widget.api.request(
-        'jobs/retrieve',
-        project: widget.project,
-        query: {
-          'id': widget.sourceId!,
-          'includeParameters': 'true',
-          'includeApplication': 'true',
-        },
-      );
-      if (source['id'] != widget.sourceId) {
-        throw Problem('Unexpected source job.');
-      }
-      if ((widget.rerun || widget.proposal != null) && !widget.api.demo) {
-        final owner = source['owner'];
-        if (owner is! Json ||
-            !owner.containsKey('project') ||
-            owner['project'] != widget.project) {
-          throw Problem('Source job is outside the authorized workspace.');
-        }
-      }
-      if (widget.rerun &&
-          !_pastStates.containsKey(source['status']?['state'])) {
-        throw Problem('Job is no longer in history. Refresh the job list.');
-      }
-      final d = CloneDraft.from(source);
-      final spec = d.spec, time = spec['timeAllocation'];
-      draft = d;
-      app = {
-        'metadata': spec['application'],
-        'invocation': source['status']?['resolvedApplication']?['invocation'],
-      };
-      name = d.name;
-      replicas = '${spec["replicas"] ?? 1}';
-      hours = '${time?["hours"] ?? 1}';
-      minutes = '${time?["minutes"] ?? 0}';
-      seconds = '${time?["seconds"] ?? 0}';
-      ssh = d.sshEnabled;
-      host = d.hostname ?? '';
-      if (widget.rerun) openedFile = spec['openedFile'] ?? '';
-      options = JobOptions(d);
-      await options.load(widget.api, widget.project, app!);
-      await loadProducts();
-    } catch (e) {
-      error = message(e);
-    } finally {
-      if (mounted) setState(() => busy = false);
-    }
-  }
-
-  Future<void> loadProducts() async {
-    products = await widget.api.list(
-      'products/v2/browse',
-      project: widget.project,
-      query: {'filterProductType': 'COMPUTE', 'filterUsable': 'true'},
-    );
-    product = cloning ? products.where(draft!.matches).firstOrNull : null;
-    if (products.isEmpty) {
-      error = 'No usable compute products in this workspace.';
-    } else if (cloning && product == null) {
-      error = 'Original product unavailable. Select another compute product.';
-    }
-  }
-
-  Future<void> search([String? direct]) async {
-    final text = direct ?? query.trim();
-    if (busy || text.isEmpty) return;
-    setState(() {
-      busy = true;
-      app = null;
-      options = JobOptions();
-      name = '';
-      ssh = false;
-      hours = '1';
-      minutes = '0';
-      seconds = '0';
-      replicas = '1';
-      error = '';
-      apps = [];
-      products = [];
-      product = null;
-    });
-    try {
-      apps = await catalogMatches(widget.api, widget.project, text);
-      if (apps.isEmpty) {
-        error = 'No matching apps.';
-        return;
-      }
-      if (direct != null &&
-          apps.first['metadata']['name'] == direct.split(':').first) {
-        app = apps.first;
-        await options.load(widget.api, widget.project, app!);
-      }
-      await loadProducts();
-    } catch (e) {
-      error = message(e);
-    } finally {
-      if (mounted) setState(() => busy = false);
-    }
-  }
-
-  Future<void> selectApp(Json selected) async {
-    setState(() => busy = true);
-    await options.load(widget.api, widget.project, selected);
-    if (mounted) {
-      setState(() {
-        app = selected;
-        busy = false;
-      });
-    }
-  }
-
-  Future<void> submit() async {
-    if (busy || product == null || invalid || !checkAccess()) return;
-    final h = int.tryParse(hours),
-        min = int.tryParse(minutes),
-        sec = int.tryParse(seconds),
-        nodes = int.tryParse(replicas);
-    Json values;
-    List<Json> attachments;
-    try {
-      if (openedFile.isNotEmpty) {
-        JobOptions.checkPath({'path': openedFile}, 'file to open');
-      }
-      values = options.validated(product!);
-      attachments = options.resources;
-    } on Problem catch (e) {
-      setState(() => error = e.text);
-      return;
-    }
-    if (h == null ||
-        h < 0 ||
-        min == null ||
-        min < 0 ||
-        min >= 60 ||
-        sec == null ||
-        sec < 0 ||
-        sec >= 60 ||
-        h + min + sec == 0 ||
-        nodes == null ||
-        nodes < 1) {
-      setState(
-        () => error = 'Use a positive duration and replica count. Minutes and seconds must be 0–59.',
-      );
-      return;
-    }
-    final m = app!['metadata'], p = product!, category = p['category'];
-    final label = name.trim().isEmpty
-        ? m['name']
-        : name == draft?.name
-        ? name
-        : name.trim();
-    final hostname = host.trim().isEmpty ? null : host;
-    final hostReview = hostname == null ? '' : 'Hostname · $hostname\n';
-    final review = widget.proposal == null && !widget.rerun
-        ? ''
-        : [
-            if (openedFile.isNotEmpty) 'Open file · $openedFile',
-            for (final entry in values.entries)
-              if (entry.value['type'] == 'file')
-                '${entry.key} · ${entry.value["path"]} (${entry.value['readOnly'] == true ? 'read only' : 'writable'})'
-              else
-                '${entry.key} · ${entry.value["value"] ?? entry.value["type"]}',
-            for (final item in attachments)
-              if (item['type'] == 'file')
-                'Mount · ${item["path"]} (${item["readOnly"] == true ? "read only" : "writable"})'
-              else
-                'Resource · ${item["type"]}',
-          ].join('\n');
-    if (!await confirm(
-      context,
-      widget.proposal == null ? 'Start $label?' : 'Approve agent job “$label”?',
-      '${widget.title} • ${m['name']} ${m['version'] ?? ''}\n${category['provider']} / ${p['name']} • $nodes node(s) • ${h}h ${min}m ${sec}s\n${hardware(p, nodes)}\n${hostReview}SSH ${ssh ? 'on' : 'off'} · ${values.length} parameters · ${attachments.length} resources\n$review\nThis creates a new job and uses your workspace allocation.',
-    )) {
-      return;
-    }
-    if (!mounted || !checkAccess()) return;
-    widget.proposal?.state = 'submitting';
-    setState(() {
-      busy = true;
-      error = '';
-    });
-    try {
-      final item = <String, dynamic>{
-        'application': {'name': m['name'], 'version': m['version']},
-        'product': {
-          'id': p['name'],
-          'provider': category['provider'],
-          'category': category['name'],
-        },
-        'name': label,
-        'hostname': ?hostname,
-        if (openedFile.isNotEmpty) 'openedFile': openedFile,
-        'replicas': nodes,
-        'sshEnabled': ssh,
-        'parameters': values,
-        'resources': attachments,
-        'timeAllocation': {'hours': h, 'minutes': min, 'seconds': sec},
-      };
-      Json result;
-      try {
-        result = await widget.api.bulk('jobs', widget.project, item);
-      } on DuplicateJob {
-        if (!mounted) return;
-        widget.proposal?.state = 'pending_review';
-        setState(() => busy = false);
-        if (!await confirm(
-          context,
-          'Start a duplicate job?',
-          'UCloud found a matching job. Starting $label in ${widget.title} will use additional allocation and may write to the same files.',
-        )) {
-          return;
-        }
-        if (!mounted || !checkAccess()) return;
-        widget.proposal?.state = 'submitting';
-        setState(() => busy = true);
-        result = await widget.api.bulk('jobs', widget.project, {
-          ...item,
-          'allowDuplicateJob': true,
-        });
-      }
-      if (result['id'] == null) throw Problem('No job ID returned.');
-      if (mounted) Navigator.pop(context, result['id']);
-    } catch (e) {
-      if (mounted) {
-        setState(() {
-          widget.proposal?.state = 'outcome_unknown';
-          if (widget.proposal != null) invalid = true;
-          error = '${message(e)} Check Jobs before retrying.';
-          busy = false;
-        });
-      }
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      title: Text(
-        '${widget.rerun
-            ? 'Review past job'
-            : cloning
-            ? 'Clone job'
-            : 'Start app'} • ${widget.title}',
-      ),
-    ),
-    bottomNavigationBar: app == null || invalid || preparing
-        ? null
-        : Material(
-            color: Colors.white,
-            child: SafeArea(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 18,
-                  vertical: 10,
-                ),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        error.isNotEmpty
-                            ? error
-                            : product == null
-                            ? 'Choose a compute product'
-                            : "${product!['name']}  ·  $replicas node(s)  ·  ${hours}h ${minutes}m ${seconds}s",
-                        style: error.isNotEmpty
-                            ? const TextStyle(color: Colors.red)
-                            : strong,
-                        maxLines: 3,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    FilledButton(
-                      onPressed: busy || product == null ? null : submit,
-                      child: const Text('Review launch'),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-    body: preparing
-        ? const Center(child: CircularProgressIndicator())
-        : invalid
-        ? Center(child: Text(error))
-        : AbsorbPointer(
-            absorbing: busy,
-            child: Align(
-              alignment: Alignment.topCenter,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 820),
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.all(20),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      if (widget.proposal != null)
-                        ListTile(
-                          contentPadding: EdgeInsets.zero,
-                          leading: const Icon(Icons.smart_toy_outlined),
-                          title: const Text(
-                            'Agent request • Review before starting',
-                          ),
-                          subtitle: Text(
-                            'Request ${widget.proposal!.arguments["requestId"]} · Check hardware, duration, scripts and shared files. Back cancels the request.',
-                          ),
-                        ),
-                      if (cloning) ...[
-                        Text(
-                          'Source job ${widget.sourceId} • New job, no runtime state copied. Shared files still reference their original paths.',
-                        ),
-                        if (draft != null && draft!.omitted.isNotEmpty)
-                          Text(
-                            'Excluded bindings: ${draft!.omitted.join(", ")}. Review required resources before launch.',
-                          ),
-                        if (!busy && app == null)
-                          OutlinedButton(
-                            onPressed: loadSource,
-                            child: const Text('Retry source lookup'),
-                          ),
-                      ] else if (widget.proposal == null && app == null) ...[
-                        const Text(
-                          'Choose an application',
-                          style: TextStyle(
-                            fontSize: 21,
-                            fontWeight: FontWeight.w700,
-                            color: ink,
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        const Text(
-                          'Search by name or enter an exact app ID and optional version.',
-                          style: small,
-                        ),
-                        const SizedBox(height: 20),
-                        TextField(
-                          enabled: !busy,
-                          autofocus: true,
-                          onChanged: (v) => query = v,
-                          onSubmitted: (_) => search(),
-                          decoration: InputDecoration(
-                            labelText: 'Search apps',
-                            hintText: 'App name or name:version',
-                            suffixIcon: IconButton(
-                              onPressed: busy ? null : search,
-                              icon: const Icon(Icons.search),
-                            ),
-                          ),
-                        ),
-                        Align(
-                          alignment: Alignment.centerLeft,
-                          child: TextButton.icon(
-                            onPressed: busy
-                                ? null
-                                : () => search('terminal-ubuntu'),
-                            icon: const Icon(Icons.terminal),
-                            label: const Text(
-                              'Terminal Ubuntu · terminal-ubuntu',
-                            ),
-                          ),
-                        ),
-                      ],
-                      if (busy) const LinearProgressIndicator(),
-                      if (error.isNotEmpty && app == null)
-                        Text(error, style: const TextStyle(color: Colors.red)),
-                      if (app == null)
-                        for (final a in apps)
-                          ListTile(
-                            title: Text(
-                              a['metadata']['title'] ?? a['metadata']['name'],
-                            ),
-                            subtitle: Text(
-                              "${a['metadata']['name']} • ${a['metadata']['version'] ?? 'Default version'}",
-                            ),
-                            onTap: busy ? null : () => selectApp(a),
-                          )
-                      else ...[
-                        if (!cloning && widget.proposal == null)
-                          Align(
-                            alignment: Alignment.centerLeft,
-                            child: TextButton.icon(
-                              icon: const Icon(Icons.arrow_back, size: 16),
-                              label: const Text('Change application'),
-                              onPressed: () async {
-                                if (await confirm(
-                                      context,
-                                      'Change application?',
-                                      'This discards the current draft.',
-                                    ) &&
-                                    mounted) {
-                                  setState(() {
-                                    app = null;
-                                    product = null;
-                                    options = JobOptions();
-                                    name = '';
-                                    ssh = false;
-                                    hours = '1';
-                                    minutes = '0';
-                                    seconds = '0';
-                                    replicas = '1';
-                                    error = '';
-                                    query = '';
-                                  });
-                                }
-                              },
-                            ),
-                          ),
-                        heading(
-                          "${app!['metadata']['name']} • ${app!['metadata']['version'] ?? 'Default version'}",
-                        ),
-                        const Text(
-                          'Reservation',
-                          style: TextStyle(
-                            color: sea,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        const SizedBox(height: 16),
-                        MachinePicker(
-                          key: ObjectKey(products),
-                          api: widget.api,
-                          project: widget.project,
-                          products: products,
-                          selected: product,
-                          replicas: replicas,
-                          onNodes: (v) => setState(() => replicas = v),
-                          onSelected: (v) => setState(() {
-                            options.changeMachine(product, v);
-                            product = v;
-                            error = '';
-                          }),
-                        ),
-                        const SizedBox(height: 14),
-                        TextFormField(
-                          initialValue: name,
-                          onChanged: (v) => name = v,
-                          decoration: const InputDecoration(
-                            labelText: 'Job name (optional)',
-                          ),
-                        ),
-                        if (widget.rerun) ...[
-                          const SizedBox(height: 14),
-                          TextFormField(
-                            initialValue: host,
-                            onChanged: (v) => host = v,
-                            decoration: const InputDecoration(
-                              labelText: 'Hostname (optional)',
-                            ),
-                          ),
-                          if (draft?.spec['openedFile']?.isNotEmpty ==
-                              true) ...[
-                            const SizedBox(height: 14),
-                            TextFormField(
-                              initialValue: openedFile,
-                              onChanged: (v) => openedFile = v,
-                              decoration: const InputDecoration(
-                                labelText: 'File to open',
-                              ),
-                            ),
-                          ],
-                        ],
-                        const SizedBox(height: 14),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: TextFormField(
-                                initialValue: hours,
-                                keyboardType: TextInputType.number,
-                                onChanged: (v) => setState(() => hours = v),
-                                decoration: const InputDecoration(
-                                  labelText: 'Hours',
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: TextFormField(
-                                initialValue: minutes,
-                                keyboardType: TextInputType.number,
-                                onChanged: (v) => setState(() => minutes = v),
-                                decoration: const InputDecoration(
-                                  labelText: 'Minutes',
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: TextFormField(
-                                initialValue: seconds,
-                                keyboardType: TextInputType.number,
-                                onChanged: (v) => setState(() => seconds = v),
-                                decoration: const InputDecoration(
-                                  labelText: 'Seconds',
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 14),
-                        SwitchListTile(
-                          contentPadding: EdgeInsets.zero,
-                          title: const Text('Enable SSH'),
-                          value: ssh,
-                          onChanged: (v) => setState(() => ssh = v),
-                        ),
-                        if (product != null)
-                          Configuration(
-                            options,
-                            product!,
-                            drives: drives,
-                            key: ObjectKey(options),
-                          ),
-                      ],
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-  );
 }
 
 class JobView extends StatefulWidget {
@@ -708,7 +80,7 @@ class _JobViewState extends State<JobView> {
   String get state => metrics.state ?? widget.job['status']['state'];
   int rank = 0, epoch = 0, retries = 0;
   static const delays = [2, 4, 8, 16, 30];
-  bool disconnected = false, opening = false;
+  bool disconnected = false;
   @override
   void initState() {
     super.initState();
@@ -807,281 +179,364 @@ class _JobViewState extends State<JobView> {
     }
   }
 
-  Future<void> open() async {
-    if (widget.api.demo) {
-      notice(context, 'Demo jobs have no web interface.');
-      return;
-    }
-    setState(() => opening = true);
-    try {
-      final reply = await widget.api.bulk(
-        'jobs/interactiveSession',
-        widget.project,
-        {'id': id, 'rank': rank, 'sessionType': 'WEB'},
-      );
-      final session = reply['session'];
-      if (session?['type'] != 'web' || session['jobId'] != id) {
-        throw Problem('No web interface for this job.');
-      }
-      if (mounted) await openWeb(session['redirectClientTo']);
-    } catch (e) {
-      if (mounted) notice(context, message(e));
-    } finally {
-      if (mounted) setState(() => opening = false);
-    }
+  JobConnections? currentConnections() =>
+      mounted && state == 'RUNNING' && !widget.api.closed
+      ? widget.connections
+      : null;
+
+  Widget connectPanel() {
+    final info = widget.connections;
+    return panel(
+      Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 6, 12, 6),
+            child: Row(
+              children: [
+                const Expanded(child: Text('Connect', style: strong)),
+                Flexible(
+                  flex: 3,
+                  child: Wrap(
+                    spacing: 8,
+                    children: jobActions(
+                      context,
+                      widget.api,
+                      widget.project,
+                      widget.job,
+                      info,
+                      currentConnections,
+                      detail: true,
+                      rank: rank,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const Divider(height: 1, color: line),
+          ExpansionTile(
+            key: ValueKey(('connections', id)),
+            tilePadding: const EdgeInsets.symmetric(horizontal: 12),
+            title: const Text('Connection details', style: strong),
+            childrenPadding: const EdgeInsets.fromLTRB(12, 0, 6, 12),
+            children: connectionRows(
+              context,
+              widget.api,
+              widget.project,
+              widget.job,
+              info,
+              currentConnections,
+              detail: true,
+              rank: rank,
+            ),
+          ),
+        ],
+      ),
+    );
   }
+
+  Widget management(BuildContext context) => panel(
+    Padding(
+      padding: const EdgeInsets.all(12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Text('Manage job', style: strong),
+          const SizedBox(height: 8),
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            spacing: 8,
+            children: [
+              if (state == 'RUNNING')
+                OutlinedButton.icon(
+                  icon: const Icon(Icons.copy_all_outlined, size: 17),
+                  label: const Text('Clone job'),
+                  onPressed: () async {
+                    final result = await cloneJob(
+                      context,
+                      widget.api,
+                      widget.project,
+                      widget.title,
+                      widget.job,
+                    );
+                    if (context.mounted && result != null) {
+                      Navigator.pop(context, true);
+                    }
+                  },
+                ),
+              if (state == 'RUNNING' || state == 'IN_QUEUE')
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: const Color(0xffae342e),
+                  ),
+                  icon: const Icon(Icons.stop_circle_outlined),
+                  label: Text(
+                    state == 'RUNNING' ? 'Stop job' : 'Cancel queued job',
+                  ),
+                  onPressed: () async {
+                    final result = await reviewStop(
+                      context,
+                      widget.api,
+                      widget.project,
+                      widget.title,
+                      id,
+                      authorized: () => mounted && !widget.api.closed,
+                    );
+                    if (context.mounted && result != null) {
+                      notice(
+                        context,
+                        '${state == "IN_QUEUE" ? "Cancellation" : "Stop"} requested for job $id. Check Jobs for the final state.',
+                      );
+                      Navigator.pop(context, true);
+                    }
+                  },
+                ),
+            ],
+          ),
+        ],
+      ),
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
     final spec = widget.job['specification'];
     final count = spec['replicas'] as int? ?? 1;
+    final running = state == 'RUNNING', queued = state == 'IN_QUEUE';
+    final headingColor = running
+        ? sea
+        : queued
+        ? amber
+        : muted;
+    final summary = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Wrap(
+          spacing: 10,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Text(
+              "${spec['application']['name']} · ${machineLabel(widget.job)}",
+              style: strong,
+            ),
+            if (running && remaining(widget.job).isNotEmpty)
+              Text(remaining(widget.job), style: small),
+            if (running && count > 1)
+              DropdownButton<int>(
+                value: rank,
+                items: [
+                  for (int i = 0; i < count; i++)
+                    DropdownMenuItem(value: i, child: Text('Rank $i')),
+                ],
+                onChanged: (v) {
+                  rank = v!;
+                  connect();
+                },
+              ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        if (running) connectPanel(),
+        if (state == 'IN_QUEUE') ...[
+          heading('Queue'),
+          Text(queuedHardware(widget.job)),
+          VisibleQueue(
+            api: widget.api,
+            project: widget.project,
+            machine: queuedMachine(widget.job),
+            nodes: count,
+            current: widget.job,
+          ),
+        ],
+      ],
+    );
+    final monitor = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (!queued) ...[
+          Row(
+            children: [
+              Expanded(
+                child: Text('Telemetry', style: strong.copyWith(fontSize: 17)),
+              ),
+              Text(
+                widget.api.demo
+                    ? 'Simulated data'
+                    : !running
+                    ? 'Final samples'
+                    : disconnected
+                    ? 'Disconnected'
+                    : metrics.samples.isEmpty
+                    ? 'Waiting'
+                    : 'Live',
+                style: small,
+              ),
+            ],
+          ),
+          if (metrics.samples.isEmpty && !disconnected && running)
+            const Text('Waiting for provider metrics…', style: small)
+          else if (metrics.samples.isNotEmpty && !widget.api.demo)
+            Text(
+              'Last sample · ${DateTime.fromMillisecondsSinceEpoch(metrics.samples.last.first.toInt()).toLocal()}',
+              style: small,
+            ),
+          TelemetryCharts(
+            metrics.samples,
+            key: ValueKey((id, rank)),
+            preferences: widget.api.demo
+                ? null
+                : JobChoices(widget.api.user, id, 'gpu-view'),
+          ),
+        ],
+        if (disconnected && (running || queued))
+          OutlinedButton(
+            onPressed: connect,
+            child: Text(
+              timer?.isActive == true
+                  ? 'Retry scheduled • Reconnect now'
+                  : 'Stream ended • Reconnect',
+            ),
+          ),
+        const SizedBox(height: 12),
+        panel(
+          ExpansionTile(
+            key: ValueKey(('logs', widget.project, id, rank)),
+            leading: const Icon(Icons.terminal, size: 19),
+            title: const Text('Recent output'),
+            children: [
+              Container(
+                width: double.infinity,
+                color: navy,
+                padding: const EdgeInsets.all(16),
+                child: SelectableText(
+                  metrics.logs.isEmpty ? 'No output yet' : metrics.logs.join(),
+                  style: const TextStyle(
+                    fontFamily: 'monospace',
+                    color: Colors.white,
+                    fontSize: 12,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
     return Scaffold(
       appBar: AppBar(
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(jobName(widget.job), overflow: TextOverflow.ellipsis),
-            Text(widget.title, style: small, overflow: TextOverflow.ellipsis),
+            Text(
+              '${widget.title} · #$id',
+              style: small,
+              overflow: TextOverflow.ellipsis,
+            ),
           ],
         ),
-      ),
-      body: Align(
-        alignment: Alignment.topCenter,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 1060),
-          child: ListView(
-            padding: const EdgeInsets.all(18),
-            children: [
-              Wrap(
-                spacing: 12,
-                runSpacing: 8,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  Chip(
-                    avatar: Icon(
-                      state == 'RUNNING' ? Icons.play_circle : Icons.schedule,
-                      size: 17,
-                      color: state == 'RUNNING' ? sea : amber,
-                    ),
-                    label: Text(switch (state) {
-                      'IN_QUEUE' => 'Queued',
-                      'RUNNING' => 'Running',
-                      _ => state,
-                    }),
-                    backgroundColor: Colors.white,
-                    side: const BorderSide(color: line),
-                  ),
-                  Text(
-                    "${spec['application']['name']}  ·  ${machineLabel(widget.job)}",
-                    style: strong,
-                  ),
-                  if (state == 'RUNNING' && remaining(widget.job).isNotEmpty)
-                    Text(remaining(widget.job), style: strong),
-                  SelectableText('Job $id', style: small),
-                  if (state == 'RUNNING' || state == 'IN_QUEUE')
-                    OutlinedButton.icon(
-                      icon: const Icon(Icons.stop_circle_outlined),
-                      label: Text(
-                        state == 'RUNNING' ? 'Stop job' : 'Cancel queued job',
-                      ),
-                      onPressed: () async {
-                        final result = await reviewStop(
-                          context,
-                          widget.api,
-                          widget.project,
-                          widget.title,
-                          id,
-                          authorized: () => mounted && !widget.api.closed,
-                        );
-                        if (context.mounted && result != null) {
-                          notice(context, 'Stop submitted for job $id');
-                          Navigator.pop(context, true);
-                        }
-                      },
-                    ),
-                ],
+        actions: [
+          Container(
+            margin: const EdgeInsets.only(right: 12),
+            decoration: BoxDecoration(
+              color: headingColor.withValues(alpha: .09),
+              borderRadius: BorderRadius.circular(9),
+            ),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            child: Text(
+              queued
+                  ? 'Queued'
+                  : running
+                  ? 'Running'
+                  : state,
+              style: small.copyWith(
+                fontWeight: FontWeight.bold,
+                color: headingColor,
               ),
-              if (state == 'IN_QUEUE') ...[
-                heading('Queue'),
-                Text(queuedHardware(widget.job)),
-                VisibleQueue(
-                  api: widget.api,
-                  project: widget.project,
-                  machine: queuedMachine(widget.job),
-                  nodes: count,
-                  current: widget.job,
-                ),
-              ],
-              if (state == 'RUNNING') ...[
-                const SizedBox(height: 12),
-                Wrap(
-                  spacing: 10,
-                  runSpacing: 8,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    FilledButton.icon(
-                      onPressed: opening ? null : open,
-                      icon: const Icon(Icons.open_in_new, size: 17),
-                      label: Text(opening ? 'Opening…' : 'Open web interface'),
-                    ),
-                    if (widget.connections.target case final target?)
-                      OutlinedButton.icon(
-                        icon: const Icon(Icons.terminal, size: 17),
-                        label: const Text('SSH terminal'),
-                        onPressed: () => showDialog<void>(
-                          context: context,
-                          builder: (_) => TerminalDialog(
-                            account: widget.api.user,
-                            target: target,
-                            jobId: id,
-                            demo: widget.api.demo,
-                            current: () =>
-                                mounted &&
-                                !widget.api.closed &&
-                                state == 'RUNNING' &&
-                                widget.connections.target?.endpoint ==
-                                    target.endpoint &&
-                                widget.connections.target?.user == target.user,
-                          ),
-                        ),
-                      ),
-                    OutlinedButton.icon(
-                      icon: const Icon(Icons.copy_all_outlined, size: 17),
-                      label: const Text('Clone job'),
-                      onPressed: () async {
-                        final result = await cloneJob(
-                          context,
-                          widget.api,
-                          widget.project,
-                          widget.title,
-                          widget.job,
-                        );
-                        if (context.mounted && result != null) {
-                          Navigator.pop(context, true);
-                        }
-                      },
-                    ),
-                    if (count > 1)
-                      DropdownButton<int>(
-                        value: rank,
-                        items: [
-                          for (int i = 0; i < count; i++)
-                            DropdownMenuItem(value: i, child: Text('Rank $i')),
-                        ],
-                        onChanged: (v) {
-                          rank = v!;
-                          connect();
-                        },
-                      ),
-                  ],
-                ),
-                heading('Connections'),
-                panel(
-                  Column(
-                    children: [
-                      for (final f in widget.connections.fields.entries)
-                        Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 14,
-                            vertical: 3,
-                          ),
-                          child: Row(
-                            children: [
-                              SizedBox(
-                                width: 86,
-                                child: Text(f.key, style: small),
-                              ),
-                              Expanded(
-                                child: SelectableText(f.value, style: strong),
-                              ),
-                              if (![
-                                'Unavailable',
-                                'Not reported',
-                                'None reported',
-                                'Lookup failed',
-                                'Checking…',
-                              ].contains(f.value))
-                                IconButton(
-                                  tooltip: 'Copy ${f.key}',
-                                  icon: const Icon(
-                                    Icons.copy_outlined,
-                                    size: 16,
-                                    color: blue,
-                                  ),
-                                  onPressed: () async {
-                                    await Clipboard.setData(
-                                      ClipboardData(text: f.value),
-                                    );
-                                    if (context.mounted) {
-                                      notice(context, '${f.key} copied');
-                                    }
-                                  },
-                                )
-                              else
-                                const SizedBox(height: 32),
-                            ],
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 5),
-                const Text(
-                  'App ports are internal. Firewall rules alone cannot confirm a listening service.',
-                  style: small,
-                ),
-              ],
-              if (state != 'IN_QUEUE') ...[
-                heading(
-                  widget.api.demo ? 'Simulated telemetry' : 'Live telemetry',
-                ),
-                if (metrics.samples.isEmpty && !disconnected)
-                  const Text('Waiting for provider metrics…', style: small)
-                else if (metrics.samples.isNotEmpty && !widget.api.demo)
-                  Text(
-                    'Last sample · ${DateTime.fromMillisecondsSinceEpoch(metrics.samples.last.first.toInt()).toLocal()}',
-                    style: small,
-                  ),
-                TelemetryCharts(metrics.samples, key: ValueKey((id, rank))),
-              ],
-              if (disconnected)
-                OutlinedButton(
-                  onPressed: connect,
-                  child: Text(
-                    timer?.isActive == true
-                        ? 'Retry scheduled • Reconnect now'
-                        : 'Stream ended • Reconnect',
-                  ),
-                ),
-              const SizedBox(height: 16),
-              panel(
-                ExpansionTile(
-                  key: ValueKey(('logs', widget.project, id, rank)),
-                  leading: const Icon(Icons.terminal, size: 19),
-                  title: const Text('Recent output'),
-                  children: [
-                    Container(
-                      width: double.infinity,
-                      color: navy,
-                      padding: const EdgeInsets.all(16),
-                      child: SelectableText(
-                        metrics.logs.isEmpty
-                            ? 'No output yet'
-                            : metrics.logs.join(),
-                        style: const TextStyle(
-                          fontFamily: 'monospace',
-                          color: Colors.white,
-                          fontSize: 12,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
+            ),
           ),
-        ),
+        ],
+      ),
+      body: LayoutBuilder(
+        builder: (_, constraints) {
+          final wide = constraints.maxWidth >= 900 && running;
+          final manage = running || queued
+              ? management(context)
+              : const SizedBox.shrink();
+          return SingleChildScrollView(
+            padding: const EdgeInsets.all(14),
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 1120),
+                child: wide
+                    ? Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          SizedBox(
+                            width: 350,
+                            child: Column(
+                              children: [
+                                summary,
+                                const SizedBox(height: 14),
+                                manage,
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 18),
+                          Expanded(child: monitor),
+                        ],
+                      )
+                    : Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          summary,
+                          const SizedBox(height: 16),
+                          monitor,
+                          const SizedBox(height: 14),
+                          manage,
+                        ],
+                      ),
+              ),
+            ),
+          );
+        },
       ),
     );
   }
+}
+
+class _ConnectionRow extends StatelessWidget {
+  final String label, value;
+  final bool canCopy;
+  final VoidCallback? action;
+  const _ConnectionRow(
+    this.label,
+    this.value, {
+    this.canCopy = true,
+    this.action,
+  });
+  @override
+  Widget build(BuildContext context) => Row(
+    children: [
+      SizedBox(width: 84, child: Text(label, style: small)),
+      Expanded(child: SelectableText(value, style: strong)),
+      if (canCopy)
+        IconButton(
+          tooltip: 'Copy $label',
+          icon: const Icon(Icons.copy_outlined, size: 17, color: blue),
+          onPressed:
+              action ??
+              () async {
+                try {
+                  await Clipboard.setData(ClipboardData(text: value));
+                  if (context.mounted) notice(context, '$label copied');
+                } catch (_) {
+                  if (context.mounted) notice(context, 'Could not copy $label');
+                }
+              },
+        )
+      else
+        const SizedBox(width: 48, height: 40),
+    ],
+  );
 }

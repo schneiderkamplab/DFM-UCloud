@@ -79,40 +79,54 @@ gboolean policy(WebKitWebView*, WebKitPolicyDecision* decision,
   return FALSE;
 }
 
-void loaded(WebKitWebView* web, WebKitLoadEvent event, gpointer data) {
-  auto* state = static_cast<Login*>(data);
-  if (!state->window || event != WEBKIT_LOAD_COMMITTED) return;
+void loaded(WebKitWebView* web, WebKitLoadEvent event, gpointer) {
+  auto* window = gtk_widget_get_toplevel(GTK_WIDGET(web));
+  if (!GTK_IS_WINDOW(window) || event != WEBKIT_LOAD_COMMITTED) return;
   g_autoptr(GUri) uri = g_uri_parse(webkit_web_view_get_uri(web), G_URI_FLAGS_NONE, nullptr);
   if (uri && g_uri_get_host(uri))
-    gtk_window_set_title(GTK_WINDOW(state->window), g_uri_get_host(uri));
+    gtk_window_set_title(GTK_WINDOW(window), g_uri_get_host(uri));
 }
 
 void call(FlMethodChannel*, FlMethodCall* method, gpointer data) {
   auto* state = static_cast<Login*>(data);
   const char* name = fl_method_call_get_name(method);
-  if (strcmp(name, "start") == 0) {
-    if (state->pending) {
+  const bool job = strcmp(name, "jobWeb") == 0;
+  if (job || strcmp(name, "start") == 0) {
+    const char* url = "https://cloud.sdu.dk/";
+    if (job) {
+      auto* arg = fl_method_call_get_args(method);
+      if (!arg || fl_value_get_type(arg) != FL_VALUE_TYPE_STRING ||
+          !g_str_has_prefix(fl_value_get_string(arg), "https://")) {
+        fl_method_call_respond_error(method, "invalid", "Invalid interface", nullptr, nullptr);
+        return;
+      }
+      url = fl_value_get_string(arg);
+    } else if (state->pending) {
       fl_method_call_respond_error(method, "busy", "Sign-in in progress", nullptr, nullptr);
       return;
     }
-    state->pending = FL_METHOD_CALL(g_object_ref(method));
-    state->generation++;
     auto* window = gtk_window_new(GTK_WINDOW_TOPLEVEL);
-    state->window = window;
+
     gtk_window_set_transient_for(GTK_WINDOW(window), state->parent);
     gtk_window_set_destroy_with_parent(GTK_WINDOW(window), TRUE);
     gtk_window_set_default_size(GTK_WINDOW(window), 850, 740);
     gtk_window_set_title(GTK_WINDOW(window), "cloud.sdu.dk");
     auto* web = WEBKIT_WEB_VIEW(g_object_new(WEBKIT_TYPE_WEB_VIEW, "is-ephemeral", TRUE, nullptr));
-    auto* manager = webkit_website_data_manager_get_cookie_manager(
-        webkit_web_view_get_website_data_manager(web));
-    g_signal_connect(manager, "changed", G_CALLBACK(changed), state);
-    g_signal_connect(window, "destroy", G_CALLBACK(closed), state);
+    if (!job) {
+      state->pending = FL_METHOD_CALL(g_object_ref(method));
+      state->generation++;
+      state->window = window;
+      auto* manager = webkit_website_data_manager_get_cookie_manager(
+          webkit_web_view_get_website_data_manager(web));
+      g_signal_connect(manager, "changed", G_CALLBACK(changed), state);
+      g_signal_connect(window, "destroy", G_CALLBACK(closed), state);
+    }
     g_signal_connect(web, "decide-policy", G_CALLBACK(policy), state);
     g_signal_connect(web, "load-changed", G_CALLBACK(loaded), state);
     gtk_container_add(GTK_CONTAINER(window), GTK_WIDGET(web));
     gtk_widget_show_all(window);
-    webkit_web_view_load_uri(web, "https://cloud.sdu.dk/");
+    webkit_web_view_load_uri(web, url);
+    if (job) fl_method_call_respond_success(method, nullptr, nullptr);
     return;
   }
   if (strcmp(name, "cancel") == 0) finish(state, nullptr);
