@@ -2,6 +2,8 @@
 
 ## 2026-12-27
 
+* Published 2.1.0 for five platforms, verified GitHub assets and installed macOS build 17. TestFlight build 2612.27.2 reached both internal groups and was submitted for external review. See [release evidence](state.md).
+
 * Set the first public update after 2.0.0 to 2.1.0+17. Preserve all five implementation checkpoints and their fixture evidence.
 
 * 2.3.0+16 — Finish scoped storage shortcuts and upload selection, allocation links, SSH reconnect and draft recovery. Document runtime permissions and remaining acceptance checks. Verified analysis, 235 fixture tests and the local macOS release build.
