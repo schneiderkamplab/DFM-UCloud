@@ -285,6 +285,43 @@ void main() {
     },
   );
 
+  testWidgets(
+    'Jobs switches workspace and opens all active jobs without stale filters',
+    (t) async {
+      await start(t, BoardFixture(), const Size(390, 844));
+      await t.enterText(find.byType(TextField).first, 'missing');
+      await t.pumpAndSettle();
+      await tap(t, 'Mine');
+      final dynamic home = t.state(find.byType(Home));
+      home.goSpace('vision', 'Medical imaging', 1);
+      await t.pumpAndSettle();
+      expect(
+        t
+            .getSize(find.widgetWithText(OutlinedButton, 'Switch workspace'))
+            .height,
+        greaterThanOrEqualTo(48),
+      );
+      await tap(t, 'Switch workspace');
+      await t.tap(find.widgetWithText(ListTile, 'Language lab').last);
+      await t.pumpAndSettle();
+      expect(find.text('Corpus analysis'), findsOneWidget);
+      await tap(t, 'All workspaces');
+      expect(home.board.mine, isFalse);
+      expect(home.board.search.text, isEmpty);
+      expect(home.board.scope, isNull);
+      for (final name in ['Corpus analysis', 'Model training']) {
+        await t.scrollUntilVisible(
+          find.text(name),
+          180,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await t.pumpAndSettle();
+        expect(find.text(name), findsOneWidget);
+      }
+      await t.pumpWidget(const SizedBox());
+    },
+  );
+
   testWidgets('Exact ID search and independent saved Jobs filters', (t) async {
     await start(t, Preview());
     final dynamic home = t.state(find.byType(Home));
@@ -397,7 +434,23 @@ void main() {
       );
       await t.pumpAndSettle();
       expect(find.byTooltip('Start app'), findsOneWidget);
-      for (final label in ['SSH', 'Clone', 'Addresses', 'Past', 'Details']) {
+      for (final label in [
+        'Switch workspace',
+        'All workspaces',
+        'Past',
+        'Details',
+        'SSH',
+        'Clone',
+        'Addresses',
+      ]) {
+        if (find.text(label).evaluate().isEmpty) {
+          await t.scrollUntilVisible(
+            find.text(label),
+            120,
+            scrollable: find.byType(Scrollable).first,
+          );
+          await t.pumpAndSettle();
+        }
         final target = find
             .ancestor(
               of: find.text(label).first,

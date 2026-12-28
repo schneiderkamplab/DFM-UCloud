@@ -7,6 +7,8 @@ description: Ordered work and acceptance checks.
 
 ## Product roadmap
 
+- [ ] Check the Jobs workspace picker and all-workspace shortcut with VoiceOver and TalkBack on physical devices using fixture projects with long names.
+
 - [ ] Check [chat navigation](chat.md) on physical devices with VoiceOver or TalkBack, long chat names, the software keyboard open and a large list. Verify platform secure storage across restarts with a fixture account. Check shared MCP expiry in the background and revocation of a linked desktop grant across open chats.
 
 - [ ] Verify the expandable result fixture in the hosted macOS native job once a runner is available. Check screen reader labels, large text and touch devices with long workspace names, alert edits and multiple GPU ranks.

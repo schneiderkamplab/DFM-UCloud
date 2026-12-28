@@ -13,6 +13,76 @@ extension _WorkspaceJobs on _HomeState {
     return 'Updated ${TimeOfDay.fromDateTime(updated).format(context)}';
   }
 
+  Widget jobWorkspaces() {
+    final disabled = busy || starting;
+    final style = OutlinedButton.styleFrom(
+      minimumSize: const Size(0, 48),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+    );
+    final picker = Tooltip(
+      message: 'Switch workspace',
+      child: OutlinedButton(
+        style: style,
+        onPressed: disabled ? null : () => switchWorkspace(() {}),
+        child: Row(
+          children: [
+            const Icon(Icons.workspaces_outline, size: 20),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Switch workspace', style: small),
+                  Text(
+                    title,
+                    style: strong,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ],
+              ),
+            ),
+            const Icon(Icons.expand_more),
+          ],
+        ),
+      ),
+    );
+    if (workspaceCount < 2) return picker;
+    final all = OutlinedButton.icon(
+      style: style,
+      onPressed: disabled
+          ? null
+          : () {
+              board.scope = null;
+              board.filter = _Filter.all;
+              board.mine = false;
+              board.search.clear();
+              navigate(3);
+            },
+      icon: const Icon(Icons.view_list_outlined, size: 20),
+      label: const Text('All workspaces'),
+    );
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth <
+            366 * MediaQuery.textScalerOf(context).scale(14) / 14) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [picker, const SizedBox(height: 8), all],
+          );
+        }
+        return Row(
+          children: [
+            Expanded(child: picker),
+            const SizedBox(width: 10),
+            all,
+          ],
+        );
+      },
+    );
+  }
+
   Widget workspaceJobs(bool wide, String query) {
     final past = jobFilter == 'Past';
     final active = [
@@ -40,6 +110,14 @@ extension _WorkspaceJobs on _HomeState {
       key: PageStorageKey((project, tab, jobFilter, submittedId)),
       padding: EdgeInsets.all(wide ? 22 : 12),
       children: [
+        Align(
+          alignment: Alignment.centerLeft,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 540),
+            child: jobWorkspaces(),
+          ),
+        ),
+        const SizedBox(height: 12),
         for (final e in errors) Text(e, style: TextStyle(color: amber)),
         Align(
           alignment: Alignment.centerLeft,

@@ -68,6 +68,8 @@ On Mac, use ⌘1 for Dashboard, ⌘2 for workspace Jobs, ⌘F to search and ⌘R
 
 ## Workspace Jobs
 
+Use **Switch workspace** above the job filters to search for another workspace. **All workspaces** opens Dashboard with every accessible workspace, running and queued jobs, an empty search and **Mine** off. Select **Running** to hide the queue or **Mine** for your jobs. Your workspace Jobs filters remain separate. The shortcut appears when more than one workspace is available.
+
 **Active** combines **Running** and **Queued**. Tab counts cover the workspace. The heading reflects the filtered results. Use the same job controls as Overview. Switching between active and past jobs retains their separate searches and the loaded history pages.
 
 ## Start, clone and review

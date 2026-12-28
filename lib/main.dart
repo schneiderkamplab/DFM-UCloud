@@ -1654,7 +1654,11 @@ class _HomeState extends State<Home> {
                                         ),
                                         overflow: TextOverflow.ellipsis,
                                       ),
-                                      if (!global)
+                                      if (tab == 1 &&
+                                          api.demo &&
+                                          c.maxWidth < 360)
+                                        Text('DEMO', style: small),
+                                      if (!global && tab != 1)
                                         InkWell(
                                           onTap: busy || starting
                                               ? null
