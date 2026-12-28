@@ -2,6 +2,8 @@
 
 ## 2026-12-28
 
+* Published [2.1.8](state.md) with renewal drafting and context improvements. Verified all eight GitHub asset digests, launched the audited macOS app and confirmed both internal TestFlight groups. External review remains pending due to Apple's daily submission cap.
+
 * Added [like-for-like renewal drafting](chat.md) in 2.1.8. The app matches approved history to an eligible provider and pre-fills quotas and dates. The model writes the answers. Verified the workflow with synthetic data and local inference.
 
 * Added [2.1.8 embedded context controls](chat.md), measured reply budgets and single-provider grant clarification. Verified local Gemma generation and prompt sizes with synthetic workspaces and applications.
