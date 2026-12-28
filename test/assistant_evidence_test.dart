@@ -140,6 +140,41 @@ void main() {
     AgentProjects.inspect,
     {'projectId': 'a', 'section': section, ...fields},
   );
+  test(
+    'Job lists respect owners, subsets, failures and workspace boundaries',
+    () async {
+      final report = await chat.invoke(AgentProjects.allJobs, {
+        'mine': true,
+        'state': 'RUNNING',
+      });
+      expect(report['complete'], true);
+      expect(report['workspacesChecked'], 4);
+      final scope = rows(report['workspaces']).single;
+      expect(scope['projectId'], 'a');
+      expect(rows(scope['jobs']).single['id'], '23');
+      api.unavailable = 'b';
+      final partial = await chat.invoke(AgentProjects.allJobs, {
+        'projectIds': ['b', 'c'],
+      });
+      expect(partial['complete'], false);
+      expect(rows(partial['workspaces']).single['error'], 'Unavailable');
+      api.reads.clear();
+      for (final args in <Json>[
+        {
+          'projectIds': ['unshared'],
+        },
+        {'mine': 'true'},
+        {'state': 'NEW'},
+        {'projectId': 'a'},
+      ]) {
+        expect(
+          (await chat.invoke(AgentProjects.allJobs, args))['error'],
+          isNotNull,
+        );
+      }
+      expect(api.reads, isEmpty);
+    },
+  );
   test('1–3. Overall counts, duplicate titles, explicit subset, partial and revoked access', () async {
     final report = await chat.invoke(AgentProjects.counts, {});
     expect(report['totals'], {

@@ -9,6 +9,8 @@ description: Configure an inference endpoint, choose billing and control which U
 
 In **Assistant**, configure a model and grant MCP access. Use the lightbulb beside the message field to open **Example prompts**. After model setup the lightbulb offers planning prompts even without MCP. Enabling MCP replaces them with categories for the enabled tools. For example, grant drafting and local rules require their own permissions. Selecting an example appends it to the current draft. Edit or remove it before pressing Send. The [scenario checks](assistant-scenarios.md) describe model limitations.
 
+For lists across projects the assistant can request active jobs in one call. Check individual workspace results for ownership and scope. On-device models receive the workspace list once per request. MCP checks each workspace against your grant. Long conversations or large tool results can still exceed the context window.
+
 Expand a tool call to see its result independently of the model's answer. Open **Tool receipt** for the underlying text summary. The panel shows what the tool returned at that point in the conversation. Expandable calls expose activity and evidence, never private model reasoning.
 
 | Result | What to look for |

@@ -20,6 +20,30 @@ class _FixturePaths extends PathProviderPlatform {
 }
 
 void main() {
+  test('Embedded tool schemas omit repeated workspace IDs only', () {
+    final project = {
+      'type': 'string',
+      'enum': List.generate(18, (i) => 'unique-workspace-$i'),
+    };
+    final schema = {
+      'properties': {
+        'projectId': project,
+        'sourceProjectId': project,
+        'projectIds': {'type': 'array', 'items': project},
+        'state': {
+          'type': 'string',
+          'enum': ['RUNNING', 'IN_QUEUE'],
+        },
+      },
+      'required': ['sourceProjectId'],
+    };
+    final params = templateParameters(schema);
+    expect(params.length, 4);
+    final encoded = jsonEncode(params.map((p) => p.toJsonSchema()).toList());
+    expect(encoded, isNot(contains('unique-workspace')));
+    expect(encoded, contains('RUNNING'));
+    expect(jsonEncode(schema), contains('unique-workspace-17'));
+  });
   final original = PathProviderPlatform.instance;
   tearDown(() => PathProviderPlatform.instance = original);
   test('Embedded presets pin three verified single-file downloads', () {

@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:llamadart/llamadart.dart';
 
+import 'agent.dart';
 import 'cloud.dart';
 
 /// Hold one native context across the MCP rounds of a single user message.
@@ -63,24 +64,31 @@ class EmbeddedChat {
         await close();
         throw Problem('Generation cancelled.');
       }
+      // The aggregate accepts a single projectIds entry as well. Avoid
+      // presenting small models with two competing job list functions.
+      final entries = payload['tools'] as List? ?? const [];
+      final aggregate = entries.any(
+        (e) => e['function']['name'] == AgentProjects.allJobs,
+      );
       final tools = <ToolDefinition>[
-        for (final entry in payload['tools'] ?? [])
-          ToolDefinition(
-            name: entry['function']['name'],
-            description: entry['function']['description'],
-            parameters: templateParameters(entry['function']['parameters']),
-          ),
+        for (final entry in entries)
+          if (!aggregate || entry['function']['name'] != 'ucloud_jobs')
+            ToolDefinition(
+              name: entry['function']['name'],
+              description: entry['function']['description'],
+              parameters: templateParameters(entry['function']['parameters']),
+            ),
       ];
       final reply = await engine
           .create(
             history(payload['messages']),
             tools: tools.isEmpty ? null : tools,
-            params: const GenerationParams(
+            params: GenerationParams(
               maxTokens: 2048,
-              temp: 0.5,
+              temp: tools.isEmpty ? 0.5 : 0.0,
               penalty: 1.05,
               seed: 42,
-              thinkingBudget: ThinkingBudget(maxTokens: 384),
+              thinkingBudget: const ThinkingBudget(maxTokens: 384),
             ),
           )
           .collect();
@@ -95,7 +103,12 @@ class EmbeddedChat {
       ], finish: reply.finishReason?.wireValue);
     } on Problem {
       rethrow;
-    } catch (_) {
+    } catch (error) {
+      if (error.toString().toLowerCase().contains('prompt too long')) {
+        throw Problem(
+          'The conversation and tool results exceed the local model’s context. Start a new chat or select fewer workspaces.',
+        );
+      }
       throw Problem(
         'Could not run this GGUF. Check the download, available memory and tool support, or start a shorter chat.',
       );
@@ -136,7 +149,7 @@ Json embeddedCompletion(
 
 // LFM uses Python-style calls. Map MCP schemas into typed parameters for
 // the template only. MCP retains the authoritative schema and validates calls.
-List<ToolParam> templateParameters(Json schema) {
+List<ToolParam> templateParameters(Json schema, {bool workspaceItems = false}) {
   final properties = schema['properties'] as Map? ?? {};
   return properties.entries
       .where(
@@ -160,7 +173,11 @@ List<ToolParam> templateParameters(Json schema) {
             if (field[key] != null && field[key] != false)
               '$key ${jsonEncode(field[key])}',
         ].join(' ');
-        if (field['enum'] is List) {
+        // ChatEngine already supplies the full workspace map once. Repeating
+        // UUIDs for every tool can consume the entire local context.
+        final workspace =
+            workspaceItems || name == 'projectId' || name == 'sourceProjectId';
+        if (field['enum'] is List && !(workspace && field['enum'].length > 1)) {
           return ToolParam.enumType(
             name,
             values: List<String>.from(field['enum']),
@@ -173,7 +190,7 @@ List<ToolParam> templateParameters(Json schema) {
             name,
             itemType: templateParameters({
               'properties': {'item': field['items']},
-            }).single,
+            }, workspaceItems: name == 'projectIds').single,
             description: description,
             required: required,
           );

@@ -11,6 +11,7 @@ class AgentProjects {
       brief = 'ucloud_grant_brief',
       draft = 'ucloud_draft_application',
       counts = 'ucloud_job_counts',
+      allJobs = 'ucloud_all_jobs',
       list = 'ucloud_projects',
       select = 'ucloud_select_project',
       capacity = 'ucloud_machine_availability';
@@ -170,8 +171,22 @@ class AgentProjects {
     if (target is! String || !allowed.containsKey(target)) {
       return deny('Workspace not shared.');
     }
-    if (tool == counts) {
-      final subset = args['projectIds'] ?? allowed.keys.toList();
+    if (tool == counts || tool == allJobs) {
+      final listing = tool == allJobs;
+      final mine = listing && args.containsKey('mine')
+          ? args.remove('mine')
+          : false;
+      if (listing && args.containsKey('state') && args['state'] == null) {
+        return invalid();
+      }
+      final state = listing ? args.remove('state') : null;
+      if (mine is! bool ||
+          (state != null && !const ['RUNNING', 'IN_QUEUE'].contains(state))) {
+        return invalid();
+      }
+      final subset = args.containsKey("projectIds")
+          ? args["projectIds"]
+          : allowed.keys.toList();
       if (explicit ||
           args.keys.any((k) => k != 'projectIds') ||
           subset is! List ||
@@ -189,6 +204,17 @@ class AgentProjects {
         final label = {'projectId': scope, 'workspace': allowed[scope]};
         try {
           final view = await read(scope, 'ucloud_jobs');
+          if (listing) {
+            final jobs = (view.read('ucloud_jobs')['jobs'] as List)
+                .where(
+                  (j) =>
+                      (!mine || j['mine'] == true) &&
+                      (state == null || j['state'] == state),
+                )
+                .toList();
+            if (jobs.isNotEmpty) results.add({...label, 'jobs': jobs});
+            continue;
+          }
           final values = view.jobCounts;
           results.add({
             ...label,
@@ -233,7 +259,8 @@ class AgentProjects {
       if (!active() || !known(session)) return deny('Inactive session.');
       return answer({
         'complete': complete,
-        'totals': complete ? totals : null,
+        if (!listing) 'totals': complete ? totals : null,
+        if (listing) 'workspacesChecked': subset.length,
         'workspaces': results,
       });
     }

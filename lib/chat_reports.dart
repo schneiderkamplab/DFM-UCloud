@@ -30,6 +30,11 @@ extension _ChatReports on ChatEngine {
 
     final stamp = data['updatedAt'] ?? data['checkedAt'];
     final extra = switch (name) {
+      AgentProjects.allJobs => [
+        '${data["workspacesChecked"]} workspaces checked',
+        for (final w in rows(data['workspaces']))
+          '${label(w)} · ${w.containsKey("error") ? "unavailable" : "${rows(w['jobs']).length} jobs"}',
+      ],
       AgentProjects.alerts => [
         'System alerts: ${data["systemAlerts"] == true ? "on" : "off"}',
         if (rows(data['rules']).isEmpty) 'No threshold rules',

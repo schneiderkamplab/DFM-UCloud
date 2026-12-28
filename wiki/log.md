@@ -2,6 +2,8 @@
 
 ## 2026-12-28
 
+* Fixed local context overflow with 18 fixture workspaces. Added [filtered cross-workspace job lists](agents.md) and tested the on-device LFM assistant twice with the same synthetic job request.
+
 * Added [bulk workspace selection](agents.md), 24-hour access and all available permissions except stop and cancel as new dialog defaults. Review remains enabled. Made examples visible before MCP setup. Verified filtered selection, access editing and composer behavior with fixtures.
 
 * Added [native result views and access-aware examples](chat.md) in 2.1.5. Fixed selection in nested receipts and verified scoped links, chart data, grant edits and prompt insertion with [fixtures](state.md).

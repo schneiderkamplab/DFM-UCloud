@@ -45,18 +45,30 @@ extension _AgentSchemas on AgentProjects {
       },
     };
     const count = {'type': 'integer', 'minimum': 1, 'maximum': 1000000};
+    final projects = {
+      'type': 'array',
+      'items': project,
+      'minItems': 1,
+      'uniqueItems': true,
+    };
     return [
+      schema(
+        AgentProjects.allJobs,
+        'List active job IDs, applications, owners and workspaces across ALL shared workspaces. For my running jobs use mine=true and state=RUNNING. Empty workspaces omitted. Optional projectIds restricts scope.',
+        {
+          'mine': {'type': 'boolean'},
+          'state': {
+            'type': 'string',
+            'enum': ['RUNNING', 'IN_QUEUE'],
+          },
+          'projectIds': projects,
+        },
+        [],
+      ),
       schema(
         AgentProjects.counts,
         'Count running and queued jobs across ALL approved workspaces by default, including mine. Optional projectIds limits the scope for comparisons and retries. Returns totals and each workspace separately. Null means unknown.',
-        {
-          'projectIds': {
-            'type': 'array',
-            'items': project,
-            'minItems': 1,
-            'uniqueItems': true,
-          },
-        },
+        {'projectIds': projects},
         [],
       ),
       schema(

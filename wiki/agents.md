@@ -25,6 +25,7 @@ Each client starts in the current workspace if shared, otherwise the first appro
 | ucloud_machines | Usable compute products and per-node hardware |
 | ucloud_machine_availability | Matching machines, reported capacity, total hardware and workspace queue counts |
 | ucloud_jobs | One workspace with active job IDs, applications, states, creator usernames, ownership and counts |
+| ucloud_all_jobs | List active job IDs, owners and applications across shared workspaces. Optional projectIds, mine and state (RUNNING or IN_QUEUE) filters. Empty matches are omitted. Failed reads mark the result incomplete. |
 | ucloud_job_counts | No arguments. Running and queued counts per shared workspace and totals, including the signed-in user’s counts. Unknown ownership returns null. A failed workspace suppresses totals. |
 | ucloud_allocations | Category, provider, usage, quota and unit |
 
