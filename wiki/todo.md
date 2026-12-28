@@ -9,7 +9,7 @@ description: Ordered work and acceptance checks.
 
 - [ ] Verify on-device Gemma memory, first response, cancellation and repeated tool use on physical phones. Test the lightweight choices on constrained devices and check saved model selection on upgrade.
 
-- [ ] Investigate Android emulator startup after APK installation. Capture sanitized startup diagnostics on a disposable device. The 2.1.3 release bundle built but the emulator retry lost its Dart VM service before any test ran.
+- [ ] Make Android NDK installation resilient to incomplete SDK archives on hosted runners. The disposable emulator passed all 12 checks after prebuilding before startup. The independent 2.1.4 bundle job failed extracting the NDK and required a local build.
 
 - [ ] Verify device notification delivery, suspension, cold starts, storage unit variants and permission revocation on disposable devices on all five platforms. Keep test credentials and workloads synthetic.
 - [ ] Investigate historical attribution, richer GPU coverage and provider incident matching. Preserve explicit unknowns where the provider supplies no evidence.

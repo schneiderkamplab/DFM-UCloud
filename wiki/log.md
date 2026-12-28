@@ -2,6 +2,8 @@
 
 ## 2026-12-28
 
+* Published [2.1.4](state.md) for all five platforms, verified the GitHub downloads and launched the audited Mac build. Apple processed 2.1.4 (2612.28.4). Completed export compliance and verified Testing in both internal groups and Waiting for Review in both external groups, including the public beta. Automatic tester notifications were enabled.
+
 * Made Gemma 4 E2B the [embedded download default](chat.md) in 2.1.4 with lightweight presets and custom IDs. Reviewed narrow and wide layouts, clarified permissions and alert thresholds, and added download cancellation and picker fixtures. Analysis, 260 tests and loopback isolation passed on macOS.
 
 * Added [independent threshold notifications](chat.md) and reviewed local rule tools, scoped retry, observation summaries, job history, service notices, mount checks and price previews. Recorded [two-model fixture results](assistant-scenarios.md), including inaccurate answers. Refined the disposable simulator smoke test to wait for the offline dashboard and scroll to the target.
