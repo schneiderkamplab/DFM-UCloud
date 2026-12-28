@@ -3,6 +3,7 @@ part of 'main.dart';
 typedef _Line = ({String role, String text});
 
 class _Conversation {
+  ContextUsage? usage;
   final lines = <_Line>[];
   final results = <int, ChatResult>{};
   String? name;

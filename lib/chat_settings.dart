@@ -24,6 +24,7 @@ class _ModelSettingsState extends State<ModelSettings> {
       : 'api';
   bool get remote => provider == 'cloud' || provider == 'api';
   ModelFile? selected;
+  late int contextSize = widget.current?.contextSize ?? 0;
   List<String> available = [];
   bool libraryBusy = false;
   bool busy = false, show = false;
@@ -164,7 +165,12 @@ class _ModelSettingsState extends State<ModelSettings> {
   ChatProfile destination() => remote
       ? profile()
       : provider == 'gguf'
-      ? ChatProfile.builtin('gguf', selected!.name, digest: selected!.digest)
+      ? ChatProfile.builtin(
+          'gguf',
+          selected!.name,
+          digest: selected!.digest,
+          contextSize: contextSize,
+        )
       : ChatProfile.builtin(provider, systemModels[provider]!);
   Future<void> testConnection() async {
     final v = destination();
@@ -301,6 +307,35 @@ class _ModelSettingsState extends State<ModelSettings> {
                           onTap: () => run(() => choose(w)),
                         ),
                     ],
+                    if (provider == 'gguf' && supportsGguf)
+                      SettingsSection('Context window', [
+                        DropdownButtonFormField<int>(
+                          initialValue: contextSize,
+                          isExpanded: true,
+                          decoration: const InputDecoration(
+                            labelText: 'Tokens',
+                          ),
+                          items: [
+                            for (final size in ContextWindow.choices)
+                              DropdownMenuItem(
+                                value: size,
+                                child: Text(
+                                  size == 0
+                                      ? 'Automatic (${ContextWindow.automatic(ContextWindow.mobile) ~/ 1024}K)'
+                                      : '${size ~/ 1024}K',
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                          ],
+                          onChanged: busy || libraryBusy
+                              ? null
+                              : (value) => setState(() => contextSize = value!),
+                        ),
+                        Text(
+                          'Larger windows keep more conversation and tool results, but use more memory. The app lowers the limit when needed for this model or device.',
+                          style: small,
+                        ),
+                      ]),
                     if (remote && (!ucloud || endpoint.text.isNotEmpty)) ...[
                       const SizedBox(height: 10),
                       TextField(

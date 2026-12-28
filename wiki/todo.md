@@ -7,7 +7,12 @@ description: Ordered work and acceptance checks.
 
 ## Product roadmap
 
-- [ ] Address [grant drafting context pressure](state.md). Count the rendered prompt with the model tokenizer and reserve room for replies. Offer configurable context sizes within model and device memory limits. Ask for the provider before loading large forms, avoid repeating full schemas and keep the selected form and clarification facts across turns. Test 18 workspaces with five providers and large prior applications, including a low-memory fallback. Keep permission checks and submission confirmation intact.
+- [x] Prepare like-for-like [renewals](chat.md) from approved history and current quotas. Verify provider labels, positive amounts, expiry boundaries, large-project limits and local draft review with fixtures.
+- [ ] Expand grant term recognition if providers adopt alternative wording or structured eligibility rules. Keep the source guidance visible.
+
+- [ ] Verify [automatic context sizing](chat.md) on memory-constrained physical phones and Windows and Linux hosts. Exercise manual overrides, recovery from allocation failure and the usage tooltip with long synthetic forms and assistive technology.
+
+- [x] Implement [grant drafting context management](state.md) with provider selection, token budgets, device limits, clarification history and approval checks in 2.1.8.
 
 - [ ] Check the Jobs workspace picker and all-workspace shortcut with VoiceOver and TalkBack on physical devices using fixture projects with long names.
 

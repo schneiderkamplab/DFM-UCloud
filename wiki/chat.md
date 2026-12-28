@@ -45,11 +45,15 @@ In **Assistant → Configure MCP access**, enable **Threshold alerts** for selec
 
 With **Job details and connections**, the assistant can inspect recent jobs, observed GPU and allocation trends, maintenance notices and cost estimates. Also enable start and clone access to check a supplied folder path. Review the [scenario test results](assistant-scenarios.md) before relying on model summaries.
 
-## Draft a resource application (2.1.3)
+## Draft a resource application
 
 Open **Configure MCP access** or **Change access**, select the intended workspace and enable **Draft resource applications**. This separately authorizes sharing excerpts from prior outgoing applications with the selected model. Check the provider before enabling. Reusing an external MCP grant does not enable this permission.
 
-Ask in chat, for example “Draft a new resource application for our research project.” Name the project if several are available. The model can check previous applications and the current grant forms, then ask what changed, what resources you need and for how long. It needs your reply before opening an editable application. Check the project, giver, answers, units and dates carefully. Models can omit or misinterpret information.
+For a like-for-like renewal, ask “Draft a renewal application for Orchard.” Replace Orchard with the project name. The assistant looks up the latest approved outgoing application, finds its eligible grant giver and fills in the current positive quotas by provider and resource. It starts at the shared expiry in UTC and uses the prior whole-month period when available, otherwise six months. Recognized large-project limits cap that duration. If the records conflict, check the indicated missing details before continuing.
+
+The model drafts the written answers from approved examples. Review progress, dates and the current provider conditions. The app flags the national DeiC application requirement when recognized in a large-project form. It cannot verify that an external application was filed.
+
+For a new request, ask in chat, for example “Draft a new resource application for our research project.” Name the project if several are available. If several providers are eligible, choose one in the picker. Cancelling stops before the history lookup. The model can check previous applications and the selected form, then ask what changed, what resources you need and for how long. It needs your reply before opening an editable application. Check the project, giver, answers, units and dates carefully. Models can omit or misinterpret information.
 
 **Save local draft** keeps the draft on this device for **Apply for resources**. To send instead, choose **Review application** and then **Submit application**. Chat always requires explicit confirmation. An external MCP waiver does not bypass this review.
 
@@ -74,6 +78,10 @@ Open **Assistant** under **Across workspaces** on any of the five clients. Chat 
 ## Run a model on the device
 
 Choose **On device · llama.cpp** in Model settings. The **Embedded model** menu starts with Gemma 4 E2B when setting up a new download. Saved selections still work. Downloading is optional and requires confirmation. No weights are packaged in the app.
+
+Under **Context window**, Automatic targets 32K tokens on macOS, Linux and Windows and 16K on iOS and Android. A saved manual choice from 8K to 128K sets an upper bound. Model limits, available memory estimates and allocation failures can reduce it. Mobile devices without memory information target at most 8K. A 4K fallback uses shorter tool descriptions. Hosted endpoints and Apple system models manage their own context.
+
+Tap the context percentage above the composer for the last prompt size and reserved reply space. The app measures the formatted prompt including tools for each local inference and targets up to 2,048 reply tokens. Under pressure it omits older turns, earlier tool output or older grant examples from the prompt. The displayed chat stays intact. If the current request still cannot fit, narrow it or select a larger window. The active form and clarification history stay in the model conversation for up to 12 user turns. Starting another brief, finishing the draft, changing access or resetting the conversation clears that selection.
 
 | Model | Q4_K_M download | Guidance |
 |---|---:|---|

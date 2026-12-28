@@ -5,6 +5,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import 'allocation.dart';
 import 'embedded_chat.dart';
+import 'context_window.dart';
 import 'model_files.dart';
 import 'system_chat.dart';
 import 'apple_transport.dart';
@@ -32,12 +33,15 @@ Uri modelBase(String input) {
 }
 
 class ChatProfile {
+  final int contextSize;
+  void Function(ContextUsage)? onUsage;
   final Uri base;
   final String model, token;
   final String? billing;
   final DateTime? expires;
   ChatProfile(String url, this.model, this.token, {this.billing, this.expires})
-    : base = modelBase(url) {
+    : contextSize = 0,
+      base = modelBase(url) {
     if (model.trim().isEmpty ||
         model.length > 250 ||
         RegExp(r'[\x00-\x1f]').hasMatch(model) ||
@@ -48,11 +52,18 @@ class ChatProfile {
       );
     }
   }
-  ChatProfile.builtin(String kind, this.model, {String digest = ''})
-    : base = Uri(scheme: kind, path: digest),
-      token = '',
-      billing = null,
-      expires = null {
+  ChatProfile.builtin(
+    String kind,
+    this.model, {
+    String digest = '',
+    this.contextSize = 0,
+  }) : base = Uri(scheme: kind, path: digest),
+       token = '',
+       billing = null,
+       expires = null {
+    if (!ContextWindow.choices.contains(contextSize)) {
+      throw Problem('Invalid context size.');
+    }
     if (kind == 'gguf'
         ? !RegExp(r'^[a-f0-9]{64}$').hasMatch(digest)
         : !systemModels.containsKey(kind)) {
@@ -69,6 +80,7 @@ class ChatProfile {
   int _epoch = 0;
   final _pending = <RequestClient>{};
   Future<void> release() async {
+    onUsage = null;
     _epoch++;
     for (final client in _pending) {
       client.close();
@@ -94,6 +106,7 @@ class ChatProfile {
     key: key(account),
     value: jsonEncode({
       if (builtin) 'builtin': base.scheme,
+      if (base.scheme == 'gguf') 'contextSize': contextSize,
       'base': base.toString(),
       'model': model,
       'token': token,
@@ -110,6 +123,7 @@ class ChatProfile {
         v['builtin'],
         v['model'],
         digest: Uri.parse(v['base']).path,
+        contextSize: v['contextSize'] ?? 0,
       );
     }
     return ChatProfile(
@@ -138,7 +152,11 @@ class ChatProfile {
         throw Problem('Model removed. Download it again in model settings.');
       }
       if (current != _epoch) throw Problem('Cancelled.');
-      return (_local ??= EmbeddedChat(file.path)).request(payload);
+      return (_local ??= EmbeddedChat(
+        file.path,
+        contextSize: contextSize,
+        onUsage: onUsage,
+      )).request(payload);
     }
     if (expires?.isAfter(DateTime.now()) == false) {
       throw Problem('Inference token expired. Replace it in model settings.');

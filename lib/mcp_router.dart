@@ -116,7 +116,12 @@ AgentProjects buildMcpRouter(
             if (result['state'] != 'cancelled') device.reschedule();
             return {...result, 'systemAlerts': device.enabled};
           },
-    grantBrief: assistant && grants ? (id) => _grantBrief(api, id) : null,
+    renewalBrief: assistant && grants
+        ? (id) => _renewalBrief(api, id, live)
+        : null,
+    grantBrief: assistant && grants
+        ? (id) => _grantBrief(context, api, id, selected[id]!, live)
+        : null,
     draftGrant: assistant && grants
         ? (id, args) async {
             final scope = projectScope(id);

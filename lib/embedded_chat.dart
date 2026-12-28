@@ -1,14 +1,59 @@
 import 'dart:convert';
+import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:llamadart/llamadart.dart';
 
 import 'agent.dart';
 import 'cloud.dart';
+import 'context_window.dart';
 
 /// Hold one native context across the MCP rounds of a single user message.
 class EmbeddedChat {
   final String path;
-  EmbeddedChat(this.path);
+  final int contextSize;
+  final void Function(ContextUsage)? onUsage;
+  EmbeddedChat(this.path, {this.contextSize = 0, this.onUsage});
+  int _capacity = 0;
+  bool _reduced = false;
+  Future<LlamaEngine> _load() async {
+    final requested = contextSize == 0
+        ? ContextWindow.automatic(ContextWindow.mobile)
+        : contextSize;
+    var size = ContextWindow.target(
+      contextSize,
+      mobile: ContextWindow.mobile,
+      modelBytes: await File(path).length(),
+      availableBytes: await ContextWindow.available(),
+    );
+    while (!_closed) {
+      LlamaEngine? engine;
+      try {
+        engine = await LlamaEngine.load(
+          LlamaModel(ModelSource.path(path)),
+          params: ModelParams(contextSize: size),
+        );
+        final trained = ContextWindow.trainedLimit(await engine.getMetadata());
+        final actual = await engine.getContextSize();
+        _capacity = math.min(size, actual > 0 ? actual : size);
+        if (trained != null) _capacity = math.min(_capacity, trained);
+        _reduced = _capacity < requested;
+        return engine;
+      } catch (e) {
+        await engine?.dispose();
+        if (size <= 4096 ||
+            !RegExp(
+              'memory|allocat|context|buffer',
+              caseSensitive: false,
+            ).hasMatch(e.toString())) {
+          rethrow;
+        }
+        size ~/= 2;
+      }
+    }
+    throw Problem('Generation cancelled.');
+  }
+
   LlamaEngine? _engine;
   bool _closed = false;
 
@@ -53,39 +98,64 @@ class EmbeddedChat {
     }).toList();
   }
 
-  Future<Json> request(Json payload) async {
+  Future<
+    ({List<Json> messages, List<ToolDefinition>? tools, ContextUsage usage})
+  >
+  prepare(Json payload) async {
     if (_closed) throw Problem('Generation cancelled.');
-    try {
-      final engine = _engine ??= await LlamaEngine.load(
-        LlamaModel(ModelSource.path(path)),
-        params: const ModelParams(contextSize: 8192),
-      );
-      if (_closed) {
-        await close();
-        throw Problem('Generation cancelled.');
-      }
-      // The aggregate accepts a single projectIds entry as well. Avoid
-      // presenting small models with two competing job list functions.
-      final entries = payload['tools'] as List? ?? const [];
-      final aggregate = entries.any(
-        (e) => e['function']['name'] == AgentProjects.allJobs,
-      );
-      final tools = <ToolDefinition>[
-        for (final entry in entries)
-          if (!aggregate || entry['function']['name'] != 'ucloud_jobs')
-            ToolDefinition(
-              name: entry['function']['name'],
-              description: entry['function']['description'],
-              parameters: templateParameters(entry['function']['parameters']),
+    final engine = _engine ??= await _load();
+    if (_closed) {
+      await close();
+      throw Problem('Generation cancelled.');
+    }
+    // The aggregate accepts a single projectIds entry as well. Avoid
+    // presenting small models with two competing job list functions.
+    final entries = payload['tools'] as List? ?? const [];
+    final aggregate = entries.any(
+      (e) => e['function']['name'] == AgentProjects.allJobs,
+    );
+    bool compact(Json entry) =>
+        _capacity <= 4096 && entry['function']['name'] != AgentProjects.draft;
+    final tools = <ToolDefinition>[
+      for (final entry in entries)
+        if (!aggregate || entry['function']['name'] != 'ucloud_jobs')
+          ToolDefinition(
+            name: entry['function']['name'],
+            description: compact(entry) ? '' : entry['function']['description'],
+            parameters: templateParameters(
+              entry['function']['parameters'],
+              compact: compact(entry),
             ),
-      ];
-      final reply = await engine
+          ),
+    ];
+    final definitions = tools.isEmpty ? null : tools;
+    final fit = await fitContext(rows(payload['messages']), _capacity, (
+      messages,
+    ) async {
+      if (_closed) throw Problem('Generation cancelled.');
+      final rendered = await engine.chatTemplate(
+        history(messages),
+        tools: definitions,
+      );
+      return rendered.tokenCount ??
+          (await engine.tokenize(rendered.prompt, addSpecial: false)).length;
+    }, reduced: _reduced);
+    if (_closed) throw Problem('Generation cancelled.');
+    onUsage?.call(fit.usage);
+    return (messages: fit.messages, tools: definitions, usage: fit.usage);
+  }
+
+  Future<Json> request(Json payload) async {
+    try {
+      final prompt = await prepare(payload);
+      if (_closed) throw Problem('Generation cancelled.');
+      final reply = await _engine!
           .create(
-            history(payload['messages']),
-            tools: tools.isEmpty ? null : tools,
+            history(prompt.messages),
+            tools: prompt.tools,
             params: GenerationParams(
-              maxTokens: 2048,
-              temp: tools.isEmpty ? 0.5 : 0.0,
+              maxTokens: prompt.usage.reserved,
+              temp: prompt.tools == null ? 0.5 : 0.0,
               penalty: 1.05,
               seed: 42,
               thinkingBudget: const ThinkingBudget(maxTokens: 384),
@@ -106,7 +176,7 @@ class EmbeddedChat {
     } catch (error) {
       if (error.toString().toLowerCase().contains('prompt too long')) {
         throw Problem(
-          'The conversation and tool results exceed the local model’s context. Start a new chat or select fewer workspaces.',
+          'The conversation and tool results exceed the local model’s context. Increase context in Model settings or narrow the request.',
         );
       }
       throw Problem(
@@ -149,7 +219,11 @@ Json embeddedCompletion(
 
 // LFM uses Python-style calls. Map MCP schemas into typed parameters for
 // the template only. MCP retains the authoritative schema and validates calls.
-List<ToolParam> templateParameters(Json schema, {bool workspaceItems = false}) {
+List<ToolParam> templateParameters(
+  Json schema, {
+  bool workspaceItems = false,
+  bool compact = false,
+}) {
   final properties = schema['properties'] as Map? ?? {};
   return properties.entries
       .where(
@@ -163,7 +237,7 @@ List<ToolParam> templateParameters(Json schema, {bool workspaceItems = false}) {
         final Json field = entry.value;
         final required = (schema['required'] as List? ?? []).contains(name);
         final description = [
-          if (field['description'] != null) field['description'],
+          if (!compact && field['description'] != null) field['description'],
           for (final key in [
             'minimum',
             'maximum',
@@ -188,9 +262,13 @@ List<ToolParam> templateParameters(Json schema, {bool workspaceItems = false}) {
         if (field['type'] == 'array' && field['items'] is Json) {
           return ToolParam.array(
             name,
-            itemType: templateParameters({
-              'properties': {'item': field['items']},
-            }, workspaceItems: name == 'projectIds').single,
+            itemType: templateParameters(
+              {
+                'properties': {'item': field['items']},
+              },
+              compact: compact,
+              workspaceItems: name == 'projectIds',
+            ).single,
             description: description,
             required: required,
           );
@@ -198,7 +276,7 @@ List<ToolParam> templateParameters(Json schema, {bool workspaceItems = false}) {
         if (field['type'] == 'object') {
           return ToolParam.object(
             name,
-            properties: templateParameters(field),
+            properties: templateParameters(field, compact: compact),
             description: description,
             required: required,
           );

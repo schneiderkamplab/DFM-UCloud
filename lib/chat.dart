@@ -394,6 +394,7 @@ class _AssistantChatState extends State<AssistantChat> {
       endPending();
       history.rememberDraft(input.text);
       for (final chat in history.chats) {
+        chat.usage = null;
         chat.results.clear();
         chat.boundary(
           'Earlier messages are for viewing only. Start a new context below.',
@@ -418,6 +419,7 @@ class _AssistantChatState extends State<AssistantChat> {
     endPending();
     if (!preserve) return;
     for (final chat in history.chats) {
+      chat.usage = null;
       chat.results.clear();
       if (chat != history.current && engines.containsKey(chat)) {
         chat.boundary(
@@ -632,6 +634,9 @@ class _AssistantChatState extends State<AssistantChat> {
     // must not become live again when the user returns to that chat.
     bool active() =>
         allowed && history.current == owner && engines[owner] == chat;
+    model.onUsage = (usage) {
+      if (active()) setState(() => owner.usage = usage);
+    };
     Json? preview;
     chat = engines[owner] ??= ChatEngine(
       choice == null
@@ -720,6 +725,7 @@ class _AssistantChatState extends State<AssistantChat> {
       }
     } finally {
       if (active()) {
+        model.onUsage = null;
         await model.release();
         if (active()) {
           setState(() {
@@ -980,6 +986,12 @@ class _AssistantChatState extends State<AssistantChat> {
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                       ),
+                      if (history.current.usage case final ContextUsage usage)
+                        Tooltip(
+                          triggerMode: TooltipTriggerMode.tap,
+                          message: usage.detail,
+                          child: Text(usage.label, style: small),
+                        ),
                       Row(
                         children: [
                           ExamplePrompts(

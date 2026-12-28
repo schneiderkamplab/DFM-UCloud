@@ -165,6 +165,13 @@ extension _AgentSchemas on AgentProjects {
           ['projectId', 'section'],
         ),
       if (grantBrief != null && draftGrant != null) ...[
+        if (renewalBrief != null)
+          schema(
+            AgentProjects.renew,
+            'Draft an editable renewal for an existing project. Automatically match the last approved grant, current quotas, expiry and provider terms. Never submits.',
+            {'projectId': project},
+            ['projectId'],
+          ),
         schema(
           AgentProjects.brief,
           'Read outgoing application examples and eligible forms for one approved workspace. Ask clarifying questions and wait for the user before drafting.',
@@ -178,6 +185,10 @@ extension _AgentSchemas on AgentProjects {
             ...defaults.schema(AgentJobs.apply)['inputSchema']['properties']
                 as ObjectMap,
             'projectId': project,
+            'start': {
+              'type': 'string',
+              'description': 'Optional ISO UTC allocation start date.',
+            },
           }..remove('requestId'),
           ['projectId', 'giverId', 'revision', 'months', 'answers', 'amounts'],
         ),

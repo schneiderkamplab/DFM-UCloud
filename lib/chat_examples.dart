@@ -110,7 +110,7 @@ List<_Example> _examples(SharingChoice? access, bool linked) {
     add(
       'Grants',
       'Draft a renewal',
-      'Help me draft a resource renewal. Ask which project, review its previous applications and ask clarifying questions before drafting. Do not submit.',
+      'Draft a renewal application for my current workspace using its existing allocations. Do not submit.',
     );
   }
   return examples;

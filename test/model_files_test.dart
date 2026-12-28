@@ -115,9 +115,11 @@ void main() {
         'gguf',
         item.name,
         digest: item.digest,
+        contextSize: 32768,
       ).save('fixture');
       final saved = (await ChatProfile.load('fixture'))!;
       expect(saved.base.path, item.digest);
+      expect(saved.contextSize, 32768);
       expect(saved.token, isEmpty);
       await file.writeAsString('GGUFchanged');
       await expectLater(item.verify(file), throwsA(isA<Problem>()));
@@ -180,6 +182,9 @@ void main() {
         await tap(find.text(preset.title).last);
       }
 
+      await tap(find.byType(DropdownButtonFormField<int>));
+      await tap(find.text('64K').last);
+      expect(find.text('64K'), findsOneWidget);
       await tap(find.text('Download 3.11 GB'));
       expect(find.text('Download model?'), findsOneWidget);
       await tap(find.text('Cancel'));

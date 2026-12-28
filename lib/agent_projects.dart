@@ -9,6 +9,7 @@ class AgentProjects {
       inspect = 'ucloud_inspect',
       storage = 'ucloud_check_mount',
       brief = 'ucloud_grant_brief',
+      renew = 'ucloud_draft_renewal',
       draft = 'ucloud_draft_application',
       counts = 'ucloud_job_counts',
       allJobs = 'ucloud_all_jobs',
@@ -16,7 +17,7 @@ class AgentProjects {
       select = 'ucloud_select_project',
       capacity = 'ucloud_machine_availability';
   final Future<ObjectMap> Function(String id, ObjectMap args)? checkMount;
-  final Future<ObjectMap> Function(String id)? grantBrief;
+  final Future<ObjectMap> Function(String id)? grantBrief, renewalBrief;
   final Future<ObjectMap> Function(String id, ObjectMap args)? draftGrant;
   final Future<ObjectMap> Function(
     String id,
@@ -53,6 +54,7 @@ class AgentProjects {
     this.inspectData,
     this.grantForms,
     this.grantBrief,
+    this.renewalBrief,
     this.draftGrant,
     this.linked,
   }) : _tickets = linked?._tickets ?? {},
@@ -348,22 +350,42 @@ class AgentProjects {
             ? answer({...context, ...result})
             : deny('Inactive session.');
       }
-      if (tool == brief || tool == draft) {
+      if (tool == brief || tool == draft || tool == renew) {
         if (!explicit || grantBrief == null || draftGrant == null) {
           return invalid();
         }
-        if (tool == brief) {
-          if (args.isNotEmpty) return invalid();
-          final result = await grantBrief!(target);
+        if (tool != draft) {
+          final lookup = tool == renew ? renewalBrief : grantBrief;
+          if (args.isNotEmpty || lookup == null) return invalid();
+          final result = await lookup(target);
           return active() && known(session)
               ? answer({...context, ...result})
               : deny('Inactive session.');
+        }
+        final start = args.remove('start');
+        if (start != null) {
+          final date = start is String ? DateTime.tryParse(start) : null;
+          final now = DateTime.now().toUtc();
+          if (date == null ||
+              !date.isUtc ||
+              date.isBefore(DateTime.utc(now.year, now.month)) ||
+              date.year > 9997 ||
+              date != DateTime.utc(date.year, date.month, date.day)) {
+            return deny(
+              'Choose a UTC start date at midnight, this month or later.',
+            );
+          }
+        }
+        final amounts = args['amounts'];
+        if (amounts is ObjectMap) {
+          args['amounts'] = Map<String, dynamic>.of(amounts)
+            ..removeWhere((_, value) => value == 0);
         }
         if (args.containsKey('requestId') ||
             !jobs.valid(AgentJobs.apply, {...args, 'requestId': 'draft'})) {
           return invalid();
         }
-        final state = await draftGrant!(target, args);
+        final state = await draftGrant!(target, {...args, 'start': ?start});
         return active() && known(session)
             ? answer({...context, ...state})
             : deny('Inactive session.');

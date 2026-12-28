@@ -213,7 +213,10 @@ class _GrantApplicationState extends State<GrantApplication>
         );
         giver.apply(args);
         months = args['months'];
-        end = DateTime.utc(start.year, start.month + months!, 0);
+        if (args['start'] != null) {
+          start = DateTime.parse(args['start']).toUtc();
+        }
+        end = _periodEnd(start, months!);
       }
       givers = options;
       if (proposal == null) {
@@ -289,6 +292,13 @@ class _GrantApplicationState extends State<GrantApplication>
       warn('Choose a grant giver.');
       return;
     }
+    for (final g in chosen) {
+      final max = termsFor(g).maxMonths;
+      if (max != null && end.isAfter(_periodEnd(start, max))) {
+        warn('Choose at most $max months for this request.', periodKey);
+        return;
+      }
+    }
     final period = {
       'start': start.millisecondsSinceEpoch,
       'end': end.add(const Duration(days: 1)).millisecondsSinceEpoch - 1,
@@ -344,6 +354,8 @@ class _GrantApplicationState extends State<GrantApplication>
                     for (final g in chosen) ...[
                       const Divider(),
                       Text(g.title, style: strong),
+                      if (termsFor(g).notice.isNotEmpty)
+                        Text(termsFor(g).notice),
                       for (final r in requests.where(
                         (r) => r['grantGiver'] == g.id,
                       ))
@@ -442,6 +454,12 @@ class _GrantApplicationState extends State<GrantApplication>
     return "${r['category']} · ${r['provider']} · ${amount == amount.roundToDouble() ? amount.toInt() : amount} ${scale.label}";
   }
 
+  _GrantTerms termsFor(_GrantGiver g) => _GrantTerms.forRequest(g, {
+    for (final e in g.amounts.entries)
+      g.resourceKey(g.categories[e.key]):
+          num.tryParse(e.value.replaceAll(',', '.')) ?? 0,
+  });
+
   Widget get periodCard => panel(
     Padding(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
@@ -461,7 +479,7 @@ class _GrantApplicationState extends State<GrantApplication>
                   value: months ?? 0,
                   style: strong.copyWith(color: blue),
                   items: [
-                    for (final n in [1, 3, 6, 12, 24, 0])
+                    for (final n in <int>{1, 3, 6, 12, 24, ?months, 0})
                       DropdownMenuItem(
                         value: n,
                         child: Text(
@@ -481,8 +499,7 @@ class _GrantApplicationState extends State<GrantApplication>
                     }
                     edit(() {
                       months = n;
-                      start = DateTime.utc(now.year, now.month);
-                      end = DateTime.utc(now.year, now.month + n, 0);
+                      end = _periodEnd(start, n);
                     });
                   },
                 ),
@@ -676,9 +693,22 @@ class _GrantApplicationState extends State<GrantApplication>
                                   if (widget.proposal != null)
                                     SettingNotice(
                                       assistantDraft
-                                          ? 'Assistant draft · Save locally or review before submitting.'
+                                          ? widget
+                                                        .proposal!
+                                                        .arguments['start'] !=
+                                                    null
+                                                ? 'Renewal draft · Based on active quotas and expiry. Check dates, progress and provider requirements before submitting.'
+                                                : 'Assistant draft · Save locally or review before submitting.'
                                           : 'Agent application · ${widget.proposal!.arguments["requestId"]}',
                                     ),
+                                  for (final g in givers!.where(
+                                    (g) => g.selected,
+                                  ))
+                                    if (termsFor(g).notice.isNotEmpty)
+                                      SettingNotice(
+                                        termsFor(g).notice,
+                                        warning: true,
+                                      ),
                                   KeyedSubtree(
                                     key: periodKey,
                                     child: periodCard,

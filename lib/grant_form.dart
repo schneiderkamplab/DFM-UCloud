@@ -32,7 +32,7 @@ class _GrantGiver {
     }
     return _GrantGiver._(
       source['id'],
-      source['title'],
+      _giverLabel(source),
       source['description'] ?? '',
       categories,
       rows(template[personal ? 'personalProject' : 'existingProject']),
@@ -159,7 +159,9 @@ class _GrantInputs extends StatelessWidget {
                 title: Text(giver.title, style: strong),
                 subtitle: Text(
                   [
-                    if (giver.description.isNotEmpty) giver.description,
+                    if (giver.description.isNotEmpty &&
+                        giver.description != giver.title)
+                      giver.description,
                     giver.categories
                         .map((c) => c['provider'])
                         .toSet()

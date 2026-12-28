@@ -6,9 +6,10 @@ import 'package:ucloud_app/agent.dart';
 import 'package:ucloud_app/chat_engine.dart';
 import 'package:ucloud_app/cloud.dart';
 import 'package:ucloud_app/main.dart';
+import 'package:ucloud_app/embedded_chat.dart';
 
 class _History extends Preview {
-  int submissions = 0;
+  int submissions = 0, options = 1, historyReads = 0;
   @override
   Future<Json> request(
     String path, {
@@ -21,9 +22,25 @@ class _History extends Preview {
       expectSync(project, 'nlp');
       return {'id': 'fixture-receipt'};
     }
+    if (path == 'grants/v2/retrieveGrantGivers' && options > 1) {
+      final data = await super.request(
+        path,
+        project: project,
+        body: body,
+        query: query,
+      );
+      final giver = rows(data['grantGivers']).single;
+      return {
+        'grantGivers': [
+          for (var i = 1; i <= options; i++)
+            {...giver, 'id': 'giver-$i', 'title': 'Provider $i'},
+        ],
+      };
+    }
     if (path != 'grants/v2/browse') {
       return super.request(path, project: project, body: body, query: query);
     }
+    historyReads++;
     expectSync(query['filter'], 'SHOW_ALL');
     expectSync(project, 'nlp');
     expectSync(query['includeOutgoingApplications'], 'true');
@@ -65,6 +82,95 @@ class _History extends Preview {
 }
 
 void main() {
+  for (final cancel in [true, false]) {
+    testWidgets(
+      'Five providers: ${cancel ? "cancel before history" : "keep only chosen provider through follow-ups"}',
+      (t) async {
+        final api = _History()..options = 5;
+        late AgentProjects router;
+        await t.pumpWidget(
+          MaterialApp(
+            home: Builder(
+              builder: (c) {
+                router = buildMcpRouter(
+                  waived: {},
+                  onSubmitted: (_, _, _) => fail("Unexpected submission"),
+                  c,
+                  api,
+                  {
+                    'nlp': 'NLP',
+                    for (var i = 0; i < 17; i++) 'other-$i': 'Other $i',
+                  },
+                  details: false,
+                  launches: false,
+                  stops: false,
+                  grants: true,
+                  assistant: true,
+                  live: () => true,
+                );
+                return const Scaffold();
+              },
+            ),
+          ),
+        );
+        var step = 0;
+        final chat = ChatEngine(
+          router,
+          'fixture',
+          (payload) async {
+            step++;
+            if (step == 1) {
+              return embeddedCompletion('', [
+                (
+                  name: AgentProjects.brief,
+                  args: <String, dynamic>{'projectId': 'nlp'},
+                ),
+              ]);
+            }
+            final prompt = jsonEncode(payload);
+            expectSync(prompt, contains('Corpus research'));
+            expectSync(prompt, contains('Provider 3'));
+            expectSync(prompt, isNot(contains('Provider 1')));
+            expectSync(prompt, isNot(contains('wrong workspace')));
+            if (step == 2) {
+              expectSync(payload.containsKey('tools'), false);
+            } else {
+              expectSync(prompt, contains('500 GPU hours'));
+              final draft = rows(payload['tools']).singleWhere(
+                (v) => v['function']['name'] == AgentProjects.draft,
+              );
+              expectSync(
+                draft['function']['parameters']['properties']['giverId']['enum'],
+                ['giver-3'],
+              );
+            }
+            return embeddedCompletion('Draft created.\nWhich resources?', []);
+          },
+          () => true,
+          (_) {},
+          embedded: true,
+        );
+        final reply = chat.send('Draft application for NLP');
+        await t.pumpAndSettle();
+        expect(find.text('Choose grant provider'), findsOneWidget);
+        expect(api.historyReads, 0);
+        await t.tap(find.text(cancel ? 'Cancel' : 'Provider 3'));
+        await t.pumpAndSettle();
+        if (cancel) {
+          expect(await reply, contains('cancelled'));
+          expect(api.historyReads, 0);
+        } else {
+          expect(await reply, 'Which resources?');
+          await chat.send('500 GPU hours');
+          await chat.send('For six months');
+          expect(step, 4);
+          expect(api.historyReads, 2);
+        }
+        expect(api.submissions, 0);
+      },
+    );
+  }
+
   for (final submit in [false, true]) {
     testWidgets(
       'Chat reads scoped history, waits for clarification, reviews then ${submit ? "confirms explicitly" : "saves without submission"}',
@@ -104,7 +210,7 @@ void main() {
           'revision': 1,
           'months': 3,
           'answers': {'0': 'Draft purpose'},
-          'amounts': {'ucloud/CPU': 2},
+          'amounts': {'ucloud/CPU': 2, 'ucloud/GPU': 0},
         };
         Json call(String name, Json args) => {
           'type': 'function',

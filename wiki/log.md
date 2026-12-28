@@ -2,6 +2,10 @@
 
 ## 2026-12-28
 
+* Added [like-for-like renewal drafting](chat.md) in 2.1.8. The app matches approved history to an eligible provider and pre-fills quotas and dates. The model writes the answers. Verified the workflow with synthetic data and local inference.
+
+* Added [2.1.8 embedded context controls](chat.md), measured reply budgets and single-provider grant clarification. Verified local Gemma generation and prompt sizes with synthetic workspaces and applications.
+
 * Published [2.1.7](state.md), verified all five platforms, installed and launched macOS and verified both internal TestFlight groups. External submission hit Apple’s daily limit. Reproduced the embedded grant context overflow with synthetic forms and the Gemma tokenizer.
 
 * Added a larger [Jobs workspace picker and All workspaces shortcut](dashboard.md). Covered switching projects, clearing stale filters and scaled touch targets. Completed TestFlight compliance and added both internal groups for 2.1.6.
