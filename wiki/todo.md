@@ -7,6 +7,8 @@ description: Ordered work and acceptance checks.
 
 ## Product roadmap
 
+- [ ] Before releasing 2.1.5, run the new expandable result fixture in the Windows, Linux, Android and macOS native jobs. Check screen reader labels, large text and touch devices with long workspace names, alert edits and multiple GPU ranks.
+
 - [ ] Verify on-device Gemma memory, first response, cancellation and repeated tool use on physical phones. Test the lightweight choices on constrained devices and check saved model selection on upgrade.
 
 - [ ] Make Android NDK installation resilient to incomplete SDK archives on hosted runners. The disposable emulator passed all 12 checks after prebuilding before startup. The independent 2.1.4 bundle job failed extracting the NDK and required a local build.

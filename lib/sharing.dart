@@ -5,10 +5,12 @@ class SharingOptions extends StatefulWidget {
   final bool canSave, internal, canManageAlerts;
   final Map<String, String> choices;
   final String current;
+  final SharingChoice? previous;
   const SharingOptions(
     this.title,
     this.canSave, {
     this.choices = const {},
+    this.previous,
     this.internal = false,
     this.canManageAlerts = false,
     this.current = personalId,
@@ -31,13 +33,15 @@ typedef SharingChoice = ({
 });
 
 class _SharingOptionsState extends State<SharingOptions> {
-  late final permitted = <String>{widget.current};
+  late final permitted =
+      widget.previous?.workspaces.keys.where(options.containsKey).toSet() ??
+      <String>{widget.current};
   Map<String, String> get options => {
     widget.current: widget.title,
     ...widget.choices,
   };
-  bool runtime = false;
-  bool grants = false;
+  late bool runtime = widget.previous?.runtime ?? true;
+  late bool grants = widget.previous?.grants ?? true;
   final waived = <String>{};
   Future<void> changeReview(String tool, bool review) async {
     if (!review &&
@@ -59,9 +63,26 @@ class _SharingOptionsState extends State<SharingOptions> {
     }
   }
 
-  int choice = 30;
+  int choice = 1440;
   String custom = '90', filter = '';
-  bool notifications = false, details = false, launches = false, stops = false;
+  late bool notifications =
+      widget.internal &&
+      widget.canManageAlerts &&
+      (widget.previous?.notifications ?? true);
+  late bool details = widget.previous?.details ?? true;
+  late bool launches = widget.previous?.launches ?? true;
+  late bool stops = widget.previous?.stops ?? false;
+  @override
+  void initState() {
+    super.initState();
+    final previous = widget.previous;
+    if (previous != null) {
+      final minutes = previous.lifetime?.inMinutes ?? 0;
+      choice = choices.containsKey(minutes) ? minutes : -1;
+      if (choice == -1) custom = minutes.toString();
+    }
+  }
+
   static const choices = {
     15: '15 minutes',
     30: '30 minutes',
@@ -85,14 +106,42 @@ class _SharingOptionsState extends State<SharingOptions> {
     };
     final automatic = waived.intersection(actions);
     final scope = permitted.length;
+    final visible = options.entries
+        .where(
+          (e) =>
+              e.value.toLowerCase().contains(filter) ||
+              e.key.toLowerCase().contains(filter),
+        )
+        .toList();
+    final ids = visible.map((e) => e.key);
+    final selected = ids.where(permitted.contains).length;
     final duration = choice == 0
         ? (widget.canSave ? 'Until stopped' : 'This session')
         : valid
-        ? '$minutes min'
+        ? choice == -1
+              ? '$minutes min'
+              : choices[choice]!
         : 'Invalid duration';
     return _accessDialog(
       widget.internal ? 'Chat' : 'Off',
       [
+        Padding(
+          padding: const EdgeInsets.only(bottom: 10),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '$duration · ${automatic.isNotEmpty ? "Automatic actions" : _accessMode(launches || grants || runtime || notifications, stops)}',
+                style: strong,
+              ),
+              if (widget.internal && (grants || details))
+                Text(
+                  'The model can read ${[if (details) "job and connection details", if (grants) "previous applications"].join(" and ")} in the selected workspaces.',
+                  style: small,
+                ),
+            ],
+          ),
+        ),
         _accessCard('Workspaces', [
           if (options.length > 5) ...[
             const SizedBox(height: 8),
@@ -105,17 +154,32 @@ class _SharingOptionsState extends State<SharingOptions> {
             ),
             const SizedBox(height: 6),
           ],
+          if (options.length > 1)
+            Wrap(
+              spacing: 8,
+              children: [
+                OutlinedButton(
+                  onPressed: selected == visible.length
+                      ? null
+                      : () => setState(() => permitted.addAll(ids)),
+                  child: Text(filter.isEmpty ? 'Select all' : 'Select matches'),
+                ),
+                TextButton(
+                  onPressed: selected == 0
+                      ? null
+                      : () => setState(() => permitted.removeAll(ids)),
+                  child: Text(filter.isEmpty ? 'Clear all' : 'Clear matches'),
+                ),
+              ],
+            ),
+          if (visible.isEmpty) const Text('No matching workspaces.'),
           ConstrainedBox(
             constraints: const BoxConstraints(maxHeight: 180),
             child: ListView(
               shrinkWrap: true,
               primary: false,
               children: [
-                for (final entry in options.entries.where(
-                  (e) =>
-                      e.value.toLowerCase().contains(filter) ||
-                      e.key.toLowerCase().contains(filter),
-                ))
+                for (final entry in visible)
                   CheckboxListTile(
                     controlAffinity: ListTileControlAffinity.leading,
                     key: ValueKey('share-${entry.key}'),
@@ -144,9 +208,9 @@ class _SharingOptionsState extends State<SharingOptions> {
               'Choose at least one workspace.',
               style: TextStyle(color: amber),
             ),
-          if (filter.isNotEmpty)
+          if (filter.isNotEmpty && scope > selected)
             Text(
-              'Selected: ${permitted.map((id) => options[id]).join(", ")}',
+              '${scope - selected} selected outside this search',
               style: small,
             ),
         ], trailing: '$scope selected'),
@@ -243,27 +307,15 @@ class _SharingOptionsState extends State<SharingOptions> {
           const SizedBox(height: 10),
           Text(
             choice != 0
-                ? 'Access also ends when you sign out or quit.'
+                ? widget.internal
+                      ? 'Access also ends when you close this conversation or sign out.'
+                      : 'Access also ends when you sign out or quit.'
                 : !widget.canSave
                 ? 'No timer. This session ends when you sign out or quit.'
                 : 'No expiry. Keychain saves the key, port and permissions. Sharing resumes on reopen for this account and the checked workspaces. Signing out pauses access. Stop access deletes the saved key.',
             style: Theme.of(context).textTheme.bodySmall,
           ),
         ]),
-        Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              '$scope ${scope == 1 ? "workspace" : "workspaces"} · ${automatic.isNotEmpty ? 'Automatic actions' : _accessMode(launches || grants || runtime, stops)}',
-              style: strong,
-            ),
-            Text(
-              '$duration · ${details ? "Details included" : "Basic data"}',
-              style: small,
-            ),
-          ],
-        ),
       ],
       [
         Flexible(

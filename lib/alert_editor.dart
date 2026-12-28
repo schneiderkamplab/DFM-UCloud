@@ -1,10 +1,11 @@
 part of 'alerts.dart';
 
-Future<void> _editRule(
+Future<void> editAlertRule(
   BuildContext context,
   DeviceAlerts d,
   Map<String, String> spaces, [
   AlertRule? old,
+  bool Function()? active,
 ]) async {
   var project = old?.project ?? spaces.keys.first;
   var metric = old?.metric ?? Metric.jobMinutes;
@@ -31,6 +32,10 @@ Future<void> _editRule(
                   );
             if (remove && !await d.review(ctx, spaces, old, null)) return;
             if (!ctx.mounted || !d.mounted) return;
+            if (active != null && !active()) {
+              Navigator.pop(ctx);
+              return;
+            }
             await d.rules.replace(old, rule);
             d.reschedule();
             if (ctx.mounted) Navigator.pop(ctx);
@@ -169,11 +174,12 @@ Widget _ruleSection(
         '${spaces[r.project] ?? r.project} · ${r.enabled ? 'On' : 'Paused'}',
       ),
       trailing: const Icon(Icons.edit_outlined),
-      onTap: () => _editRule(context, d, {r.project: r.project, ...spaces}, r),
+      onTap: () =>
+          editAlertRule(context, d, {r.project: r.project, ...spaces}, r),
     ),
   OutlinedButton.icon(
     onPressed: d.ready && spaces.isNotEmpty
-        ? () => _editRule(context, d, spaces)
+        ? () => editAlertRule(context, d, spaces)
         : null,
     icon: const Icon(Icons.add_alert_outlined),
     label: const Text('Add alert'),

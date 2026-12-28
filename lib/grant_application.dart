@@ -36,6 +36,7 @@ Future<List<_GrantGiver>> _grantOptions(
 class GrantApplication extends StatefulWidget {
   final Cloud api;
   final JobRequest? proposal;
+  final ValueChanged<Json>? onPreview;
   final String? project;
   final String title;
   final bool Function() current;
@@ -45,6 +46,7 @@ class GrantApplication extends StatefulWidget {
     this.title,
     this.current, {
     this.proposal,
+    this.onPreview,
     super.key,
   });
   @override
@@ -98,6 +100,37 @@ class _GrantApplicationState extends State<GrantApplication>
   }
 
   bool get assistantDraft => widget.proposal?.tool == AgentProjects.draft;
+  // Capture what the user actually reviewed. Never put edited answers into MCP history.
+  void preview() {
+    widget.onPreview?.call({
+      'start': start.toIso8601String(),
+      'end': end.toIso8601String(),
+      'forms': [
+        for (final g in givers!)
+          if (g.selected)
+            {
+              'title': g.title,
+              'resources': [
+                for (final e in g.amounts.entries)
+                  if (e.value.trim().isNotEmpty)
+                    {
+                      'name': g.resourceKey(g.categories[e.key]),
+                      'amount': e.value,
+                      'unit': AccountingScale.from(g.categories[e.key]).label,
+                    },
+              ],
+              'answers': [
+                for (final (i, f) in g.fields.indexed)
+                  {
+                    'title': f['title'] ?? 'Question ${i + 1}',
+                    'answer': g.answers[i] ?? '',
+                  },
+              ],
+            },
+      ],
+    });
+  }
+
   Future<void> saveProposal() async {
     if (!assistantDraft || busy || !allowed) return;
     setState(() => busy = true);
@@ -116,6 +149,7 @@ class _GrantApplicationState extends State<GrantApplication>
       if (!mounted || !allowed) return;
       await target.write(snapshot());
       widget.proposal!.state = 'saved locally';
+      preview();
       if (mounted) Navigator.pop(context);
     } catch (e) {
       if (mounted) {
@@ -376,6 +410,7 @@ class _GrantApplicationState extends State<GrantApplication>
       final id = result['id'];
       if (id is! String || id.trim().isEmpty) throw const FormatException();
       if (widget.proposal != null) {
+        preview();
         if (mounted) Navigator.pop(context, id);
         return;
       }

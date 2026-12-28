@@ -2,6 +2,10 @@
 
 ## 2026-12-28
 
+* Added [bulk workspace selection](agents.md), 24-hour access and all available permissions except stop and cancel as new dialog defaults. Review remains enabled. Made examples visible before MCP setup. Verified filtered selection, access editing and composer behavior with fixtures.
+
+* Added [native result views and access-aware examples](chat.md) in 2.1.5. Fixed selection in nested receipts and verified scoped links, chart data, grant edits and prompt insertion with [fixtures](state.md).
+
 * Published [2.1.4](state.md) for all five platforms, verified the GitHub downloads and launched the audited Mac build. Apple processed 2.1.4 (2612.28.4). Completed export compliance and verified Testing in both internal groups and Waiting for Review in both external groups, including the public beta. Automatic tester notifications were enabled.
 
 * Made Gemma 4 E2B the [embedded download default](chat.md) in 2.1.4 with lightweight presets and custom IDs. Reviewed narrow and wide layouts, clarified permissions and alert thresholds, and added download cancellation and picker fixtures. Analysis, 260 tests and loopback isolation passed on macOS.

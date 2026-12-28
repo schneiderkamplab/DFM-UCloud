@@ -71,6 +71,7 @@ void main() {
       (t) async {
         final api = _History();
         late AgentProjects router;
+        Json? preview;
         await t.pumpWidget(
           MaterialApp(
             home: Builder(
@@ -84,6 +85,7 @@ void main() {
                   stops: false,
                   grants: true,
                   assistant: true,
+                  onGrantPreview: (v) => preview = v,
                   waived: {AgentJobs.apply},
                   live: () => true,
                   onSubmitted: (_, _, id) {
@@ -184,9 +186,14 @@ void main() {
         }
         await t.tap(find.text('Back to edit'));
         await t.pumpAndSettle();
+        final answer = find.byWidgetPredicate(
+          (w) => w is TextField && w.controller?.text == 'Draft purpose',
+        );
+        await t.enterText(answer, 'Edited purpose');
         await t.tap(find.text('Save local draft'));
         await t.pumpAndSettle();
         expectSync(await reply, contains('Nothing was submitted'));
+        expectSync(jsonEncode(preview), contains('Edited purpose'));
         expectSync(api.submissions, 0);
         await t.pumpWidget(
           MaterialApp(home: GrantApplication(api, 'nlp', 'NLP', () => true)),
@@ -194,7 +201,7 @@ void main() {
         await t.pumpAndSettle();
         await t.tap(find.text('Resume draft'));
         await t.pumpAndSettle();
-        expectSync(find.text('Draft purpose'), findsOneWidget);
+        expectSync(find.text('Edited purpose'), findsOneWidget);
         expectSync(api.submissions, 0);
       },
     );

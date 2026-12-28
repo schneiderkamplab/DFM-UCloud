@@ -16,7 +16,7 @@ class ChatEngine {
   final CompleteChat complete;
   final bool Function() active;
   final void Function(String) report;
-  final void Function(String tool, String project, Set<String> ids)? references;
+  final void Function(String tool, Json snapshot)? onResult;
   final List<String> protected;
   late final session = router?.initialize() ?? '';
   final _history = <Json>[];
@@ -78,7 +78,7 @@ class ChatEngine {
     this.active,
     this.report, {
     this.protected = const [],
-    this.references,
+    this.onResult,
   });
 
   String clean(String value) {
@@ -123,6 +123,41 @@ class ChatEngine {
       };
     }
     return jsonDecode(body['content'][0]['text']) as Json;
+  }
+
+  // Local presentation only. Never interpret assistant prose as a tool result.
+  void _publish(String tool, Json data) {
+    if (onResult == null || data.containsKey('error')) return;
+    if (tool != AgentProjects.counts &&
+        tool != AgentProjects.list &&
+        !router!.allowed.containsKey(data['projectId'])) {
+      return;
+    }
+    if (!const {
+          'ucloud_jobs',
+          'ucloud_allocations',
+          AgentProjects.list,
+          AgentProjects.capacity,
+          AgentProjects.counts,
+          AgentJobs.detail,
+          AgentProjects.inspect,
+          AgentProjects.draft,
+          AgentProjects.alerts,
+          AgentProjects.editAlert,
+        }.contains(tool) &&
+        data['jobId'] == null) {
+      return;
+    }
+    final snapshot = Json.of(data)
+      ..remove('connections')
+      ..remove('duplicatePaths');
+    if (data['duplicatePaths'] is List) {
+      snapshot['duplicateCount'] = (data['duplicatePaths'] as List).length;
+    }
+    final encoded = jsonEncode(snapshot);
+    if (encoded.length <= 80000 && clean(encoded) == encoded) {
+      onResult!(tool, snapshot);
+    }
   }
 
   bool attemptedWrite = false;
@@ -338,6 +373,7 @@ class ChatEngine {
               ].join(' · '),
             );
             report(receipt);
+            _publish(a.name, data);
             return finish(receipt);
           }
           if (a.name == AgentProjects.brief && !data.containsKey('error')) {
@@ -354,6 +390,7 @@ class ChatEngine {
             _reviewedBrief = null;
             _evidence = [];
             report(clean(_readReport(a.name, data)));
+            _publish(a.name, data);
             final receipt = switch (data['state']) {
               'saved locally' => 'Draft saved locally. Nothing was submitted. Resume it from Apply for resources.',
               'submitted' when data['applicationId'] is String =>
@@ -396,21 +433,7 @@ class ChatEngine {
             }
             report(summary);
           }
-          final scope = data['projectId'];
-          if (scope is String &&
-              !data.containsKey('error') &&
-              router!.allowed.containsKey(scope)) {
-            final ids = <String>{
-              if (a.name == 'ucloud_jobs')
-                for (final j in rows(data['jobs']))
-                  if (j['id'] is String) j['id'],
-              if (a.name == AgentJobs.detail && a.args['jobId'] is String)
-                a.args['jobId'],
-              if (data['state'] == 'submitted' && data['jobId'] is String)
-                data['jobId'],
-            };
-            references?.call(a.name, scope, ids);
-          }
+          _publish(a.name, data);
           final result = clean(jsonEncode(data));
           messages.add({
             'role': 'tool',

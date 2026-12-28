@@ -21,6 +21,21 @@ class Observations {
     if (_ranks.length > 16) _ranks.remove(_ranks.keys.first);
   }
 
+  // Keep the sample series local. The model only receives summary statistics.
+  TelemetrySeries? chart(String? project, String job, Json rank) {
+    final history = _ranks[(project, job, rank['rank'])];
+    if (history == null) return null;
+    final data = history
+        .where((s) => s.first >= rank['firstMs'] && s.first <= rank['lastMs'])
+        .toList();
+    if (data.isEmpty) return null;
+    final stride = ((data.length - 1) / 95).ceil();
+    return TelemetrySeries([
+      for (int i = 0; i < data.length - 1; i += stride) data[i],
+      data.last,
+    ]);
+  }
+
   Json gpu(String? project, String job, DateTime now) {
     final reports = <Json>[];
     for (final e in _ranks.entries) {

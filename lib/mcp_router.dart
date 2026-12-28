@@ -5,6 +5,7 @@ AgentProjects buildMcpRouter(
   Cloud api,
   Map<String, String> selected, {
   DeviceAlerts? device,
+  ValueChanged<Json>? onGrantPreview,
   AgentProjects? linked,
   required bool details,
   required bool launches,
@@ -139,6 +140,7 @@ AgentProjects buildMcpRouter(
                   selected[id]!,
                   active,
                   proposal: proposal,
+                  onPreview: onGrantPreview,
                 ),
               ),
             );

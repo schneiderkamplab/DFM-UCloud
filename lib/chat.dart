@@ -68,7 +68,8 @@ class _AssistantChatState extends State<AssistantChat> {
   final scroll = ScrollController();
   final lines = <_Line>[];
   late final history = _ChatHistory(widget.api.user);
-  final links = <int, ({String tool, String scope, Set<String> ids})>{};
+  final results = <int, ChatResult>{};
+  int? pending;
   bool expanded = false;
   Future<void> saveHistory() async {
     if (widget.api.demo) return;
@@ -155,39 +156,83 @@ class _AssistantChatState extends State<AssistantChat> {
     }
   }
 
+  void report(String text) {
+    final waiting = text.startsWith('Pending · ');
+    if (!waiting && pending != null) {
+      setState(() => lines[pending!] = (role: 'MCP', text: text));
+      pending = null;
+      return;
+    }
+    if (waiting) pending = lines.length;
+    addLine('MCP', text);
+  }
+
+  void endPending() {
+    if (pending case final int index) {
+      lines[index] = (
+        role: 'MCP',
+        text: lines[index].text.replaceFirst('Pending', 'Unconfirmed'),
+      );
+      pending = null;
+    }
+  }
+
   Widget toolLine(int index, String value) {
-    final ref = links[index];
-    return ExpansionTile(
-      tilePadding: EdgeInsets.zero,
-      title: Text(value.split(' · ').first, style: strong),
-      subtitle: Text(
-        value.split('\n').first.split(' · ').skip(1).join(' · ') +
-            (value.contains('\n') ? '\n${value.split("\n")[1]}' : ''),
-        style: small,
-      ),
-      children: [
-        SelectableText(value),
-        if (ref != null && access?.workspaces.containsKey(ref.scope) == true)
-          Wrap(
-            children: [
-              if (widget.onWorkspace != null)
-                TextButton(
-                  onPressed: busy
-                      ? null
-                      : () => widget.onWorkspace!(
-                          ref.scope,
-                          ref.tool == 'ucloud_allocations' ? 4 : 0,
-                        ),
-                  child: Text('Open ${widget.spaces[ref.scope]}'),
-                ),
-              for (final id in ref.ids)
-                TextButton(
-                  onPressed: busy ? null : () => openJob(ref.scope, id),
-                  child: Text('Job #$id'),
-                ),
-            ],
-          ),
-      ],
+    final result = results[index];
+    final scope = result?.data['projectId'];
+    final current = epoch;
+    bool valid(String id) =>
+        allowed &&
+        epoch == current &&
+        access?.workspaces.containsKey(id) == true;
+    final device = widget.device;
+    return ChatToolTile(
+      value,
+      key: PageStorageKey((epoch, index)),
+      result: result,
+      waiting: pending == index,
+      openWorkspace: busy || widget.onWorkspace == null
+          ? null
+          : (id, dest) {
+              if (valid(id)) widget.onWorkspace!(id, dest);
+            },
+      openJob: busy || scope is! String
+          ? null
+          : (id) {
+              if (valid(scope)) openJob(scope, id);
+            },
+      editRule:
+          busy ||
+              device == null ||
+              scope is! String ||
+              access?.notifications != true
+          ? null
+          : (rule) async {
+              if (!valid(scope)) return;
+              final old = device.rules.all
+                  .where((r) => r.project == scope && r.id == rule['id'])
+                  .firstOrNull;
+              if (old == null || !mapEquals(old.json, rule)) {
+                notice(
+                  context,
+                  'This alert changed. Ask for the latest rules.',
+                );
+                return;
+              }
+              await editAlertRule(
+                context,
+                device,
+                {scope: widget.spaces[scope]!},
+                old,
+                () => valid(scope),
+              );
+              if (mounted && valid(scope) && !device.rules.all.contains(old)) {
+                notice(
+                  context,
+                  'Alert updated. Ask for the latest rules to refresh this snapshot.',
+                );
+              }
+            },
     );
   }
 
@@ -243,7 +288,8 @@ class _AssistantChatState extends State<AssistantChat> {
     engine = null;
     busy = false;
     error = null;
-    links.clear();
+    endPending();
+    results.clear();
     if (!preserve) {
       lines.clear();
       if (history.enabled) saveHistory();
@@ -301,6 +347,7 @@ class _AssistantChatState extends State<AssistantChat> {
         current: widget.current,
         internal: true,
         canManageAlerts: widget.device != null,
+        previous: access,
       ),
     );
     if (mounted && choice != null) grant(choice);
@@ -345,8 +392,12 @@ class _AssistantChatState extends State<AssistantChat> {
   }
 
   void addLine(String role, String text) {
+    // Do not pull the reader out of an expanded result during a multi-call reply.
+    final follow =
+        role == 'You' || !scroll.hasClients || scroll.position.extentAfter < 50;
     setState(() => lines.add((role: role, text: text)));
     if (history.enabled && role != 'MCP') saveHistory();
+    if (!follow) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (scroll.hasClients) scroll.jumpTo(scroll.position.maxScrollExtent);
     });
@@ -439,6 +490,7 @@ class _AssistantChatState extends State<AssistantChat> {
     if (busy || !allowed || text.isEmpty || profile == null) return;
     final choice = access, model = profile!, current = epoch;
     bool active() => allowed && current == epoch;
+    Json? preview;
     final chat = engine ??= ChatEngine(
       choice == null
           ? null
@@ -447,6 +499,9 @@ class _AssistantChatState extends State<AssistantChat> {
               widget.api,
               choice.workspaces,
               linked: ledger,
+              onGrantPreview: (v) {
+                if (active()) preview = v;
+              },
               device: choice.notifications ? widget.device : null,
               details: choice.details,
               launches: choice.launches,
@@ -462,15 +517,36 @@ class _AssistantChatState extends State<AssistantChat> {
       model.request,
       active,
       (v) {
-        if (active()) addLine('MCP', v);
+        if (active()) report(v);
       },
-      references: (tool, scope, ids) {
-        if (active() && lines.isNotEmpty) {
-          setState(
-            () =>
-                links[lines.length - 1] = (tool: tool, scope: scope, ids: ids),
-          );
+      onResult: (tool, data) {
+        if (!active() || lines.isEmpty || lines.last.role != 'MCP') return;
+        final details = tool == AgentProjects.draft ? preview : null;
+        preview = null;
+        if (details != null) {
+          final text = jsonEncode(details);
+          if (text.length <= 80000 &&
+              engine!.clean(text) == text &&
+              !_EditorDraft._sensitive.hasMatch(text)) {
+            data['preview'] = details;
+          }
         }
+        final charts = <int, TelemetrySeries>{};
+        if (data['section'] == 'gpu') {
+          final source = Observations.of(widget.api);
+          for (final rank in rows(data['ranks'])) {
+            final series = source.chart(
+              projectScope(data['projectId']),
+              data['jobId'],
+              rank,
+            );
+            if (series != null) charts[rank['rank']] = series;
+          }
+        }
+        setState(() {
+          if (results.length >= 32) results.remove(results.keys.first);
+          results[lines.length - 1] = ChatResult(tool, data, charts: charts);
+        });
       },
       protected: [model.token, if (widget.server != null) widget.server!.token],
     );
@@ -501,7 +577,12 @@ class _AssistantChatState extends State<AssistantChat> {
     } finally {
       if (active()) {
         await model.release();
-        if (active()) setState(() => busy = false);
+        if (active()) {
+          setState(() {
+            endPending();
+            busy = false;
+          });
+        }
       }
     }
   }
@@ -603,7 +684,7 @@ class _AssistantChatState extends State<AssistantChat> {
                           SettingsSection('MCP access', [
                             if (p == null) ...[
                               const Text(
-                                'You can chat without tools. Enable MCP to share workspace data and tool results with the selected model.',
+                                'Use the lightbulb beside your message for examples. Enable MCP to share workspace data and tool results with the selected model.',
                               ),
                               if (widget.server?.active == true &&
                                   widget.server?.projects != null)
@@ -669,32 +750,6 @@ class _AssistantChatState extends State<AssistantChat> {
                           const Text(
                             'Review the action list before repeating a request.',
                           ),
-                        if (p != null &&
-                            lines.where((l) => l.role == 'You').isEmpty)
-                          Wrap(
-                            spacing: 6,
-                            children: [
-                              for (final prompt in [
-                                'Which jobs are running?',
-                                'Summarize allocation usage',
-                                'Which machines are available?',
-                                if (p.notifications)
-                                  'Which alerts are configured?',
-                                if (p.runtime)
-                                  'How can I adjust a running job?',
-                              ])
-                                ActionChip(
-                                  label: Text(prompt),
-                                  onPressed: busy
-                                      ? null
-                                      : () {
-                                          if (input.text.isEmpty) {
-                                            input.text = prompt;
-                                          }
-                                        },
-                                ),
-                            ],
-                          ),
                         for (final (i, l) in lines.indexed)
                           if (l.role == 'MCP')
                             toolLine(i, l.text)
@@ -759,6 +814,34 @@ class _AssistantChatState extends State<AssistantChat> {
                         ),
                         Row(
                           children: [
+                            ExamplePrompts(
+                              p,
+                              linked: inherited,
+                              onChoose: busy
+                                  ? null
+                                  : (prompt) {
+                                      if (access != p || !allowed) return;
+                                      final prior = input.text.trimRight();
+                                      final next = prior.isEmpty
+                                          ? prompt
+                                          : '$prior\n$prompt';
+                                      if (next.length > 16000) {
+                                        notice(
+                                          context,
+                                          'Shorten the message before adding an example.',
+                                        );
+                                        return;
+                                      }
+                                      input.value = TextEditingValue(
+                                        text: next,
+                                        selection: TextSelection.collapsed(
+                                          offset: next.length,
+                                        ),
+                                      );
+                                      composerFocus.requestFocus();
+                                      setState(() {});
+                                    },
+                            ),
                             Expanded(
                               child: Focus(
                                 canRequestFocus: false,
@@ -788,6 +871,7 @@ class _AssistantChatState extends State<AssistantChat> {
                               onPressed: busy
                                   ? () {
                                       setState(() {
+                                        endPending();
                                         epoch++;
                                         profile?.release();
                                         engine = null;

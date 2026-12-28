@@ -7,6 +7,7 @@ import 'package:ucloud_app/ssh/portable_keys.dart';
 import 'package:ucloud_app/ssh/transfer.dart';
 import 'package:ucloud_app/credential_store.dart';
 
+import '../test/chat_results_test.dart' as results;
 import '../test/clone_test.dart' as clone;
 import '../test/terminal_surface.dart';
 import '../test/thresholds_test.dart' as thresholds;
@@ -16,6 +17,7 @@ void main() {
   clone.cloneSubmissionTests();
   terminalSurfaceTest();
   thresholds.main();
+  results.resultTests(native: true);
   if (const bool.fromEnvironment('UCLOUD_DISPOSABLE_DEVICE')) {
     test(
       'Transfer and save a disposable SSH identity on this platform',

@@ -12,6 +12,7 @@ import 'apple_transport.dart';
 import 'status.dart';
 import 'observations.dart';
 import 'alerts.dart';
+import 'thresholds.dart';
 import 'token_qr.dart';
 import 'connect_device.dart';
 import 'project_data.dart';
@@ -39,7 +40,7 @@ import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
-import 'package:flutter/foundation.dart' show defaultTargetPlatform;
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, mapEquals;
 
 import 'cloud.dart';
 import 'agent.dart';
@@ -79,6 +80,9 @@ part 'advanced_settings.dart';
 part 'sharing.dart';
 part 'mcp_router.dart';
 part 'chat.dart';
+part 'chat_results.dart';
+part 'chat_gpu.dart';
+part 'chat_examples.dart';
 part 'chat_history.dart';
 part 'chat_settings.dart';
 part 'model_library.dart';

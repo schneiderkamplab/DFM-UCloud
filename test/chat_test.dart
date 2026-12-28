@@ -272,7 +272,11 @@ void main() {
         },
         () => true,
         (_) {},
-        references: (tool, scope, ids) => verified.add((tool, scope, ids)),
+        onResult: (tool, data) => verified.add((
+          tool,
+          data['projectId'],
+          {for (final j in rows(data['jobs'])) j['id']},
+        )),
         protected: ['synthetic-secret'],
       );
       expect(await chat.send('Check workspaces'), 'Done [redacted]');
@@ -509,9 +513,25 @@ void main() {
       await t.enterText(find.byType(TextField).at(1), 'fixture');
       await t.enterText(find.byType(TextField).last, 'synthetic');
       await tap('Use model');
+      await t.tap(find.byTooltip('Example prompts'));
+      await t.pumpAndSettle();
+      expect(find.text('Plan a job'), findsOneWidget);
+      expect(find.text('Workspace briefing'), findsNothing);
+      await tap('Close');
       await tap('Configure MCP access');
       await tap('Enable access');
       expect(find.text('Personal'), findsOneWidget);
+      await t.enterText(find.byType(TextField), 'Keep this draft');
+      await t.tap(find.byTooltip('Example prompts'));
+      await t.pumpAndSettle();
+      expect(find.text('Alerts'), findsNothing);
+      expect(find.text('Grants'), findsOneWidget);
+      await tap('Workspace briefing');
+      expect(
+        t.widget<TextField>(find.byType(TextField)).controller!.text,
+        startsWith('Keep this draft\nCount running'),
+      );
+      expect(find.byType(ChatToolTile), findsNothing);
       await t.enterText(find.byType(TextField), 'synthetic');
       final platform = Theme.of(t.element(find.byType(TextField))).platform;
       final field = t.widget<TextField>(find.byType(TextField)).controller!;
@@ -631,7 +651,7 @@ void main() {
       await t.pumpAndSettle();
     }
 
-    await tap('Start and clone requests');
+    expect(find.text('Start jobs'), findsOneWidget);
     expect(
       t
           .widgetList<SwitchListTile>(find.byType(SwitchListTile))
@@ -652,7 +672,7 @@ void main() {
       t
           .widgetList<SwitchListTile>(find.byType(SwitchListTile))
           .map((v) => v.value),
-      [false, true],
+      [false, true, true, true],
     );
   });
   testWidgets('Changing endpoint clears previous key and model', (t) async {

@@ -209,6 +209,7 @@ void main() {
         false,
       );
       Json args = {};
+      Json? snapshot;
       final chat = ChatEngine(
         router(d),
         'fixture',
@@ -232,6 +233,7 @@ void main() {
         },
         () => true,
         (_) {},
+        onResult: (tool, data) => snapshot = data,
       );
       Future<String> change(Json values, String button) async {
         args = {'projectId': 'a', 'action': 'save', ...values};
@@ -247,6 +249,7 @@ void main() {
         await change({'metric': 'storagePercent', 'below': 10}, 'Save alert'),
         contains('saved'),
       );
+      expect(snapshot?['state'], 'saved');
       final config = await chat.invoke(AgentProjects.alerts, {
         'projectId': 'a',
       });

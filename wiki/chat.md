@@ -5,6 +5,24 @@ description: Configure an inference endpoint, choose billing and control which U
 ---
 # Assistant and MCP permissions
 
+## Expand tool results (2.1.5)
+
+In **Assistant**, configure a model and grant MCP access. Use the lightbulb beside the message field to open **Example prompts**. After model setup the lightbulb offers planning prompts even without MCP. Enabling MCP replaces them with categories for the enabled tools. For example, grant drafting and local rules require their own permissions. Selecting an example appends it to the current draft. Edit or remove it before pressing Send. The [scenario checks](assistant-scenarios.md) describe model limitations.
+
+Expand a tool call to see its result independently of the model's answer. Open **Tool receipt** for the underlying text summary. The panel shows what the tool returned at that point in the conversation. Expandable calls expose activity and evidence, never private model reasoning.
+
+| Result | What to look for |
+|---|---|
+| Jobs | State, ownership and job buttons. Open a job to fetch its current details. |
+| Workspace comparison | Running and queued counts with your share in parentheses. Failed workspaces invalidate the combined total. |
+| Allocation | Bars show the proportion left. Free and unknown balances have no bar. |
+| GPU | Compute and memory charts use observations from Job details in the last hour of this login. The model sees statistics. Local charts sample at most 96 points per rank. |
+| Alerts | Check delivery status, then edit a current rule through the existing editor. If a rule changed since the tool ran, ask for a fresh list. |
+| Costs and machines | Compare total estimates with balances, hardware and reported availability. A quote never reserves a machine. |
+| Applications | After review, see the locally saved or submitted version, including user edits. Closing without saving produces no preview. The editor remains the only place to submit. |
+
+The most recent 32 eligible native results stay in memory. Changing model or access clears the interactive snapshots. Large results and those caught by credential filters can fall back to text receipts. Chat history excludes tool cards, local plots and editor previews. The model may repeat information in its own response.
+
 ## Threshold alerts (2.1.4)
 
 Open **System alerts → Threshold alerts → Add alert**. Choose a workspace, metric and positive threshold, then save. Enable system alerts and allow notifications on the device. Rules work independently of email and the assistant. Each rule covers all visible running jobs or matching allocation wallets in one workspace. Pause, edit or delete a rule by selecting it.
@@ -61,11 +79,11 @@ Local inference keeps the model conversation on device. Downloads contact Huggin
 
 ## Choose MCP permissions
 
-**Configure MCP access** opens the same [permissions](agents.md) used for desktop clients. This starts an in-process session with no HTTP listener. Select workspaces and a duration. The initial scope is read-only. The billing project does not choose where jobs run.
+**Configure MCP access** opens the same [permissions](agents.md) used for desktop clients. This starts an in-process session with no HTTP listener. Select workspaces and a duration. New access starts with the current workspace selected for 24 hours. All available permissions except stop and cancel start checked. This includes reading previous applications. Use **Select all** for every listed workspace or **Select matches** to add search results. **Change access** keeps the selected permissions and workspace scope, resetting automatic actions to require confirmation. The billing project does not choose where jobs run.
 
 If a desktop grant is already active, **Use active MCP permissions** links to that grant's permissions, ticket history and expiry. Workspace selection stays separate. Stopping chat access isolates the old model context and leaves the desktop listener alone.
 
-The assistant can request every tool in the active MCP schema. Job details, starting and cloning jobs, stopping jobs and submitting resource applications are optional. **Require confirmation** starts enabled for each of the four write actions. Turning one off requires accepting a warning. Automatic actions can spend resources, modify files, end jobs or submit grant answers without further input. Incorrect model output or malicious instructions in returned data can cause unintended actions. Use read-only access whenever possible.
+The assistant can request every tool in the active MCP schema. Job details, starting and cloning jobs, stopping jobs and submitting resource applications are optional. **Require confirmation** starts enabled for each write action. Turning one off requires accepting a warning. Automatic actions can spend resources, modify files, end jobs or submit grant answers without further input. Incorrect model output or malicious instructions in returned data can cause unintended actions. Use read-only access whenever possible.
 
 Ask for running jobs, available machines or allocation summaries. For multiple launches, specify the workspace, application, machine, number of jobs, duration and desired parameters. MCP handles each request in order. With review enabled, edit the normal job or application form and confirm each submission. Cancelling an action or an uncertain result stops the remaining batch. Read the MCP activity entries for request IDs and returned job or application IDs. Check Jobs or submitted applications before retrying. Stopping a response prevents further tool calls and cannot undo completed requests.
 
