@@ -2,6 +2,8 @@
 
 ## 2026-12-28
 
+* Published [2.1.7](state.md), verified all five platforms, installed and launched macOS and verified both internal TestFlight groups. External submission hit Apple’s daily limit. Reproduced the embedded grant context overflow with synthetic forms and the Gemma tokenizer.
+
 * Added a larger [Jobs workspace picker and All workspaces shortcut](dashboard.md). Covered switching projects, clearing stale filters and scaled touch targets. Completed TestFlight compliance and added both internal groups for 2.1.6.
 
 * Published [2.1.6](state.md) with multiple chats and shared MCP access. Verified all eight release assets, installed and launched macOS build 26 and uploaded TestFlight build 2612.28.9.

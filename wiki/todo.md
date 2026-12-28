@@ -7,6 +7,8 @@ description: Ordered work and acceptance checks.
 
 ## Product roadmap
 
+- [ ] Address [grant drafting context pressure](state.md). Count the rendered prompt with the model tokenizer and reserve room for replies. Offer configurable context sizes within model and device memory limits. Ask for the provider before loading large forms, avoid repeating full schemas and keep the selected form and clarification facts across turns. Test 18 workspaces with five providers and large prior applications, including a low-memory fallback. Keep permission checks and submission confirmation intact.
+
 - [ ] Check the Jobs workspace picker and all-workspace shortcut with VoiceOver and TalkBack on physical devices using fixture projects with long names.
 
 - [ ] Check [chat navigation](chat.md) on physical devices with VoiceOver or TalkBack, long chat names, the software keyboard open and a large list. Verify platform secure storage across restarts with a fixture account. Check shared MCP expiry in the background and revocation of a linked desktop grant across open chats.
