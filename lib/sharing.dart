@@ -217,7 +217,7 @@ class _SharingOptionsState extends State<SharingOptions> {
         _accessCard('Permissions', [
           Text(
             widget.internal
-                ? 'Only this conversation uses the selected tools. No server starts. Tool results, including job creator usernames, go to the model endpoint.'
+                ? 'All chats in Assistant share these permissions. No server starts. Tool results, including job creator usernames, go to the model endpoint.'
                 : _basicRead,
             style: small,
           ),
@@ -308,7 +308,7 @@ class _SharingOptionsState extends State<SharingOptions> {
           Text(
             choice != 0
                 ? widget.internal
-                      ? 'Access also ends when you close this conversation or sign out.'
+                      ? 'Access also ends when you close Assistant or sign out.'
                       : 'Access also ends when you sign out or quit.'
                 : !widget.canSave
                 ? 'No timer. This session ends when you sign out or quit.'
@@ -430,7 +430,7 @@ Widget _accessDialog(
                       ),
                       Text(
                         status == 'Chat'
-                            ? 'In-app MCP · This conversation'
+                            ? 'In-app MCP · All chats'
                             : 'Local MCP · This computer only',
                         style: small,
                       ),

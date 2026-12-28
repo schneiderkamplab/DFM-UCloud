@@ -84,6 +84,7 @@ part 'chat_results.dart';
 part 'chat_gpu.dart';
 part 'chat_examples.dart';
 part 'chat_history.dart';
+part 'chat_sidebar.dart';
 part 'chat_settings.dart';
 part 'model_library.dart';
 part 'sharing_status.dart';

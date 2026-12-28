@@ -43,6 +43,7 @@ class AssistantChat extends StatefulWidget {
   final void Function(String, int)? onWorkspace;
   final void Function(String?, String, String)? onClone;
   final DeviceAlerts? device;
+  final Future<ChatProfile?> Function(String) loadProfile;
   final Cloud api;
   final Map<String, String> spaces;
   final String current;
@@ -54,6 +55,7 @@ class AssistantChat extends StatefulWidget {
     this.current,
     this.server,
     this.submitted, {
+    this.loadProfile = ChatProfile.load,
     this.device,
     this.onWorkspace,
     this.onClone,
@@ -66,15 +68,16 @@ class AssistantChat extends StatefulWidget {
 class _AssistantChatState extends State<AssistantChat> {
   final input = TextEditingController();
   final scroll = ScrollController();
-  final lines = <_Line>[];
-  late final history = _ChatHistory(widget.api.user);
-  final results = <int, ChatResult>{};
+  late final history = _ChatHistory.forApi(widget.api);
+  List<_Line> get lines => history.current.lines;
+  Map<int, ChatResult> get results => history.current.results;
+  final engines = <_Conversation, ChatEngine>{};
   int? pending;
   bool expanded = false;
   Future<void> saveHistory() async {
     if (widget.api.demo) return;
     try {
-      await history.save(lines);
+      await history.save();
     } catch (_) {
       if (mounted) {
         setState(
@@ -84,14 +87,130 @@ class _AssistantChatState extends State<AssistantChat> {
     }
   }
 
+  void selectChat(_Conversation? target, {bool deleting = false}) {
+    if (busy || loading || target == history.current) return;
+    if (!deleting &&
+        target == null &&
+        lines.isEmpty &&
+        input.text.isEmpty &&
+        history.current.draft.isEmpty &&
+        history.current.name == null) {
+      composerFocus.requestFocus();
+      return;
+    }
+    final old = history.current;
+    setState(() {
+      if (!deleting) {
+        history.rememberDraft(input.text);
+      } else {
+        history.chats.remove(old);
+        engines.remove(old);
+      }
+      reset();
+      expanded = false;
+      history.current = target ?? _Conversation();
+      input.text = history.current.draft;
+    });
+    if (history.enabled) saveHistory();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (scroll.hasClients) scroll.jumpTo(scroll.position.maxScrollExtent);
+      if (desktopComposer && profile != null) composerFocus.requestFocus();
+    });
+  }
+
+  Future<void> editChat(_Conversation chat, _ChatAction action) async {
+    if (action == _ChatAction.delete) {
+      final remove = await showDialog<bool>(
+        context: context,
+        builder: (c) => AlertDialog(
+          title: const Text('Delete chat?'),
+          content: Text(
+            '“${chat.title}” and its draft will be removed from this device.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(c),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(c, true),
+              child: const Text('Delete'),
+            ),
+          ],
+        ),
+      );
+      if (!mounted || remove != true) return;
+      if (chat == history.current) {
+        selectChat(
+          history.chats.where((c) => c != chat).firstOrNull,
+          deleting: true,
+        );
+        return;
+      }
+      setState(() {
+        history.chats.remove(chat);
+        engines.remove(chat);
+      });
+    } else {
+      final form = GlobalKey<FormState>();
+      String? title;
+      final renamed = await showDialog<String>(
+        context: context,
+        builder: (c) {
+          void submit() {
+            if (!form.currentState!.validate()) return;
+            form.currentState!.save();
+            Navigator.pop(c, title);
+          }
+
+          return AlertDialog(
+            title: const Text('Rename chat'),
+            content: Form(
+              key: form,
+              child: TextFormField(
+                autofocus: true,
+                initialValue: chat.title,
+                maxLength: 80,
+                decoration: const InputDecoration(labelText: 'Chat name'),
+                validator: (v) => v == null || v.trim().isEmpty
+                    ? 'Enter a name'
+                    : _EditorDraft._sensitive.hasMatch(v)
+                    ? 'Choose a name without credentials'
+                    : null,
+                onSaved: (v) => title = v!.trim(),
+                onFieldSubmitted: (_) => submit(),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(c),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(onPressed: submit, child: const Text('Rename')),
+            ],
+          );
+        },
+      );
+      if (!mounted || renamed == null) return;
+      setState(() {
+        chat.name = renamed;
+        history.touch(chat);
+      });
+    }
+    if (history.enabled) await saveHistory();
+  }
+
   Future<void> privacy() async {
     final choice = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
         title: const Text('Local conversation history'),
         scrollable: true,
-        content: const Text(
-          'Optional. Save up to 100 messages from this conversation in secure storage on this device for your account. Messages can include private workspace information. Tool records and the unsent draft are excluded. History stays after sign-out and expires after 30 days of inactivity on next open. Restored messages are never sent to the model. New conversation clears this transcript.',
+        content: Text(
+          history.enabled
+              ? 'Delete all saved chats from secure storage and turn off local history? Open chats remain available until sign-out.'
+              : 'Save up to 100 messages per chat in secure storage on this device for your account. Messages can include private workspace information. Drafts and tool results stay in memory only. Saved chats survive sign-out and expire after 30 days of inactivity on next open. Restored messages are never sent to the model.',
         ),
         actions: [
           TextButton(
@@ -191,12 +310,12 @@ class _AssistantChatState extends State<AssistantChat> {
       key: PageStorageKey((epoch, index)),
       result: result,
       waiting: pending == index,
-      openWorkspace: busy || widget.onWorkspace == null
+      openWorkspace: busy || access == null || widget.onWorkspace == null
           ? null
           : (id, dest) {
               if (valid(id)) widget.onWorkspace!(id, dest);
             },
-      openJob: busy || scope is! String
+      openJob: busy || scope is! String || !valid(scope)
           ? null
           : (id) {
               if (valid(scope)) openJob(scope, id);
@@ -239,7 +358,6 @@ class _AssistantChatState extends State<AssistantChat> {
   ChatProfile? profile;
   SharingChoice? access;
   DateTime? expires;
-  ChatEngine? engine;
   AgentProjects? ledger;
   Timer? timer;
   bool loading = true, busy = false, inherited = false;
@@ -254,24 +372,34 @@ class _AssistantChatState extends State<AssistantChat> {
   Future<void> restore() async {
     try {
       if (!widget.api.demo) {
-        profile = await ChatProfile.load(widget.api.user);
-        lines.addAll(await history.load());
-        if (lines.isNotEmpty) {
-          lines.add((
-            role: 'New context',
-            text:
-                'Restored for viewing only. Earlier messages will not be sent.',
-          ));
-        }
+        profile = await widget.loadProfile(widget.api.user);
+        await history.load();
       }
     } catch (_) {
-      error = 'Cannot load model settings. Check secure storage.';
+      error = 'Cannot load model settings or history. Check secure storage.';
     }
-    if (mounted) setState(() => loading = false);
+    if (!mounted) return;
+    input.text = history.current.draft;
+    setState(() => loading = false);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && scroll.hasClients) {
+        scroll.jumpTo(scroll.position.maxScrollExtent);
+      }
+    });
   }
 
   @override
   void dispose() {
+    if (!loading) {
+      endPending();
+      history.rememberDraft(input.text);
+      for (final chat in history.chats) {
+        chat.results.clear();
+        chat.boundary(
+          'Earlier messages are for viewing only. Start a new context below.',
+        );
+      }
+    }
     epoch++;
     profile?.release();
     timer?.cancel();
@@ -285,16 +413,20 @@ class _AssistantChatState extends State<AssistantChat> {
     failedPrompt = null;
     epoch++;
     profile?.release();
-    engine = null;
     busy = false;
     error = null;
     endPending();
-    results.clear();
-    if (!preserve) {
-      lines.clear();
-      if (history.enabled) saveHistory();
-      input.clear();
-    } else if (lines.isNotEmpty || input.text.isNotEmpty) {
+    if (!preserve) return;
+    for (final chat in history.chats) {
+      chat.results.clear();
+      if (chat != history.current && engines.containsKey(chat)) {
+        chat.boundary(
+          'Model or permissions changed. Earlier messages will not be sent.',
+        );
+      }
+    }
+    engines.clear();
+    if (lines.isNotEmpty || input.text.isNotEmpty) {
       addLine(
         'New context',
         'Model or permissions changed. Earlier messages stay here and are excluded from future requests. Review your draft before sending.',
@@ -395,7 +527,13 @@ class _AssistantChatState extends State<AssistantChat> {
     // Do not pull the reader out of an expanded result during a multi-call reply.
     final follow =
         role == 'You' || !scroll.hasClients || scroll.position.extentAfter < 50;
-    setState(() => lines.add((role: role, text: text)));
+    setState(() {
+      lines.add((role: role, text: text));
+      if (role == 'You' || role == 'Assistant') {
+        history.current.draft = input.text;
+        history.touch(history.current);
+      }
+    });
     if (history.enabled && role != 'MCP') saveHistory();
     if (!follow) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -488,10 +626,14 @@ class _AssistantChatState extends State<AssistantChat> {
   Future<void> send() async {
     final text = input.text.trim();
     if (busy || !allowed || text.isEmpty || profile == null) return;
-    final choice = access, model = profile!, current = epoch;
-    bool active() => allowed && current == epoch;
+    final choice = access, model = profile!, owner = history.current;
+    late final ChatEngine chat;
+    // Keep tool context local to its chat. A stopped or replaced engine
+    // must not become live again when the user returns to that chat.
+    bool active() =>
+        allowed && history.current == owner && engines[owner] == chat;
     Json? preview;
-    final chat = engine ??= ChatEngine(
+    chat = engines[owner] ??= ChatEngine(
       choice == null
           ? null
           : buildMcpRouter(
@@ -499,6 +641,7 @@ class _AssistantChatState extends State<AssistantChat> {
               widget.api,
               choice.workspaces,
               linked: ledger,
+              inherited: inherited,
               onGrantPreview: (v) {
                 if (active()) preview = v;
               },
@@ -526,7 +669,7 @@ class _AssistantChatState extends State<AssistantChat> {
         if (details != null) {
           final text = jsonEncode(details);
           if (text.length <= 80000 &&
-              engine!.clean(text) == text &&
+              chat.clean(text) == text &&
               !_EditorDraft._sensitive.hasMatch(text)) {
             data['preview'] = details;
           }
@@ -590,12 +733,42 @@ class _AssistantChatState extends State<AssistantChat> {
 
   @override
   Widget build(BuildContext context) {
-    final v = profile, p = access;
+    final wide = MediaQuery.sizeOf(context).width >= 840;
+    final narrow = MediaQuery.sizeOf(context).width < 500;
     return Scaffold(
+      drawer: wide
+          ? null
+          : Builder(
+              builder: (drawerContext) => Drawer(
+                child: chatList(close: () => Navigator.pop(drawerContext)),
+              ),
+            ),
       appBar: AppBar(
-        title: const Text('Assistant'),
+        automaticallyImplyLeading: false,
+        leading: Navigator.canPop(context) ? const BackButton() : null,
+        titleSpacing: 8,
+        title: wide
+            ? Text(
+                history.current.empty ? 'Assistant' : history.current.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              )
+            : Builder(
+                builder: (c) => MediaQuery.sizeOf(c).width < 385
+                    ? IconButton(
+                        tooltip: 'Chats',
+                        icon: const Icon(Icons.menu),
+                        onPressed: () => Scaffold.of(c).openDrawer(),
+                      )
+                    : TextButton.icon(
+                        onPressed: () => Scaffold.of(c).openDrawer(),
+                        icon: const Icon(Icons.menu),
+                        label: const Text('Chats'),
+                      ),
+              ),
         actions: [
-          if (!widget.api.demo)
+          if (!wide) newChatButton(),
+          if (!widget.api.demo && !narrow && !wide)
             IconButton(
               tooltip: 'Local conversation history',
               onPressed: busy || loading ? null : privacy,
@@ -604,295 +777,288 @@ class _AssistantChatState extends State<AssistantChat> {
               ),
             ),
           IconButton(
-            tooltip: 'New conversation',
-            onPressed: busy
-                ? null
-                : () async {
-                    if (lines.isEmpty && input.text.isEmpty ||
-                        await confirm(
-                          context,
-                          'New conversation?',
-                          'Clear the transcript and draft on this device?',
-                        )) {
-                      if (mounted) setState(reset);
-                    }
-                  },
-            icon: const Icon(Icons.add_comment_outlined),
-          ),
-          IconButton(
             tooltip: 'Model settings',
             onPressed: busy || loading ? null : settings,
             icon: const Icon(Icons.tune),
           ),
         ],
       ),
-      body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 800),
-            child: Column(
-              children: [
-                Expanded(
-                  child: ListView(
-                    controller: scroll,
-                    padding: const EdgeInsets.all(14),
-                    children: [
-                      if (loading)
-                        const LinearProgressIndicator()
-                      else ...[
-                        if (v != null && p != null)
-                          ListTile(
-                            contentPadding: EdgeInsets.zero,
-                            title: Text(v.model, style: strong),
-                            subtitle: Text(p.workspaces.values.join(', ')),
-                            onTap: () => setState(() => expanded = !expanded),
-                            trailing: Icon(
-                              expanded ? Icons.expand_less : Icons.expand_more,
-                            ),
+      body: Row(
+        children: [
+          if (wide) ...[
+            SizedBox(width: 280, child: chatList()),
+            const VerticalDivider(width: 1),
+          ],
+          Expanded(child: conversation()),
+        ],
+      ),
+    );
+  }
+
+  Widget conversation() {
+    final v = profile, p = access;
+    return SafeArea(
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 800),
+          child: Column(
+            children: [
+              Expanded(
+                child: ListView(
+                  key: ObjectKey(history.current),
+                  controller: scroll,
+                  padding: const EdgeInsets.all(14),
+                  children: [
+                    if (loading)
+                      const LinearProgressIndicator()
+                    else ...[
+                      if (v != null && p != null)
+                        ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: Text(v.model, style: strong),
+                          subtitle: Text(p.workspaces.values.join(', ')),
+                          onTap: () => setState(() => expanded = !expanded),
+                          trailing: Icon(
+                            expanded ? Icons.expand_less : Icons.expand_more,
                           ),
-                        if (v == null || p == null || expanded)
-                          SettingsSection(
-                            'Model',
-                            [
-                              if (v == null)
-                                const Text(
-                                  'Choose a provider or run a model on this device.',
-                                )
-                              else ...[
-                                Text(v.model, style: strong),
-                                if (v.source != v.model) Text(v.source),
-                                if (!v.builtin)
-                                  SettingDetail(
-                                    'AI billing',
-                                    v.billing ??
-                                        'Set by the supplied credential',
-                                  ),
-                              ],
-                              if (v == null)
-                                FilledButton(
-                                  onPressed: settings,
-                                  child: const Text('Configure model'),
-                                ),
-                            ],
-                            action: v == null
-                                ? null
-                                : TextButton(
-                                    onPressed: busy ? null : settings,
-                                    child: const Text('Change'),
-                                  ),
-                          ),
-                        if (v != null)
-                          SettingsSection('MCP access', [
-                            if (p == null) ...[
+                        ),
+                      if (v == null || p == null || expanded)
+                        SettingsSection(
+                          'Model',
+                          [
+                            if (v == null)
                               const Text(
-                                'Use the lightbulb beside your message for examples. Enable MCP to share workspace data and tool results with the selected model.',
-                              ),
-                              if (widget.server?.active == true &&
-                                  widget.server?.projects != null)
-                                OutlinedButton(
-                                  onPressed: busy ? null : reuse,
-                                  child: const Text(
-                                    'Use active MCP permissions',
-                                  ),
+                                'Choose a provider or run a model on this device.',
+                              )
+                            else ...[
+                              Text(v.model, style: strong),
+                              if (v.source != v.model) Text(v.source),
+                              if (!v.builtin)
+                                SettingDetail(
+                                  'AI billing',
+                                  v.billing ?? 'Set by the supplied credential',
                                 ),
-                              OutlinedButton(
-                                onPressed: busy ? null : permissions,
-                                child: const Text('Configure MCP access'),
-                              ),
-                            ] else ...[
-                              if (expanded)
-                                Text(
-                                  p.workspaces.values.join(' · '),
-                                  style: strong,
-                                ),
-                              Text(
-                                [
-                                  p.details
-                                      ? 'Detailed job data'
-                                      : 'Basic data',
-                                  if (p.launches) 'Start and clone',
-                                  if (p.stops) 'Stop',
-                                  if (p.runtime) 'Adjust time',
-                                  if (p.grants) 'Application drafts',
-                                  if (p.notifications) 'Alert rules',
-                                ].join(' · '),
-                              ),
-                              if (p.waived.isNotEmpty)
-                                SettingNotice(
-                                  'Without confirmation · ${p.waived.map((k) => AgentJobs.actions[k]).join(", ")}',
-                                  warning: true,
-                                ),
-                              if (expanded)
-                                Text(
-                                  expires == null
-                                      ? 'Until chat closes'
-                                      : 'Until ${MaterialLocalizations.of(context).formatShortDate(expires!)} · ${TimeOfDay.fromDateTime(expires!).format(context)}',
-                                  style: small,
-                                ),
-                              Wrap(
-                                children: [
-                                  TextButton(
-                                    onPressed: busy ? null : permissions,
-                                    child: const Text('Change access'),
-                                  ),
-                                  TextButton(
-                                    onPressed: stopAccess,
-                                    child: const Text('Stop access'),
-                                  ),
-                                ],
-                              ),
                             ],
-                          ]),
-                        if (lines.isEmpty && v == null)
-                          const Text(
-                            'After setup, choose which workspaces and actions the assistant can use.',
-                          ),
-                        if (lines.isEmpty && p != null)
-                          const Text(
-                            'Review the action list before repeating a request.',
-                          ),
-                        for (final (i, l) in lines.indexed)
-                          if (l.role == 'MCP')
-                            toolLine(i, l.text)
-                          else
-                            Container(
-                              margin: const EdgeInsets.only(bottom: 10),
-                              padding: const EdgeInsets.all(12),
-                              decoration: BoxDecoration(
-                                border: Border.all(color: line),
-                                color: l.role == 'You'
-                                    ? selectionTint
-                                    : l.role == 'Stopped'
-                                    ? warningTint
-                                    : surfaceCard,
-                                borderRadius: BorderRadius.circular(12),
+                            if (v == null)
+                              FilledButton(
+                                onPressed: settings,
+                                child: const Text('Configure model'),
                               ),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(l.role, style: small),
-                                  if (l.role == 'Assistant')
-                                    AssistantReply(l.text)
-                                  else
-                                    SelectableText(l.text),
-                                  if (i == lines.length - 1 &&
-                                      failedPrompt != null)
-                                    recovery(),
-                                ],
+                          ],
+                          action: v == null
+                              ? null
+                              : TextButton(
+                                  onPressed: busy ? null : settings,
+                                  child: const Text('Change'),
+                                ),
+                        ),
+                      if (v != null)
+                        SettingsSection('MCP access · All chats', [
+                          if (p == null) ...[
+                            const Text(
+                              'Use the lightbulb beside your message for examples. Enable MCP for all chats to share workspace data and tool results with the selected model.',
+                            ),
+                            if (widget.server?.active == true &&
+                                widget.server?.projects != null)
+                              OutlinedButton(
+                                onPressed: busy ? null : reuse,
+                                child: const Text('Use active MCP permissions'),
+                              ),
+                            OutlinedButton(
+                              onPressed: busy ? null : permissions,
+                              child: const Text('Configure MCP access'),
+                            ),
+                          ] else ...[
+                            if (expanded)
+                              Text(
+                                p.workspaces.values.join(' · '),
+                                style: strong,
+                              ),
+                            Text(
+                              [
+                                p.details ? 'Detailed job data' : 'Basic data',
+                                if (p.launches) 'Start and clone',
+                                if (p.stops) 'Stop',
+                                if (p.runtime) 'Adjust time',
+                                if (p.grants) 'Application drafts',
+                                if (p.notifications) 'Alert rules',
+                              ].join(' · '),
+                            ),
+                            if (p.waived.isNotEmpty)
+                              SettingNotice(
+                                'Without confirmation · ${p.waived.map((k) => AgentJobs.actions[k]).join(", ")}',
+                                warning: true,
+                              ),
+                            if (expanded)
+                              Text(
+                                expires == null
+                                    ? 'Until Assistant closes'
+                                    : 'Until ${MaterialLocalizations.of(context).formatShortDate(expires!)} · ${TimeOfDay.fromDateTime(expires!).format(context)}',
+                                style: small,
+                              ),
+                            Wrap(
+                              children: [
+                                TextButton(
+                                  onPressed: busy ? null : permissions,
+                                  child: const Text('Change access'),
+                                ),
+                                TextButton(
+                                  onPressed: stopAccess,
+                                  child: const Text('Stop access'),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ]),
+                      if (lines.isEmpty && v == null)
+                        const Text(
+                          'After setup, choose which workspaces and actions the assistant can use.',
+                        ),
+                      if (lines.isEmpty && p != null)
+                        const Text(
+                          'Review the action list before repeating a request.',
+                        ),
+                      for (final (i, l) in lines.indexed)
+                        if (l.role == 'MCP')
+                          toolLine(i, l.text)
+                        else
+                          Container(
+                            margin: const EdgeInsets.only(bottom: 10),
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              border: Border.all(color: line),
+                              color: l.role == 'You'
+                                  ? selectionTint
+                                  : l.role == 'Stopped'
+                                  ? warningTint
+                                  : surfaceCard,
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(l.role, style: small),
+                                if (l.role == 'Assistant')
+                                  AssistantReply(l.text)
+                                else
+                                  SelectableText(l.text),
+                                if (i == lines.length - 1 &&
+                                    failedPrompt != null)
+                                  recovery(),
+                              ],
+                            ),
+                          ),
+                    ],
+                  ],
+                ),
+              ),
+              if (busy) const LinearProgressIndicator(),
+              if (error != null) Text(error!, style: small),
+              if (p != null && p.waived.isNotEmpty)
+                Material(
+                  color: Theme.of(context).colorScheme.errorContainer,
+                  child: ListTile(
+                    dense: true,
+                    leading: const Icon(Icons.warning_amber),
+                    title: Text(
+                      'Automatic · ${p.waived.map((k) => AgentJobs.actions[k]).join(", ")}',
+                    ),
+                    trailing: TextButton(
+                      onPressed: stopAccess,
+                      child: const Text('Stop access'),
+                    ),
+                  ),
+                ),
+              if (v != null)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 4, 12, 10),
+                  child: Column(
+                    children: [
+                      Text(
+                        '${v.model} · ${v.builtin ? (v.base.scheme == 'gguf' ? 'On device' : 'Apple') : v.base.host} · ${p == null ? "MCP off" : "${p.workspaces.length} ${p.workspaces.length == 1 ? 'workspace' : 'workspaces'}"}${p == null || p.waived.isEmpty ? "" : " · Automatic actions"}',
+                        style: small,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      Row(
+                        children: [
+                          ExamplePrompts(
+                            p,
+                            linked: inherited,
+                            onChoose: busy
+                                ? null
+                                : (prompt) {
+                                    if (access != p || !allowed) return;
+                                    final prior = input.text.trimRight();
+                                    final next = prior.isEmpty
+                                        ? prompt
+                                        : '$prior\n$prompt';
+                                    if (next.length > 16000) {
+                                      notice(
+                                        context,
+                                        'Shorten the message before adding an example.',
+                                      );
+                                      return;
+                                    }
+                                    input.value = TextEditingValue(
+                                      text: next,
+                                      selection: TextSelection.collapsed(
+                                        offset: next.length,
+                                      ),
+                                    );
+                                    composerFocus.requestFocus();
+                                    setState(() {});
+                                  },
+                          ),
+                          Expanded(
+                            child: Focus(
+                              canRequestFocus: false,
+                              onKeyEvent: desktopComposer ? composerKey : null,
+                              child: TextField(
+                                controller: input,
+                                focusNode: composerFocus,
+                                onChanged: (_) {
+                                  if (failedPrompt != null) {
+                                    setState(() {});
+                                  }
+                                },
+                                minLines: 1,
+                                maxLines: 4,
+                                maxLength: 16000,
+                                enabled: desktopComposer || !busy,
+                                readOnly: busy,
+                                decoration: const InputDecoration(
+                                  hintText: 'Message the assistant',
+                                  counterText: '',
+                                ),
                               ),
                             ),
-                      ],
+                          ),
+                          IconButton.filled(
+                            tooltip: busy ? 'Stop response' : 'Send',
+                            onPressed: busy
+                                ? () {
+                                    setState(() {
+                                      endPending();
+                                      epoch++;
+                                      profile?.release();
+                                      engines.remove(history.current);
+                                      busy = false;
+                                    });
+                                    addLine(
+                                      'Stopped',
+                                      'No further calls. Submitted actions cannot be undone.',
+                                    );
+                                  }
+                                : send,
+                            icon: Icon(busy ? Icons.stop : Icons.send),
+                          ),
+                        ],
+                      ),
                     ],
                   ),
                 ),
-                if (busy) const LinearProgressIndicator(),
-                if (error != null) Text(error!, style: small),
-                if (p != null && p.waived.isNotEmpty)
-                  Material(
-                    color: Theme.of(context).colorScheme.errorContainer,
-                    child: ListTile(
-                      dense: true,
-                      leading: const Icon(Icons.warning_amber),
-                      title: Text(
-                        'Automatic · ${p.waived.map((k) => AgentJobs.actions[k]).join(", ")}',
-                      ),
-                      trailing: TextButton(
-                        onPressed: stopAccess,
-                        child: const Text('Stop access'),
-                      ),
-                    ),
-                  ),
-                if (v != null)
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(12, 4, 12, 10),
-                    child: Column(
-                      children: [
-                        Text(
-                          '${v.model} · ${v.builtin ? (v.base.scheme == 'gguf' ? 'On device' : 'Apple') : v.base.host} · ${p == null ? "MCP off" : "${p.workspaces.length} ${p.workspaces.length == 1 ? 'workspace' : 'workspaces'}"}${p == null || p.waived.isEmpty ? "" : " · Automatic actions"}',
-                          style: small,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        Row(
-                          children: [
-                            ExamplePrompts(
-                              p,
-                              linked: inherited,
-                              onChoose: busy
-                                  ? null
-                                  : (prompt) {
-                                      if (access != p || !allowed) return;
-                                      final prior = input.text.trimRight();
-                                      final next = prior.isEmpty
-                                          ? prompt
-                                          : '$prior\n$prompt';
-                                      if (next.length > 16000) {
-                                        notice(
-                                          context,
-                                          'Shorten the message before adding an example.',
-                                        );
-                                        return;
-                                      }
-                                      input.value = TextEditingValue(
-                                        text: next,
-                                        selection: TextSelection.collapsed(
-                                          offset: next.length,
-                                        ),
-                                      );
-                                      composerFocus.requestFocus();
-                                      setState(() {});
-                                    },
-                            ),
-                            Expanded(
-                              child: Focus(
-                                canRequestFocus: false,
-                                onKeyEvent: desktopComposer
-                                    ? composerKey
-                                    : null,
-                                child: TextField(
-                                  controller: input,
-                                  focusNode: composerFocus,
-                                  onChanged: (_) {
-                                    if (failedPrompt != null) setState(() {});
-                                  },
-                                  minLines: 1,
-                                  maxLines: 4,
-                                  maxLength: 16000,
-                                  enabled: desktopComposer || !busy,
-                                  readOnly: busy,
-                                  decoration: const InputDecoration(
-                                    hintText: 'Message the assistant',
-                                    counterText: '',
-                                  ),
-                                ),
-                              ),
-                            ),
-                            IconButton.filled(
-                              tooltip: busy ? 'Stop response' : 'Send',
-                              onPressed: busy
-                                  ? () {
-                                      setState(() {
-                                        endPending();
-                                        epoch++;
-                                        profile?.release();
-                                        engine = null;
-                                        busy = false;
-                                      });
-                                      addLine(
-                                        'Stopped',
-                                        'No further calls. Submitted actions cannot be undone.',
-                                      );
-                                    }
-                                  : send,
-                              icon: Icon(busy ? Icons.stop : Icons.send),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-              ],
-            ),
+            ],
           ),
         ),
       ),

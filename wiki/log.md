@@ -2,6 +2,10 @@
 
 ## 2026-12-28
 
+* Made [MCP access](chat.md) common to all Assistant chats for the configured lifetime. Kept separate model contexts, shared action tracking and global revocation. Checked tool parity and message isolation with a fixture model and reran the [host suite and macOS audit](state.md).
+
+* Added [New chat and Recent chats](chat.md), session drafts, rename and confirmed deletion. Migrated opt-in secure history to separate conversations and isolated model contexts. Verified with [host fixtures and a macOS build](state.md).
+
 * Published [2.1.5](state.md) for all five platforms, verified eight release digests, launched macOS build 25 and uploaded TestFlight build 2612.28.8. Completed export compliance. Verified Testing in both internal groups and Waiting for Review in both external groups, including the public beta. Automatic tester notifications enabled.
 
 * Cleaned outer final-answer tags from Markdown replies and follow-up history. Added workspace-scoped [job card details](chat.md) from the current read, keeping local metadata separate from model inputs.

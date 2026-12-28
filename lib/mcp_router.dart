@@ -7,6 +7,7 @@ AgentProjects buildMcpRouter(
   DeviceAlerts? device,
   ValueChanged<Json>? onGrantPreview,
   AgentProjects? linked,
+  bool inherited = false,
   required bool details,
   required bool launches,
   required bool stops,
@@ -22,7 +23,7 @@ AgentProjects buildMcpRouter(
     selected,
     linked: linked,
     read: data.read,
-    checkMount: !assistant || linked != null || !details || !launches
+    checkMount: !assistant || inherited || !details || !launches
         ? null
         : (id, args) async {
             final source = projectScope(args['sourceProjectId']) ?? '';
@@ -58,7 +59,7 @@ AgentProjects buildMcpRouter(
               };
             }
           },
-    inspectData: !assistant || linked != null || !details
+    inspectData: !assistant || inherited || !details
         ? null
         : (id, args) async {
             if (args['section'] != 'notices') return data.inspect(id, args);
