@@ -2,6 +2,8 @@
 
 ## 2026-12-28
 
+* Published 2.1.1 on GitHub, verified all assets, installed build 18 on macOS and uploaded build 2612.28.1 for TestFlight. See [release evidence](state.md).
+
 * Consolidated embedded tmux session selection and command copying on SSH login. Retained reconnect and external handoffs. Verified 236 fixture tests, analysis and a local macOS release build.
 
 ## 2026-12-27
