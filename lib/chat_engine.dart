@@ -6,6 +6,17 @@ import 'cloud.dart';
 
 part 'chat_reports.dart';
 
+// Strip only a model envelope around the entire reply. Tags inside Markdown
+// examples, quoted prose, user messages and tool payloads are literal text.
+String assistantText(String text) {
+  final answer = text.trim();
+  const open = '<final_answer>', close = '</final_answer>';
+  if (answer.startsWith(open) && answer.endsWith(close)) {
+    return answer.substring(open.length, answer.length - close.length).trim();
+  }
+  return answer;
+}
+
 typedef CompleteChat = Future<Json> Function(Json request);
 
 /// OpenAI function calls are adapted to the same MCP session dispatcher as
@@ -102,7 +113,11 @@ class ChatEngine {
     }
   }
 
-  Future<Json> invoke(String name, Json arguments) async {
+  Future<Json> invoke(
+    String name,
+    Json arguments, {
+    void Function(String, AgentView)? onLocalJobs,
+  }) async {
     check();
     if (router == null) throw Problem('MCP is off.');
     final result = await router!.handle(
@@ -114,6 +129,7 @@ class ChatEngine {
       },
       session,
       active,
+      onLocalJobs: onLocalJobs,
     );
     check();
     final body = result?['result'];
@@ -128,12 +144,16 @@ class ChatEngine {
   }
 
   // Local presentation only. Never interpret assistant prose as a tool result.
-  void _publish(String tool, Json data) {
+  void _publish(
+    String tool,
+    Json data, [
+    Map<String, AgentView> views = const {},
+  ]) {
     if (onResult == null || data.containsKey('error')) return;
     if (tool == AgentProjects.allJobs) {
       for (final scope in rows(data['workspaces'])) {
         report(clean(_readReport('ucloud_jobs', scope)));
-        _publish('ucloud_jobs', scope);
+        _publish('ucloud_jobs', scope, views);
       }
       return;
     }
@@ -162,6 +182,19 @@ class ChatEngine {
       ..remove('duplicatePaths');
     if (data['duplicatePaths'] is List) {
       snapshot['duplicateCount'] = (data['duplicatePaths'] as List).length;
+    }
+    // Match only the rows returned by the tool. Job names and machine
+    // details from this read stay local even under a Basic data grant.
+    final view = views[data['projectId']];
+    if (tool == 'ucloud_jobs' && view != null) {
+      final byId = {
+        for (final j in rows(view.read(tool, details: true)['jobs']))
+          if (j['id'] is String) j['id']: j,
+      };
+      snapshot['jobs'] = [
+        for (final j in rows(data['jobs'])) byId[j['id']] ?? j,
+      ];
+      snapshot['updatedAt'] = view.updated.toUtc().toIso8601String();
     }
     final encoded = jsonEncode(snapshot);
     if (encoded.length <= 80000 && clean(encoded) == encoded) {
@@ -304,7 +337,7 @@ class ChatEngine {
           throw Problem('Model response truncated. Try a smaller request.');
         }
         final actions = msg['tool_calls'] as List? ?? [];
-        var content = clean((msg['content'] as String? ?? '').trim());
+        var content = clean(assistantText(msg['content'] as String? ?? ''));
         if (actions.isEmpty) {
           if (content.isEmpty) {
             throw Problem('Empty response. Choose a model with tool calling.');
@@ -392,11 +425,18 @@ class ChatEngine {
               _clarifiedProject != null &&
               a.args['projectId'] == _clarifiedProject;
           if (drafting && ready) attemptedWrite = true;
+          final views = <String, AgentView>{};
           var data = drafting && !ready
               ? <String, dynamic>{
                   'error': 'Read the grant brief, ask questions and wait for the user to respond first.',
                 }
-              : await invoke(a.name, a.args);
+              : await invoke(
+                  a.name,
+                  a.args,
+                  onLocalJobs: onResult == null
+                      ? null
+                      : (id, view) => views[id] = view,
+                );
           if (a.name == AgentProjects.editAlert) {
             _evidence = [];
             final receipt = clean(
@@ -472,7 +512,7 @@ class ChatEngine {
             }
             report(summary);
           }
-          _publish(a.name, data);
+          _publish(a.name, data, views);
           final result = clean(jsonEncode(data));
           messages.add({
             'role': 'tool',

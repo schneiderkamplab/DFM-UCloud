@@ -11,6 +11,8 @@ In **Assistant**, configure a model and grant MCP access. Use the lightbulb besi
 
 For lists across projects the assistant can request active jobs in one call. Check individual workspace results for ownership and scope. With more than five approved workspaces, the embedded model looks up workspace names and IDs on demand. If its first response reaches the generation limit, the app discards the entire response and retries once with basic read-only tools. The retry cannot perform writes. This leaves your access settings unchanged. MCP checks each workspace against your grant. Long conversations or large tool results can still exceed the context window.
 
+Active job summaries pair workspace names with up to four IDs. Expand a card for job names, ownership, application, machine, nodes, hardware, queue position and expiry when returned. The client matches these fields by workspace and job ID from the same read. Local display does not grant the model additional access.
+
 Expand a tool call to see its result independently of the model's answer. Open **Tool receipt** for the underlying text summary. The panel shows what the tool returned at that point in the conversation. Expandable calls expose activity and evidence, never private model reasoning.
 
 | Result | What to look for |

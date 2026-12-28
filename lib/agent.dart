@@ -83,6 +83,10 @@ class AgentView {
             'mine': _mine(j),
             'createdBy': _creator(j),
             'application': _scalar(j['specification']?['application']?['name']),
+            if (details)
+              'version': ?_scalar(
+                j['specification']?['application']?['version'],
+              ),
           },
       ],
     },

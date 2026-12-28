@@ -15,10 +15,10 @@ void main() {
               child: SizedBox(
                 width: 310,
                 child: AssistantReply(
-                  '**Running**\n\n- One\n- Two\n\n```sh\necho ok\n```\n\n'
+                  '<final_answer> **Running**\n\n- One\n- Two\n\n```sh\necho ok\n```\n\n'
                   '| Job | Count |\n|---|---|\n| Test | 2 |\n\n'
                   '![chart](https://example.invalid/chart.png)\n\n'
-                  '[Details](https://example.invalid/job)',
+                  '[Details](https://example.invalid/job) </final_answer>',
                 ),
               ),
             ),
@@ -26,6 +26,10 @@ void main() {
         ),
       );
       await t.pumpAndSettle();
+      expect(
+        find.textContaining('final_answer', findRichText: true),
+        findsNothing,
+      );
       expect(find.byType(SelectionArea), findsOneWidget);
       expect(find.text('Running', findRichText: true), findsOneWidget);
       expect(

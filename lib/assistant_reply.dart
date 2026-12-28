@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 
+import 'chat_engine.dart';
+
 /// Render model output as untrusted text. Never fetch images or launch links.
 class AssistantReply extends StatelessWidget {
   const AssistantReply(this.text, {super.key});
@@ -13,7 +15,7 @@ class AssistantReply extends StatelessWidget {
     final styles = MarkdownStyleSheet.fromTheme(theme);
     return SelectionArea(
       child: MarkdownBody(
-        data: text,
+        data: assistantText(text),
         styleSheet: styles.copyWith(
           code: styles.code?.copyWith(fontSize: 13),
           codeblockDecoration: BoxDecoration(

@@ -53,6 +53,15 @@ class ChatToolTile extends StatelessWidget {
         ? first
         : [
             ?scope,
+            if (r.tool == 'ucloud_jobs' &&
+                scope != null &&
+                rows(r.data['jobs']).isNotEmpty)
+              [
+                for (final job in rows(r.data['jobs']).take(4))
+                  if (job['id'] != null) '#${job["id"]}',
+                if (rows(r.data['jobs']).length > 4)
+                  '+${rows(r.data["jobs"]).length - 4} more',
+              ].join(', '),
             if (r.tool == AgentProjects.counts)
               rows(r.data['workspaces']).length == 1
                   ? '1 workspace'
@@ -159,22 +168,50 @@ class _ResultBody extends StatelessWidget {
   Widget jobCard(Json j) {
     final app = j['application'];
     final product = j['product'];
-    final name = j['name'] ?? (app is Map ? app['name'] : app) ?? 'Job';
+    final title = j['name']?.toString().trim() ?? '';
+    final application = app is Map ? app['name'] : app;
+    final version = app is Map ? app['version'] : j['version'];
+    final hardware = j['perNode'];
+    final specs = <String>[
+      if (hardware is Map) ...[
+        if (hardware['cpu'] != null) '${hardware["cpu"]} CPU',
+        if (hardware['gpu'] is num && hardware['gpu'] > 0)
+          '${hardware["gpu"]} × ${hardware["gpuModel"] ?? "GPU"}',
+        if (hardware['memoryInGigs'] != null)
+          '${hardware["memoryInGigs"]} GB RAM',
+      ],
+    ];
+    final identity = [
+      if (j['mine'] == true)
+        'You'
+      else if (j['createdBy'] != null)
+        j['createdBy'],
+      if (application != null &&
+          (application != title || version != null) &&
+          (title.isNotEmpty || version != null))
+        [application, ?version].join(' '),
+      if (j['queuePosition'] != null) 'Queue #${j['queuePosition']}',
+    ].join(' · ');
+    final machine = [
+      if (product is Map) ?product['provider'],
+      if (product is Map) ?product['id'],
+      if (j['replicas'] != null)
+        j['replicas'] == 1 ? '1 node' : '${j['replicas']} nodes',
+    ].join(' · ');
+    final expiry = j['expiresAt'];
     return block([
-      Text('$name', style: strong),
-      Text(
-        [
-          if (j['mine'] == true)
-            'You'
-          else if (j['createdBy'] != null)
-            j['createdBy'],
-          if (product is Map) product['id'],
-          if (j['replicas'] != null)
-            j['replicas'] == 1 ? '1 node' : '${j['replicas']} nodes',
-          if (j['queuePosition'] != null) 'Queue #${j['queuePosition']}',
-        ].whereType<String>().join(' · '),
-        style: small,
-      ),
+      Text(title.isEmpty ? '${application ?? "Job"}' : title, style: strong),
+      if (identity.isNotEmpty) Text(identity, style: small),
+      if (machine.isNotEmpty) Text(machine, style: small),
+      if (specs.isNotEmpty) Text('${specs.join(" · ")} per node', style: small),
+      if (j['state'] == 'RUNNING' &&
+          expiry is int &&
+          expiry > 0 &&
+          expiry <= 8640000000000000)
+        Text(
+          'Ends ${DateTime.fromMillisecondsSinceEpoch(expiry).toString().split(".").first} local time',
+          style: small,
+        ),
       Wrap(
         alignment: WrapAlignment.spaceBetween,
         crossAxisAlignment: WrapCrossAlignment.center,

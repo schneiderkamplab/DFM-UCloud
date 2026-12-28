@@ -115,11 +115,28 @@ void resultTests({bool native = false}) {
             (i) => {
               'id': '$i',
               'name': 'Training $i',
+              if (i == 0) ...{
+                'application': 'Ubuntu',
+                'version': '1.0',
+                'replicas': 2,
+                'product': {'provider': 'lab', 'id': 'large'},
+                'perNode': {'gpu': 2, 'gpuModel': 'H100', 'memoryInGigs': 64},
+              },
               'state': 'RUNNING',
               'mine': true,
             },
           ),
         }),
+      );
+      expect(
+        find.textContaining('Lab · #0, #1, #2, #3, +2 more'),
+        findsOneWidget,
+      );
+      expect(find.text('You · Ubuntu 1.0'), findsOneWidget);
+      expect(find.text('lab · large · 2 nodes'), findsOneWidget);
+      expect(
+        find.textContaining('2 × H100 · 64 GB RAM per node'),
+        findsOneWidget,
       );
       expect(find.text('Training 5'), findsNothing);
       await tap(find.textContaining('Show more'));

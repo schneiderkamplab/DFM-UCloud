@@ -2,6 +2,8 @@
 
 ## 2026-12-28
 
+* Cleaned outer final-answer tags from Markdown replies and follow-up history. Added workspace-scoped [job card details](chat.md) from the current read, keeping local metadata separate from model inputs.
+
 * Reduced workspace context for embedded models and added one [read-only retry](chat.md) on first-generation truncation. Verified the [macOS candidate](state.md) with synthetic and user-authorized read-only checks.
 
 * Fixed local context overflow with 18 fixture workspaces. Added [filtered cross-workspace job lists](agents.md) and tested the on-device LFM assistant twice with the same synthetic job request.

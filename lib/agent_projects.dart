@@ -116,8 +116,9 @@ class AgentProjects {
   Future<ObjectMap?> handle(
     ObjectMap msg,
     String? session,
-    bool Function() active,
-  ) async {
+    bool Function() active, {
+    void Function(String, AgentView)? onLocalJobs,
+  }) async {
     final method = msg['method'],
         id = msg['id'],
         params = msg['params'] ?? <String, dynamic>{};
@@ -212,7 +213,10 @@ class AgentProjects {
                       (state == null || j['state'] == state),
                 )
                 .toList();
-            if (jobs.isNotEmpty) results.add({...label, 'jobs': jobs});
+            if (jobs.isNotEmpty) {
+              onLocalJobs?.call(scope, view);
+              results.add({...label, 'jobs': jobs});
+            }
             continue;
           }
           final values = view.jobCounts;
@@ -410,6 +414,7 @@ class AgentProjects {
       final view = await read(target, tool);
       if (!active() || !known(session)) return deny('Inactive session.');
       if (conflict()) return deny('Request belongs to a different workspace.');
+      if (tool == 'ucloud_jobs') onLocalJobs?.call(target, view);
       final result = AgentView.tools.containsKey(tool)
           ? view.read(tool, details: jobs.details)
           : jobs.call(tool, args, view);

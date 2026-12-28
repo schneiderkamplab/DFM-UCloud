@@ -102,6 +102,75 @@ class _Cloud extends Cloud {
 }
 
 void main() {
+  test(
+    'Local cards retain scoped job names without expanding basic model access',
+    () async {
+      final shown = <Json>[];
+      final router = AgentProjects(
+        const {'a': 'Lab', 'b': 'Team'},
+        read: (id, _) async => AgentView(
+          id,
+          true,
+          [
+            Preview.job('42', 'Private title $id', 'Ubuntu', 'RUNNING'),
+            Preview.job('43', 'Excluded', 'Ubuntu', 'IN_QUEUE'),
+          ],
+          [],
+          DateTime.utc(2026),
+        ),
+        availability: (_, _) async => {},
+        machines: (_) async => [],
+        create: (_) => AgentJobs(),
+      );
+      var calls = 0;
+      final chat = ChatEngine(
+        router,
+        'fixture',
+        (payload) async {
+          expect(jsonEncode(payload), isNot(contains('Private title')));
+          if (++calls == 1) {
+            return response('', [
+              tool(AgentProjects.allJobs, {'state': 'RUNNING'}),
+            ]);
+          }
+          return response('Done');
+        },
+        () => true,
+        (_) {},
+        onResult: (_, data) => shown.add(data),
+      );
+      await chat.send('List active jobs');
+      await chat.send('Thanks');
+      expect(shown.map((d) => rows(d['jobs']).single['name']), [
+        'Private title a',
+        'Private title b',
+      ]);
+      expect(shown.first['updatedAt'], isNotNull);
+    },
+  );
+
+  test(
+    'Outer answer tags are removed before follow-ups, examples stay literal',
+    () async {
+      const example = '```xml\n<final_answer>demo</final_answer>\n```';
+      var calls = 0;
+      final chat = ChatEngine(
+        null,
+        'fixture',
+        (payload) async {
+          if (++calls == 1) {
+            return response(' <final_answer>\n**Done**\n</final_answer> ');
+          }
+          expect(payload['messages'][2]['content'], '**Done**');
+          return response(example);
+        },
+        () => true,
+        (_) {},
+      );
+      expect(await chat.send('Check'), '**Done**');
+      expect(await chat.send('Example'), example);
+    },
+  );
   for (final forbidden in [false, true]) {
     test(
       'Truncated local batch gets one read-only retry (blocked write: $forbidden)',
