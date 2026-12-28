@@ -65,7 +65,8 @@ Future<void> main() async {
       (v) => v['name'],
     );
     check(
-      names.length == 7 &&
+      names.length == 8 &&
+          names.contains(AgentProjects.counts) &&
           !names.contains(AgentJobs.start) &&
           names.contains(AgentProjects.capacity),
     );

@@ -88,6 +88,7 @@ class ProjectData {
       wallets,
       DateTime.now(),
       connections: connections,
+      viewer: api.user,
     );
   }
 

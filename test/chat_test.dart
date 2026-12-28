@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:ucloud_app/agent.dart';
@@ -140,6 +141,104 @@ void main() {
       expect(await ChatProfile.load('second'), isNull);
       await ChatProfile.forget('first');
       expect(await ChatProfile.load('first'), isNull);
+    },
+  );
+  test('Cross-workspace counts distinguish owner, queue, missing data and revocation', () async {
+    var active = true;
+    final calls = <String>[];
+    String? failure, revoke;
+    final router = AgentProjects(
+      const {'personal': 'Personal', 'a': 'Alpha', 'b': 'Beta'},
+      read: (id, tool) async {
+        calls.add(id);
+        expect(tool, 'ucloud_jobs');
+        if (id == failure) throw Problem('offline');
+        if (id == revoke) active = false;
+        return AgentView(
+          id,
+          true,
+          [
+            if (id == 'personal')
+              Preview.job('41', 'Example', 'Ubuntu', 'IN_QUEUE'),
+            if (id == 'a') Preview.job('23', 'Example', 'Ubuntu', 'RUNNING'),
+            if (id == 'b') Preview.job('42', 'Example', 'Ubuntu', 'RUNNING'),
+          ],
+          [],
+          DateTime.utc(2026),
+          viewer: 'alex',
+        );
+      },
+      availability: (_, _) async => {},
+      machines: (_) async => [],
+      create: (_) => AgentJobs(),
+    );
+    final chat = ChatEngine(
+      router,
+      'model',
+      (_) async => response(''),
+      () => active,
+      (_) {},
+    );
+    final all = await chat.invoke(AgentProjects.counts, {});
+    expect(all['totals'], {
+      'running': 2,
+      'runningMine': 1,
+      'queued': 1,
+      'queuedMine': 1,
+    });
+    expect(all['workspaces'], hasLength(3));
+    expect(calls, ['personal', 'a', 'b']);
+    expect(router.selected(chat.session), 'personal');
+    expect(jsonEncode(all), isNot(contains('alex')));
+    final job = (await chat.invoke('ucloud_jobs', {
+      'projectId': 'a',
+    }))['jobs'].single;
+    expect(job['createdBy'], 'Nora');
+    expect(job['mine'], false);
+    failure = 'a';
+    final partial = await chat.invoke(AgentProjects.counts, {});
+    expect(partial['complete'], false);
+    expect(partial['totals'], isNull);
+    expect(partial['workspaces'][1]['error'], 'Unavailable');
+    expect(partial['workspaces'][2]['runningMine'], 1);
+    calls.clear();
+    revoke = 'personal';
+    await expectLater(
+      chat.invoke(AgentProjects.counts, {}),
+      throwsA(isA<Problem>()),
+    );
+    expect(calls, ['personal']);
+  });
+
+  test(
+    'A follow-up sees approved names and the last read result only',
+    () async {
+      int turn = 0;
+      final chat = ChatEngine(
+        fixture(),
+        'model',
+        (payload) async {
+          final messages = payload['messages'] as List;
+          expect(messages.first['content'], contains('"b":"Second"'));
+          if (turn++ == 0) {
+            return response('', [tool(AgentProjects.counts, {})]);
+          }
+          final results = messages.where((m) => m['role'] == 'tool');
+          if (turn <= 3) {
+            final data = jsonDecode(results.single['content']);
+            expect(data['totals']['running'], 2);
+            expect(data['totals']['runningMine'], isNull);
+          } else {
+            expect(results, isEmpty);
+          }
+          return response('Done');
+        },
+        () => true,
+        (_) {},
+      );
+      await chat.send('Count jobs');
+      await chat.send('And in Second?');
+      await chat.send('Thank you');
     },
   );
   test(
@@ -414,7 +513,33 @@ void main() {
       await tap('Enable access');
       expect(find.text('Personal'), findsOneWidget);
       await t.enterText(find.byType(TextField), 'synthetic');
-      await t.tap(find.byTooltip('Send'));
+      final platform = Theme.of(t.element(find.byType(TextField))).platform;
+      final field = t.widget<TextField>(find.byType(TextField)).controller!;
+      if (platform == TargetPlatform.iOS ||
+          platform == TargetPlatform.android) {
+        await t.sendKeyEvent(LogicalKeyboardKey.enter);
+        expect(field.text, 'synthetic');
+        await t.tap(find.byTooltip('Send'));
+      } else {
+        field.selection = const TextSelection(baseOffset: 3, extentOffset: 5);
+        await t.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+        await t.sendKeyEvent(LogicalKeyboardKey.enter);
+        await t.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+        expect(field.text, 'syn\netic');
+        await t.enterText(find.byType(TextField), 'synthetic');
+        field.value = field.value.copyWith(
+          composing: const TextRange(start: 0, end: 9),
+        );
+        await t.sendKeyEvent(LogicalKeyboardKey.enter);
+        await t.pump();
+        expect(find.text('Remove credentials before sending.'), findsNothing);
+        field.clearComposing();
+        await t.sendKeyEvent(
+          platform == TargetPlatform.macOS
+              ? LogicalKeyboardKey.numpadEnter
+              : LogicalKeyboardKey.enter,
+        );
+      }
       await t.pumpAndSettle();
       expect(find.text('Remove credentials before sending.'), findsOneWidget);
       await tap('Stop access');

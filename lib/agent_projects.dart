@@ -4,9 +4,14 @@ const personalId = 'personal';
 String? projectScope(String id) => id == personalId ? null : id;
 
 class AgentProjects {
-  static const list = 'ucloud_projects',
+  static const brief = 'ucloud_grant_brief',
+      draft = 'ucloud_draft_application',
+      counts = 'ucloud_job_counts',
+      list = 'ucloud_projects',
       select = 'ucloud_select_project',
       capacity = 'ucloud_machine_availability';
+  final Future<ObjectMap> Function(String id)? grantBrief;
+  final Future<ObjectMap> Function(String id, ObjectMap args)? draftGrant;
   final Map<String, String> allowed;
   final Future<AgentView> Function(String id, String tool) read;
   final Future<ObjectMap> Function(String id, ObjectMap args) availability;
@@ -31,6 +36,8 @@ class AgentProjects {
     required this.machines,
     required this.create,
     this.grantForms,
+    this.grantBrief,
+    this.draftGrant,
     this.linked,
   }) : _tickets = linked?._tickets ?? {},
        allowed = Map.unmodifiable(workspaces) {
@@ -95,13 +102,19 @@ class AgentProjects {
         'additionalProperties': false,
       },
       'annotations': {
-        'readOnlyHint': name != select,
+        'readOnlyHint': name != select && name != draft,
         'destructiveHint': false,
         'openWorldHint': false,
       },
     };
     const count = {'type': 'integer', 'minimum': 1, 'maximum': 1000000};
     return [
+      schema(
+        counts,
+        'Count running and queued jobs across ALL approved workspaces, including mine. Returns totals and each workspace separately. Null means unknown.',
+        {},
+        [],
+      ),
       schema(list, 'List shared workspaces and the selected project.', {}, []),
       schema(
         select,
@@ -122,6 +135,24 @@ class AgentProjects {
         },
         ['gpuType', 'gpusPerNode', 'nodes'],
       ),
+      if (grantBrief != null && draftGrant != null) ...[
+        schema(
+          brief,
+          'Read outgoing application examples and eligible forms for one approved workspace. Ask clarifying questions and wait for the user before drafting.',
+          {'projectId': project},
+          ['projectId'],
+        ),
+        schema(
+          draft,
+          'Open an editable draft. The user can save locally or explicitly review and confirm submission. Never retry. Use the giverId, revision, answer indices and resource keys from ucloud_grant_brief. Amounts in display units.',
+          {
+            ...defaults.schema(AgentJobs.apply)['inputSchema']['properties']
+                as ObjectMap,
+            'projectId': project,
+          }..remove('requestId'),
+          ['projectId', 'giverId', 'revision', 'months', 'answers', 'amounts'],
+        ),
+      ],
       ...tools.cast<ObjectMap>(),
     ];
   }
@@ -184,6 +215,43 @@ class AgentProjects {
     if (target is! String || !allowed.containsKey(target)) {
       return deny('Workspace not shared.');
     }
+    if (tool == counts) {
+      if (explicit || args.isNotEmpty) return invalid();
+      final results = <ObjectMap>[];
+      final totals = <String, int?>{};
+      var complete = true;
+      for (final scope in allowed.keys) {
+        if (!active() || !known(session)) return deny('Inactive session.');
+        final label = {'projectId': scope, 'workspace': allowed[scope]};
+        try {
+          final view = await read(scope, 'ucloud_jobs');
+          final values = view.jobCounts;
+          results.add({
+            ...label,
+            ...values,
+            'updatedAt': view.updated.toUtc().toIso8601String(),
+          });
+          for (final entry in values.entries) {
+            totals.update(
+              entry.key,
+              (n) => n == null || entry.value == null
+                  ? null
+                  : n + (entry.value as int),
+              ifAbsent: () => entry.value,
+            );
+          }
+        } catch (_) {
+          complete = false;
+          results.add({...label, 'error': 'Unavailable'});
+        }
+      }
+      if (!active() || !known(session)) return deny('Inactive session.');
+      return answer({
+        'complete': complete,
+        'totals': complete ? totals : null,
+        'workspaces': results,
+      });
+    }
     final context = {'projectId': target, 'workspace': allowed[target]};
     if (tool == select) {
       if (!explicit || args.isNotEmpty) return invalid();
@@ -197,6 +265,26 @@ class AgentProjects {
     }
     final jobs = _jobs(target);
     try {
+      if (tool == brief || tool == draft) {
+        if (!explicit || grantBrief == null || draftGrant == null) {
+          return invalid();
+        }
+        if (tool == brief) {
+          if (args.isNotEmpty) return invalid();
+          final result = await grantBrief!(target);
+          return active() && known(session)
+              ? answer({...context, ...result})
+              : deny('Inactive session.');
+        }
+        if (args.containsKey('requestId') ||
+            !jobs.valid(AgentJobs.apply, {...args, 'requestId': 'draft'})) {
+          return invalid();
+        }
+        final state = await draftGrant!(target, args);
+        return active() && known(session)
+            ? answer({...context, ...state})
+            : deny('Inactive session.');
+      }
       if (tool == capacity) {
         if (!AgentJobs.text(args['gpuType']) ||
             !['nodes', 'gpusPerNode'].every(

@@ -2,6 +2,10 @@
 
 ## 2026-12-28
 
+* Added desktop chat shortcuts, selectable Markdown, scoped job counts and [reviewed application drafting](chat.md). Verified with synthetic data, a local GGUF, 246 tests and a macOS release build. See [current state](state.md).
+
+* Published [2.1.2](state.md) on GitHub, installed and relaunched macOS build 19, and assigned the processed TestFlight build to both internal and external groups.
+
 * Implemented 2.1.2 workflow and appearance updates. Verified the [job and runtime controls](dashboard.md#working-with-jobs) with synthetic data, 240 tests, clean analysis and a local macOS build. See [current state](state.md).
 
 * Published 2.1.1 on GitHub, verified all assets, installed build 18 on macOS and uploaded build 2612.28.1 for TestFlight. See [release evidence](state.md).

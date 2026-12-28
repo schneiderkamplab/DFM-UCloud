@@ -1,6 +1,7 @@
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:file_selector/file_selector.dart' show openFiles, XFile;
 
+import 'assistant_reply.dart';
 import 'sections.dart';
 import 'chat_engine.dart';
 import 'chat_model.dart';
@@ -62,6 +63,7 @@ part 'members.dart';
 part 'allocations.dart';
 part 'grant_application.dart';
 part 'grant_form.dart';
+part 'grant_assistant.dart';
 part 'telemetry.dart';
 part 'stop_job.dart';
 part 'runtime.dart';
@@ -733,7 +735,10 @@ class _HomeState extends State<Home> {
   void submitted(String? scope, JobRequest request, String id) {
     if (!mounted) return;
     board.checked = null;
-    notice(context, '${AgentJobs.actions[request.tool]} · Submitted #$id');
+    notice(
+      context,
+      '${AgentJobs.actions[request.tool] ?? 'Resource application'} · Submitted #$id',
+    );
     if (project == scope || tab == 3) load();
   }
 

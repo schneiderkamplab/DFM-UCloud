@@ -320,7 +320,8 @@ class _AssistantChatState extends State<AssistantChat> {
       launches: jobs.open != null,
       stops: jobs.stopReview != null,
       runtime: jobs.runtimeReview != null,
-      grants: jobs.grantReview != null,
+      grants:
+          false, // Reading past applications requires explicit chat consent.
       waived: jobs.waived,
       lifetime: null,
     ), linked: true);
@@ -347,6 +348,46 @@ class _AssistantChatState extends State<AssistantChat> {
   }
 
   final composerFocus = FocusNode();
+
+  bool get desktopComposer => const {
+    TargetPlatform.macOS,
+    TargetPlatform.windows,
+    TargetPlatform.linux,
+  }.contains(defaultTargetPlatform);
+
+  KeyEventResult composerKey(FocusNode _, KeyEvent event) {
+    final key = event.logicalKey;
+    if (key != LogicalKeyboardKey.enter &&
+        key != LogicalKeyboardKey.numpadEnter) {
+      return KeyEventResult.ignored;
+    }
+    final value = input.value;
+    final keyboard = HardwareKeyboard.instance;
+    if (!value.composing.isCollapsed ||
+        keyboard.isControlPressed ||
+        keyboard.isMetaPressed ||
+        keyboard.isAltPressed) {
+      return KeyEventResult.ignored;
+    }
+    if (event is KeyDownEvent && !busy) {
+      if (keyboard.isShiftPressed) {
+        if (!value.selection.isValid) return KeyEventResult.ignored;
+        Actions.invoke(
+          composerFocus.context!,
+          ReplaceTextIntent(
+            value,
+            '\n',
+            value.selection,
+            SelectionChangedCause.keyboard,
+          ),
+        );
+      } else {
+        unawaited(send());
+      }
+    }
+    return KeyEventResult.handled;
+  }
+
   String? failedPrompt;
   bool retrySafe = false;
 
@@ -406,6 +447,7 @@ class _AssistantChatState extends State<AssistantChat> {
               stops: choice.stops,
               runtime: choice.runtime,
               grants: choice.grants,
+              assistant: true,
               waived: choice.waived,
               live: active,
               onSubmitted: widget.submitted,
@@ -583,7 +625,7 @@ class _AssistantChatState extends State<AssistantChat> {
                                   if (p.launches) 'Start and clone',
                                   if (p.stops) 'Stop',
                                   if (p.runtime) 'Adjust time',
-                                  if (p.grants) 'Applications',
+                                  if (p.grants) 'Application drafts',
                                 ].join(' · '),
                               ),
                               if (p.waived.isNotEmpty)
@@ -660,10 +702,10 @@ class _AssistantChatState extends State<AssistantChat> {
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text(l.role, style: small),
-                                  SelectableText(
-                                    l.text,
-                                    style: l.role == 'MCP' ? small : null,
-                                  ),
+                                  if (l.role == 'Assistant')
+                                    AssistantReply(l.text)
+                                  else
+                                    SelectableText(l.text),
                                   if (i == lines.length - 1 &&
                                       failedPrompt != null)
                                     recovery(),
@@ -705,19 +747,26 @@ class _AssistantChatState extends State<AssistantChat> {
                         Row(
                           children: [
                             Expanded(
-                              child: TextField(
-                                controller: input,
-                                focusNode: composerFocus,
-                                onChanged: (_) {
-                                  if (failedPrompt != null) setState(() {});
-                                },
-                                minLines: 1,
-                                maxLines: 4,
-                                maxLength: 16000,
-                                enabled: !busy,
-                                decoration: const InputDecoration(
-                                  hintText: 'Message the assistant',
-                                  counterText: '',
+                              child: Focus(
+                                canRequestFocus: false,
+                                onKeyEvent: desktopComposer
+                                    ? composerKey
+                                    : null,
+                                child: TextField(
+                                  controller: input,
+                                  focusNode: composerFocus,
+                                  onChanged: (_) {
+                                    if (failedPrompt != null) setState(() {});
+                                  },
+                                  minLines: 1,
+                                  maxLines: 4,
+                                  maxLength: 16000,
+                                  enabled: desktopComposer || !busy,
+                                  readOnly: busy,
+                                  decoration: const InputDecoration(
+                                    hintText: 'Message the assistant',
+                                    counterText: '',
+                                  ),
                                 ),
                               ),
                             ),

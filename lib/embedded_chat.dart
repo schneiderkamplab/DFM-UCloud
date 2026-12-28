@@ -103,6 +103,13 @@ class EmbeddedChat {
   }
 }
 
+// Some GGUF templates leave reasoning delimiters in the final text.
+String _visibleReply(String text) {
+  final end = text.lastIndexOf('</think>');
+  final answer = end < 0 ? text : text.substring(end + '</think>'.length);
+  return answer.split('<think>').first.trim();
+}
+
 Json embeddedCompletion(
   String text,
   List<({String name, Json args})> calls, {
@@ -112,7 +119,7 @@ Json embeddedCompletion(
     {
       'finish_reason': finish ?? 'stop',
       'message': {
-        'content': text,
+        'content': _visibleReply(text),
         if (calls.isNotEmpty)
           'tool_calls': [
             for (final (i, c) in calls.indexed)

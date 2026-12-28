@@ -78,7 +78,7 @@ class _SharingOptionsState extends State<SharingOptions> {
     final actions = {
       if (launches) ...[AgentJobs.start, AgentJobs.clone],
       if (stops) AgentJobs.stop,
-      if (grants) AgentJobs.apply,
+      if (grants && !widget.internal) AgentJobs.apply,
       if (runtime) ...[AgentJobs.extend, AgentJobs.shorten],
     };
     final automatic = waived.intersection(actions);
@@ -151,7 +151,7 @@ class _SharingOptionsState extends State<SharingOptions> {
         _accessCard('Permissions', [
           Text(
             widget.internal
-                ? 'Only this conversation uses the selected tools. No server starts. Tool results go to the model endpoint.'
+                ? 'Only this conversation uses the selected tools. No server starts. Tool results, including job creator usernames, go to the model endpoint.'
                 : _basicRead,
             style: small,
           ),
@@ -183,8 +183,12 @@ class _SharingOptionsState extends State<SharingOptions> {
         ]),
         _accessCard('Resource applications', [
           _permission(
-            'Grant forms and submission',
-            'Read application forms and request resources.',
+            widget.internal
+                ? 'Draft resource applications'
+                : 'Grant forms and submission',
+            widget.internal
+                ? 'Share previous outgoing application answers and current forms with the model in selected workspaces. Submission always requires your review and confirmation.'
+                : 'Read application forms and request resources.',
             grants,
             (v) => grants = v,
           ),
@@ -301,7 +305,7 @@ class _SharingOptionsState extends State<SharingOptions> {
 }
 
 const _basicRead =
-    'Clients with the key can read active job IDs, app names, states, allocations and machine availability in selected workspaces.';
+    'Clients with the key can read active job IDs, creator usernames, app names, states, allocations and machine availability in selected workspaces.';
 String _accessMode(bool launches, bool stops) =>
     launches || stops ? 'Requests require review' : 'Read only';
 

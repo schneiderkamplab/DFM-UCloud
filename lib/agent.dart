@@ -26,12 +26,44 @@ class AgentView {
     this.wallets,
     this.updated, {
     this.connections = const {},
+    this.viewer = '',
   });
   final Map<String, ObjectMap> connections;
 
+  final String viewer;
+
+  String? _creator(ObjectMap job) {
+    final owner = job['owner'];
+    final creator = owner is Map ? owner['createdBy'] : null;
+    return creator is String && creator.isNotEmpty ? creator : null;
+  }
+
+  bool? _mine(ObjectMap job) {
+    final creator = _creator(job);
+    if (creator == null || viewer.isEmpty) return null;
+    return creator == viewer;
+  }
+
+  ObjectMap get jobCounts {
+    int? mine(List<ObjectMap> items) {
+      final flags = items.map(_mine).toList();
+      return flags.contains(null) ? null : flags.where((v) => v == true).length;
+    }
+
+    List<ObjectMap> matching(String state) =>
+        jobs.where((j) => j['status']?['state'] == state).toList();
+    final running = matching('RUNNING'), queued = matching('IN_QUEUE');
+    return {
+      'running': running.length,
+      'runningMine': mine(running),
+      'queued': queued.length,
+      'queuedMine': mine(queued),
+    };
+  }
+
   static const tools = {
     'ucloud_workspace': 'Selected workspace and dashboard refresh time.',
-    'ucloud_jobs': 'Running and queued job IDs, application names and states.',
+    'ucloud_jobs': 'List individual job IDs, creator usernames and applications in ONE workspace. For counts use ucloud_job_counts.',
     'ucloud_allocations':
         'Allocation category, provider, usage and quota in display units.',
   };
@@ -39,16 +71,20 @@ class AgentView {
     'workspace': workspace,
     'demo': demo,
     'updatedAt': updated.toUtc().toIso8601String(),
-    if (name == 'ucloud_jobs')
+    if (name == 'ucloud_jobs') ...{
+      'counts': jobCounts,
       'jobs': [
         for (final j in jobs)
           {
             'id': _scalar(j['id']),
             if (details) 'name': _scalar(j['specification']?['name']),
             'state': _scalar(j['status']?['state']),
+            'mine': _mine(j),
+            'createdBy': _creator(j),
             'application': _scalar(j['specification']?['application']?['name']),
           },
       ],
+    },
     if (name == 'ucloud_allocations')
       'allocations': [
         for (final w in wallets)

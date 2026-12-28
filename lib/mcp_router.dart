@@ -10,6 +10,7 @@ AgentProjects buildMcpRouter(
   required bool stops,
   required bool grants,
   bool runtime = false,
+  bool assistant = false,
   required Set<String> waived,
   required bool Function() live,
   required void Function(String?, JobRequest, String) onSubmitted,
@@ -19,6 +20,48 @@ AgentProjects buildMcpRouter(
     selected,
     linked: linked,
     read: data.read,
+    grantBrief: assistant && grants ? (id) => _grantBrief(api, id) : null,
+    draftGrant: assistant && grants
+        ? (id, args) async {
+            final scope = projectScope(id);
+            bool active() =>
+                context.mounted &&
+                !api.closed &&
+                live() &&
+                selected.containsKey(id);
+            await _checkGrantRole(api, scope);
+            if (!context.mounted ||
+                !active() ||
+                ModalRoute.of(context)?.isCurrent != true) {
+              throw const FormatException();
+            }
+            final proposal = JobRequest(AgentProjects.draft, args);
+            final result = await Navigator.push<String>(
+              context,
+              MaterialPageRoute(
+                builder: (_) => GrantApplication(
+                  api,
+                  scope,
+                  selected[id]!,
+                  active,
+                  proposal: proposal,
+                ),
+              ),
+            );
+            if (proposal.state == 'saved locally') {
+              return {'state': proposal.state};
+            }
+            if (result == null) {
+              return {
+                'state': proposal.state == 'outcome_unknown'
+                    ? 'outcome_unknown'
+                    : 'discarded',
+              };
+            }
+            if (context.mounted) onSubmitted(scope, proposal, result);
+            return {'state': 'submitted', 'applicationId': result};
+          }
+        : null,
     grantForms: (id) async => [
       for (final g in await _grantOptions(api, projectScope(id), agent: true))
         g.schema,
@@ -93,7 +136,7 @@ AgentProjects buildMcpRouter(
         details: details,
         open: launches ? open : null,
         stopReview: stops ? open : null,
-        grantReview: grants ? open : null,
+        grantReview: grants && !assistant ? open : null,
         runtimeReview: runtime ? open : null,
         waived: Set.unmodifiable(waived),
         catalogVisible: true,

@@ -91,6 +91,13 @@ void main() {
       await expectLater(saved.request({}), throwsA(isA<Problem>()));
     },
   );
+  test('Local replies omit thinking markers and unfinished reasoning', () {
+    String content(String value) =>
+        embeddedCompletion(value, [])['choices'][0]['message']['content'];
+    expect(content('<think>draft</think> **Answer**'), '**Answer**');
+    expect(content('</think>Ready'), 'Ready');
+    expect(content('<think>incomplete'), isEmpty);
+  });
   test('Local tool history preserves the name of the requested action', () {
     final msg = embeddedCompletion('', [
       (name: 'ucloud_jobs', args: <String, dynamic>{}),

@@ -5,6 +5,8 @@ description: Source references and protocol boundaries.
 ---
 # Integration notes
 
+Assistant drafting reads outgoing applications through GET grants/v2/browse with SHOW_ALL, includeOutgoingApplications=true and includeIngoingApplications=false. Restrict results to the chosen recipient, accepting newProject only when its assigned projectId matches. Follow up to five pages, using up to three applications and 6,000 characters of text from their current revisions. Exclude comments and old revisions. See the sibling UCloud grants.go and web Grants/index.ts.
+
 Source baseline is `../ucloud-api/ucloud` at `1126a433bd`. Verify production separately. The [UCloud login guide](https://docs.cloud.sdu.dk/guide/login.html) describes WAYF. The user completes institutional SSO and any authenticator prompt. Google account federation is not assumed.
 
 | Feature | Local source and behavior |

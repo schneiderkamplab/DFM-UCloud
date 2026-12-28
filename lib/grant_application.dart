@@ -97,6 +97,37 @@ class _GrantApplicationState extends State<GrantApplication>
     months = data['months'];
   }
 
+  bool get assistantDraft => widget.proposal?.tool == AgentProjects.draft;
+  Future<void> saveProposal() async {
+    if (!assistantDraft || busy || !allowed) return;
+    setState(() => busy = true);
+    try {
+      final target = _EditorDraft(widget.api, widget.project, 'Grant');
+      final previous = await target.read();
+      if (!mounted || !allowed) return;
+      if (previous != null &&
+          !await confirm(
+            context,
+            'Replace saved application draft?',
+            'This replaces the local draft for ${widget.title}. Nothing is sent to UCloud.',
+          )) {
+        return;
+      }
+      if (!mounted || !allowed) return;
+      await target.write(snapshot());
+      widget.proposal!.state = 'saved locally';
+      if (mounted) Navigator.pop(context);
+    } catch (e) {
+      if (mounted) {
+        setState(
+          () => error = e is Problem ? e.text : 'Could not save this draft.',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
   final form = GlobalKey<FormState>();
   late final account = widget.api.user;
   late final now = DateTime.now().toUtc();
@@ -161,7 +192,7 @@ class _GrantApplicationState extends State<GrantApplication>
           : 'Could not load grant forms for this workspace.';
     } finally {
       if (mounted) setState(() => busy = false);
-      if (mounted && widget.proposal?.automatic == true) {
+      if (mounted && (!assistantDraft && widget.proposal?.automatic == true)) {
         WidgetsBinding.instance.addPostFrameCallback((_) async {
           if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
           if (givers != null) await review();
@@ -264,7 +295,7 @@ class _GrantApplicationState extends State<GrantApplication>
       },
     };
     final confirmed =
-        widget.proposal?.automatic == true ||
+        (!assistantDraft && widget.proposal?.automatic == true) ||
         await showDialog<bool>(
               context: context,
               builder: (c) => AlertDialog(
@@ -510,9 +541,22 @@ class _GrantApplicationState extends State<GrantApplication>
               style: small,
             ),
             const SizedBox(height: 6),
-            FilledButton(
-              onPressed: busy || chosen.isEmpty ? null : review,
-              child: Text(busy ? 'Submitting…' : 'Review application'),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                if (assistantDraft)
+                  OutlinedButton(
+                    onPressed: busy || chosen.isEmpty || !allowed
+                        ? null
+                        : saveProposal,
+                    child: const Text('Save local draft'),
+                  ),
+                FilledButton(
+                  onPressed: busy || chosen.isEmpty || !allowed ? null : review,
+                  child: Text(busy ? 'Working…' : 'Review application'),
+                ),
+              ],
             ),
           ],
         ),
@@ -596,7 +640,9 @@ class _GrantApplicationState extends State<GrantApplication>
                                 children: [
                                   if (widget.proposal != null)
                                     SettingNotice(
-                                      'Agent application · ${widget.proposal!.arguments["requestId"]}',
+                                      assistantDraft
+                                          ? 'Assistant draft · Save locally or review before submitting.'
+                                          : 'Agent application · ${widget.proposal!.arguments["requestId"]}',
                                     ),
                                   KeyedSubtree(
                                     key: periodKey,

@@ -24,7 +24,8 @@ Each client starts in the current workspace if shared, otherwise the first appro
 | ucloud_workspace | Selected workspace, demo flag and timestamp |
 | ucloud_machines | Usable compute products and per-node hardware |
 | ucloud_machine_availability | Matching machines, reported capacity, total hardware and workspace queue counts |
-| ucloud_jobs | Running and queued job IDs, application names and states |
+| ucloud_jobs | One workspace with active job IDs, applications, states, creator usernames, ownership and counts |
+| ucloud_job_counts | No arguments. Running and queued counts per shared workspace and totals, including the signed-in user’s counts. Unknown ownership returns null. A failed workspace suppresses totals. |
 | ucloud_allocations | Category, provider, usage, quota and unit |
 
 For example, query ucloud_machine_availability for eight GPUs distributed across two nodes.

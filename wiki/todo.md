@@ -7,6 +7,9 @@ description: Ordered work and acceptance checks.
 
 ## Product roadmap
 
+- [ ] Investigate intermittent striped letters and icons on macOS. Reopening 2.1.2 cleared the issue on one Mac. Reproduce in a disposable session before changing the renderer.
+- [ ] Repeat multi-workspace Assistant checks with different tool permissions and models. Check follow-up scope and compare claims against the actual MCP counts.
+
 - [ ] 2.1.2 device checks — Verify appearance persistence through a cold start, job action wrapping, the time editor with a real phone keyboard, folder Back gestures and tmux credential focus on disposable clients. Use synthetic data.
 
 - [ ] Recheck the [embedded tmux login](dashboard.md#embedded-ssh-on-all-five-platforms) and session restoration on disposable mobile devices with the updated relaunch fixture. Verify focus after choosing New session with the keyboard open.

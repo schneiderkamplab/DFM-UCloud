@@ -5,6 +5,20 @@ description: Configure an inference endpoint, choose billing and control which U
 ---
 # Assistant and MCP permissions
 
+## Draft a resource application (2.1.3)
+
+Open **Configure MCP access** or **Change access**, select the intended workspace and enable **Draft resource applications**. This separately authorizes sharing excerpts from prior outgoing applications with the selected model. Check the provider before enabling. Reusing an external MCP grant does not enable this permission.
+
+Ask in chat, for example “Draft a new resource application for our research project.” Name the project if several are available. The model can check previous applications and the current grant forms, then ask what changed, what resources you need and for how long. It needs your reply before opening an editable application. Check the project, giver, answers, units and dates carefully. Models can omit or misinterpret information.
+
+**Save local draft** keeps the draft on this device for **Apply for resources**. To send instead, choose **Review application** and then **Submit application**. Chat always requires explicit confirmation. An external MCP waiver does not bypass this review.
+
+## Conversation controls
+
+In 2.1.3, **Enter** sends on macOS, Windows and Linux. **Shift+Enter** inserts a line break. Mobile keyboards keep multiline entry. Assistant replies support selectable Markdown. Links show their address and remote images stay unloaded.
+
+The model receives the names and IDs of approved workspaces. Individual job results include creator usernames. A compact read-only tool exchange can accompany the next question in memory. Tool records are excluded from saved history. For job counts, check the MCP result above the reply for running and queued counts and the signed-in user's share. A partial response omits totals. Models can choose the wrong scope or misstate the figures.
+
 After a failed response, **Edit message** restores your prompt. **Retry** is available only when the failed turn attempted no workspace write and the composer is empty. If a write may have run, check the action list before sending anything again.
 
 Open **Assistant** under **Across workspaces** on any of the five clients. Chat works without workspace access. Configure a model first. The selected model receives your messages and any permitted tool results. Do not paste credentials into messages. Messages are kept in memory while this screen is open. The provider may retain the data it receives.

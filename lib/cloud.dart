@@ -418,6 +418,8 @@ class Preview extends Cloud {
   }) async {
     final item = body?['items']?.first;
     switch (path) {
+      case 'grants/v2/browse':
+        return {'items': <Json>[]};
       case 'grants/v2/retrieveGrantGivers':
         const question = {
           'name': 'purpose',

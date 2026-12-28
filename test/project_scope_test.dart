@@ -193,7 +193,7 @@ void main() {
       session,
       () => true,
     );
-    expect(advertised!['result']['tools'], hasLength(11));
+    expect(advertised!['result']['tools'], hasLength(12));
     for (final tool in advertised['result']['tools']) {
       expect(
         (await rpc(tool['name'], {'projectId': 'blocked'}))['denied'],
