@@ -7,7 +7,7 @@ description: Ordered work and acceptance checks.
 
 ## Product roadmap
 
-- [ ] Before releasing 2.1.5, verify the corrected build 24 on all targets and run the new expandable result fixture in the Windows, Linux, Android and macOS native jobs. Check screen reader labels, large text and touch devices with long workspace names, alert edits and multiple GPU ranks.
+- [ ] Verify the expandable result fixture in the hosted macOS native job once a runner is available. Check screen reader labels, large text and touch devices with long workspace names, alert edits and multiple GPU ranks.
 
 - [ ] Verify on-device Gemma memory, first response, cancellation and repeated tool use on physical phones. Test the lightweight choices on constrained devices and check saved model selection on upgrade.
 
