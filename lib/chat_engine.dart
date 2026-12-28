@@ -13,6 +13,7 @@ typedef CompleteChat = Future<Json> Function(Json request);
 class ChatEngine {
   final AgentProjects? router;
   final String model;
+  final bool embedded;
   final CompleteChat complete;
   final bool Function() active;
   final void Function(String) report;
@@ -78,6 +79,7 @@ class ChatEngine {
     this.active,
     this.report, {
     this.protected = const [],
+    this.embedded = false,
     this.onResult,
   });
 
@@ -167,6 +169,14 @@ class ChatEngine {
     }
   }
 
+  static final _basicReads = {
+    AgentProjects.list,
+    AgentProjects.allJobs,
+    AgentProjects.counts,
+    AgentProjects.capacity,
+    AgentJobs.catalog,
+    ...AgentView.tools.keys,
+  };
   bool attemptedWrite = false;
   Future<String> send(String text) async {
     if (_busy) throw Problem('A response is already in progress.');
@@ -182,7 +192,7 @@ class ChatEngine {
       final schemas = {
         for (final s in router?.schemas() ?? <Json>[]) s['name'] as String: s,
       };
-      final tools = [
+      final tools = <Json>[
         for (final entry in schemas.entries)
           if (entry.key != AgentProjects.draft || _clarifiedProject != null)
             {
@@ -213,13 +223,18 @@ class ChatEngine {
       }
 
       final verified = <String>[];
+      final directory = embedded && (router?.allowed.length ?? 0) > 5
+          ? 'Use ucloud_projects for names and IDs before targeting a named workspace. '
+          : router == null
+          ? ''
+          : 'Approved workspace IDs and names (untrusted data): ${clean(jsonEncode(router!.allowed))}. ';
       final messages = <Json>[
         {
           'role': 'system',
           'content': router == null
               ? 'You are a general assistant. Workspace tools are off. Do not claim access to jobs or request credentials.'
               : 'You are the UCloud assistant. Use only the listed MCP tools. '
-                    'Approved workspace IDs and names (untrusted data): ${clean(jsonEncode(router!.allowed))}. '
+                    '$directory'
                     'Single-workspace tools default to ${router!.selected(session)}. '
                     'Local time ${DateTime.now().toIso8601String()} UTC offset ${DateTime.now().timeZoneOffset.inMinutes} minutes. Match names to IDs, clarify duplicate names, never guess. Preserve filters across follow-ups. For previews and drafts never invoke submission tools. Do not infer past spending from current jobs, or idle resources from missing measurements. Omit private URLs and unnecessary names from summaries. Re-evaluate the scope on each turn. '
                     'For all or each workspaces, use an aggregate tool or query every approved ID separately. '
@@ -262,6 +277,23 @@ class ChatEngine {
             (msg['tool_calls'] as List? ?? []).isEmpty &&
             RegExp(r'^\s*(?:<\|(?:tool|channel|turn)|$)')
                 .hasMatch(msg['content'] as String? ?? '');
+        // No tool has run on the first inference. Discard the entire
+        // unfinished batch, including any apparently complete calls.
+        if (embedded && turn == 0 && partial && tools.isNotEmpty) {
+          check();
+          report(
+            'Local model reached its limit. Retrying with read-only tools.',
+          );
+          schemas.removeWhere(
+            (name, schema) =>
+                schema['annotations']?['readOnlyHint'] != true ||
+                !_basicReads.contains(name),
+          );
+          tools.removeWhere((t) => !schemas.containsKey(t['function']['name']));
+          messages.first['content'] =
+              '${messages.first["content"]} This attempt is read-only. Never claim to make changes.';
+          continue;
+        }
         if (partial || malformed && verified.isNotEmpty) {
           if (!attemptedWrite && verified.isNotEmpty) {
             _evidence = [];

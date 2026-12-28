@@ -548,6 +548,7 @@ class _AssistantChatState extends State<AssistantChat> {
           results[lines.length - 1] = ChatResult(tool, data, charts: charts);
         });
       },
+      embedded: model.base.scheme == 'gguf',
       protected: [model.token, if (widget.server != null) widget.server!.token],
     );
     ledger ??= chat.router;

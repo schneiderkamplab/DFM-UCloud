@@ -12,7 +12,7 @@ import 'package:ucloud_app/main.dart';
 import 'package:ucloud_app/cloud.dart';
 
 Json response(String content, [List<Json> actions = const []]) => {
-  'choices': [
+  'choices': <Json>[
     {
       'message': {'content': content, 'tool_calls': actions},
     },
@@ -102,6 +102,75 @@ class _Cloud extends Cloud {
 }
 
 void main() {
+  for (final forbidden in [false, true]) {
+    test(
+      'Truncated local batch gets one read-only retry (blocked write: $forbidden)',
+      () async {
+        var rounds = 0;
+        final write = tool(AgentJobs.start, {
+          'application': 'app',
+          'requestId': 'no',
+        });
+        final chat = ChatEngine(
+          fixture(open: (_) => fail('No writes')),
+          'local',
+          (payload) async {
+            rounds++;
+            final names = (payload['tools'] as List).map(
+              (t) => t['function']['name'],
+            );
+            if (rounds == 1) {
+              expect(names, contains(AgentJobs.start));
+              final incomplete = response('', [write]);
+              incomplete['choices'][0]['finish_reason'] = 'length';
+              return incomplete;
+            }
+            expect(names, isNot(contains(AgentJobs.start)));
+            expect(names, contains(AgentProjects.allJobs));
+            if (rounds == 2) {
+              return response('', [
+                if (forbidden) write else tool(AgentProjects.allJobs, {}),
+              ]);
+            }
+            return response('Done');
+          },
+          () => true,
+          (_) {},
+          embedded: true,
+        );
+        if (forbidden) {
+          await expectLater(
+            chat.send('List active jobs'),
+            throwsA(isA<Problem>()),
+          );
+          expect(rounds, 2);
+        } else {
+          expect(await chat.send('List active jobs'), startsWith('Done'));
+          expect(rounds, 3);
+        }
+        expect(chat.attemptedWrite, false);
+      },
+    );
+  }
+  test('Local truncation recovery stops after one retry', () async {
+    var rounds = 0;
+    final chat = ChatEngine(
+      fixture(),
+      'local',
+      (_) async {
+        rounds++;
+        final incomplete = response('');
+        incomplete['choices'][0]['finish_reason'] = 'length';
+        return incomplete;
+      },
+      () => true,
+      (_) {},
+      embedded: true,
+    );
+    await expectLater(chat.send('List jobs'), throwsA(isA<Problem>()));
+    expect(rounds, 2);
+  });
+
   test('Allowance, tool-capable models and issuance are scoped to project and provider', () async {
     final api = _Cloud();
     addTearDown(api.close);

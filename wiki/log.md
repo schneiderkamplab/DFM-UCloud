@@ -2,6 +2,8 @@
 
 ## 2026-12-28
 
+* Reduced workspace context for embedded models and added one [read-only retry](chat.md) on first-generation truncation. Verified the [macOS candidate](state.md) with synthetic and user-authorized read-only checks.
+
 * Fixed local context overflow with 18 fixture workspaces. Added [filtered cross-workspace job lists](agents.md) and tested the on-device LFM assistant twice with the same synthetic job request.
 
 * Added [bulk workspace selection](agents.md), 24-hour access and all available permissions except stop and cancel as new dialog defaults. Review remains enabled. Made examples visible before MCP setup. Verified filtered selection, access editing and composer behavior with fixtures.
