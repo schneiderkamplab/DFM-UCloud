@@ -164,6 +164,10 @@ class _JobViewState extends State<JobView> {
           }
           widget.connections.updates(payload['updates']);
           metrics.receive(payload, rank);
+          if (metrics.samples.isNotEmpty && payload['log'] != null) {
+            Observations.of(widget.api)
+                .capture(widget.project, id, rank, metrics.samples);
+          }
           setState(() {});
         }
       }

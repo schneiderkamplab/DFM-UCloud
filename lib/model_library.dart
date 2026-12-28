@@ -10,8 +10,9 @@ class ModelLibrary extends StatefulWidget {
 }
 
 class _ModelLibraryState extends State<ModelLibrary> {
-  final repo = TextEditingController(text: defaultRepo);
-  List<ModelFile> files = [], choices = [defaultFile];
+  final repo = TextEditingController();
+  ModelPreset preset = ModelPreset.gemma;
+  List<ModelFile> files = [], choices = [];
   String? error;
   bool working = false;
   ModelDownload? transfer;
@@ -75,10 +76,38 @@ class _ModelLibraryState extends State<ModelLibrary> {
     files = await ModelFile.installed();
     free = await availableBytes();
     if (!mounted) return;
-    widget.onChanged(
-      files.where((f) => f.digest == selected).firstOrNull ??
-          (selected == null ? files.firstOrNull : null),
-    );
+    final match =
+        files
+            .where((f) => f.digest == (selected ?? defaultFile.digest))
+            .firstOrNull ??
+        (selected == null ? files.firstOrNull : null);
+    if (match != null) {
+      chooseInstalled(match);
+    } else {
+      widget.onChanged(null);
+    }
+  }
+
+  void chooseInstalled(ModelFile file) {
+    final source = ModelPreset.forFile(file);
+    if (source == ModelPreset.custom) repo.text = file.repo;
+    setState(() {
+      preset = source;
+      choices = [file];
+      error = null;
+    });
+    widget.onChanged(file);
+  }
+
+  void chooseSource(ModelPreset source) {
+    final item = source.file;
+    final installed = files.where((f) => f.digest == item?.digest).firstOrNull;
+    setState(() {
+      preset = source;
+      choices = [?item];
+      error = null;
+    });
+    widget.onChanged(installed);
   }
 
   Future<void> run(Future<void> Function() work) async {
@@ -128,12 +157,6 @@ class _ModelLibraryState extends State<ModelLibrary> {
   @override
   Widget build(BuildContext context) => Column(
     children: [
-      Text(
-        free == null
-            ? 'Available storage unknown'
-            : '${(free! / 1000000000).toStringAsFixed(1)} GB available on this device',
-        style: small,
-      ),
       if (files.isNotEmpty)
         SettingsSection('On this device', [
           for (final f in files)
@@ -145,9 +168,13 @@ class _ModelLibraryState extends State<ModelLibrary> {
                     ? Icons.check_circle
                     : Icons.circle_outlined,
               ),
-              title: Text(f.label),
-              subtitle: Text(f.repo),
-              onTap: working ? null : () => widget.onChanged(f),
+              title: Text(
+                ModelPreset.forFile(f) == ModelPreset.custom
+                    ? f.name
+                    : ModelPreset.forFile(f).title,
+              ),
+              subtitle: Text('${f.repo} · ${f.sizeLabel}'),
+              onTap: working ? null : () => chooseInstalled(f),
               trailing: IconButton(
                 tooltip: 'Remove download',
                 icon: const Icon(Icons.delete_outline),
@@ -167,47 +194,90 @@ class _ModelLibraryState extends State<ModelLibrary> {
             ),
         ]),
       SettingsSection('Download from Hugging Face', [
-        const Text(
-          'Recommended · LFM2.5 1.2B Thinking, Q4_K_M. For other models, enter a public repository with a single-file chat GGUF. Tool support varies.',
-        ),
-        const SizedBox(height: 12),
-        TextField(
-          controller: repo,
-          enabled: !working,
-          autocorrect: false,
-          enableSuggestions: false,
-          decoration: const InputDecoration(
-            labelText: 'Hugging Face model ID',
-            hintText: 'owner/model-GGUF',
-          ),
-          onChanged: (v) => setState(() {
-            choices = v.trim() == defaultRepo ? [defaultFile] : [];
-            error = null;
-          }),
-        ),
-        Wrap(
-          spacing: 8,
-          children: [
-            OutlinedButton(
-              onPressed: working
-                  ? null
-                  : () => run(() async {
-                      choices = await ModelFile.lookup(repo.text.trim());
-                    }),
-              child: const Text('List files'),
-            ),
-            TextButton(
-              onPressed: working
-                  ? null
-                  : () => setState(() {
-                      repo.text = defaultRepo;
-                      choices = [defaultFile];
-                      error = null;
-                    }),
-              child: const Text('Recommended'),
-            ),
+        DropdownButtonFormField<ModelPreset>(
+          key: ValueKey(preset),
+          initialValue: preset,
+          isExpanded: true,
+          decoration: const InputDecoration(labelText: 'Embedded model'),
+          itemHeight: null,
+          items: [
+            for (final option in ModelPreset.values)
+              DropdownMenuItem(
+                value: option,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(option.title),
+                      if (option.file case final ModelFile file)
+                        Text(
+                          '${option.description} · ${file.sizeLabel}',
+                          style: small,
+                        ),
+                    ],
+                  ),
+                ),
+              ),
           ],
+          selectedItemBuilder: (context) => [
+            for (final option in ModelPreset.values)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Text(option.title, overflow: TextOverflow.ellipsis),
+              ),
+          ],
+          onChanged: working ? null : (v) => chooseSource(v!),
         ),
+        const SizedBox(height: 10),
+        if (preset.file case final ModelFile file) ...[
+          Text(
+            '${preset.description} · Q4_K_M · ${file.sizeLabel}',
+            style: strong,
+          ),
+          Text(file.repo, style: small),
+          if (preset != ModelPreset.gemma)
+            const Text(
+              'Smaller models can miss details or choose the wrong workspace. Check tool results before approving changes.',
+            ),
+        ] else ...[
+          const Text(
+            'Enter a public repository containing a single-file chat GGUF. Tool support varies.',
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: repo,
+            enabled: !working,
+            autocorrect: false,
+            enableSuggestions: false,
+            decoration: const InputDecoration(
+              labelText: 'Hugging Face model ID',
+              hintText: 'owner/model-GGUF',
+            ),
+            onChanged: (_) {
+              setState(() {
+                choices = [];
+                error = null;
+              });
+              widget.onChanged(null);
+            },
+          ),
+          OutlinedButton(
+            onPressed: working
+                ? null
+                : () => run(() async {
+                    choices = await ModelFile.lookup(repo.text.trim());
+                  }),
+            child: const Text('List files'),
+          ),
+        ],
+        if (free != null)
+          Text(
+            '${(free! / 1000000000).toStringAsFixed(1)} GB available on this device',
+            style: small,
+          ),
+        const SizedBox(height: 8),
         if (transfer != null) ...[
           LinearProgressIndicator(value: progress == 1 ? null : progress),
           Text(
@@ -219,13 +289,31 @@ class _ModelLibraryState extends State<ModelLibrary> {
             onPressed: transfer!.cancel,
             child: const Text('Cancel download'),
           ),
-        ] else
+        ] else if (preset.file case final ModelFile item)
+          if (files.any((f) => f.digest == item.digest))
+            const Text('Installed and selected')
+          else if (free != null && free! < item.size)
+            const SettingNotice(
+              'Not enough storage. Free up space or choose a smaller model.',
+              warning: true,
+            )
+          else
+            FilledButton.tonalIcon(
+              onPressed: working ? null : () => run(() => install(item)),
+              icon: const Icon(Icons.download),
+              label: Text('Download ${item.sizeLabel}'),
+            )
+        else
           for (final item in choices)
             ListTile(
               contentPadding: EdgeInsets.zero,
               title: Text(item.label),
               trailing: files.any((f) => f.digest == item.digest)
-                  ? const Icon(Icons.check)
+                  ? IconButton(
+                      tooltip: 'Select installed model',
+                      icon: const Icon(Icons.check_circle_outline),
+                      onPressed: working ? null : () => chooseInstalled(item),
+                    )
                   : IconButton(
                       tooltip: 'Download',
                       icon: const Icon(Icons.download),

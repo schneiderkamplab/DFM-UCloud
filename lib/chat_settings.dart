@@ -170,8 +170,10 @@ class _ModelSettingsState extends State<ModelSettings> {
     final v = destination();
     if (!await confirm(
       context,
-      'Test connection?',
-      'Send “Reply with OK” to ${v.source} · ${v.model}? No conversation or tools are included. Provider charges may apply.',
+      provider == 'gguf' ? 'Test model?' : 'Test connection?',
+      provider == 'gguf' || provider == 'apple'
+          ? 'Ask ${v.model} to reply with “OK” on this device. No conversation or tools are included.'
+          : 'Send “Reply with OK” to ${v.source} · ${v.model}? No conversation or tools are included. Provider charges may apply.',
     )) {
       return;
     }
@@ -182,8 +184,8 @@ class _ModelSettingsState extends State<ModelSettings> {
           {'role': 'user', 'content': 'Reply with OK'},
         ],
       });
-      if (rows(result['choices']).firstOrNull?['message']?['content']
-          is! String) {
+      final reply = rows(result['choices']).firstOrNull?['message']?['content'];
+      if (reply is! String || reply.trim().isEmpty) {
         throw Problem('No text response. Check model compatibility.');
       }
       if (mounted) notice(context, 'Model responded · ${v.source}');
@@ -214,23 +216,9 @@ class _ModelSettingsState extends State<ModelSettings> {
                 padding: const EdgeInsets.all(16),
                 children: [
                   SettingsSection('Choose how to run your assistant', [
-                    if (!widget.api.demo)
-                      const Text(
-                        'UCloud AI · Uses an eligible project allowance.',
-                      ),
-                    Text(
-                      'On device · ${(defaultFile.size / 1000000).ceil()} MB default download. No inference charges.',
-                    ),
-                    if (appleTransport)
-                      Text(
-                        'Apple Intelligence · ${available.isEmpty ? "No supported system model currently available" : "Select on-device or an available cloud model below."}',
-                      ),
-                    const Text(
-                      'OpenAI compatible · Local or remote endpoint. Remote processing may be billable.',
-                    ),
-                    const SizedBox(height: 12),
                     DropdownButtonFormField<String>(
                       initialValue: provider,
+                      decoration: const InputDecoration(labelText: 'Provider'),
                       isExpanded: true,
                       items: [
                         if (!widget.api.demo)
@@ -264,6 +252,15 @@ class _ModelSettingsState extends State<ModelSettings> {
                               selected = null;
                             }),
                     ),
+                    const SizedBox(height: 8),
+                    if (provider == 'api')
+                      const Text(
+                        'Local or remote OpenAI-compatible endpoint. Remote processing may be billable.',
+                      ),
+                    if (provider == 'gguf' && supportsGguf)
+                      const Text(
+                        'Choose a download or use an installed model. No inference charges.',
+                      ),
                     if (provider == 'gguf' && !supportsGguf)
                       const SettingNotice(
                         'Requires a 64-bit device and, on Apple, iOS 16.4 or macOS 14 or newer.',
@@ -276,7 +273,6 @@ class _ModelSettingsState extends State<ModelSettings> {
                         warning: true,
                       ),
                     if (ucloud) ...[
-                      const SizedBox(height: 10),
                       const Text(
                         'Generated tokens bill the selected project. Pasted keys use their own allowance. MCP chooses job destinations separately.',
                       ),
@@ -432,6 +428,8 @@ class _ModelSettingsState extends State<ModelSettings> {
               if (error != null) SettingNotice(error!, warning: true),
               Wrap(
                 alignment: WrapAlignment.center,
+                spacing: 8,
+                runSpacing: 4,
                 children: [
                   OutlinedButton(
                     onPressed:
@@ -442,7 +440,9 @@ class _ModelSettingsState extends State<ModelSettings> {
                                 !available.contains(provider)
                         ? null
                         : () => run(testConnection),
-                    child: const Text('Test connection'),
+                    child: Text(
+                      provider == 'gguf' ? 'Test model' : 'Test connection',
+                    ),
                   ),
                   FilledButton(
                     onPressed:

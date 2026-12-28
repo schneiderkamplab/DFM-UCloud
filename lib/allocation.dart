@@ -111,6 +111,19 @@ String launchImpact(
   if (category['freeToUse'] == true || wallet?.free == true) {
     return 'Free to use';
   }
+  final cost = estimatedCost(product, nodes, seconds);
+  final estimate = cost == null
+      ? null
+      : 'Est. ${Allocation.format(cost)} ${AccountingScale.from(category).label}';
+  final balance = wallet == null || wallet.unknown
+      ? 'Balance unavailable'
+      : '${Allocation.format(wallet.quota! - wallet.usage!)} ${wallet.unit} remaining';
+  return '${estimate ?? "Cost unavailable"} · $balance';
+}
+
+num? estimatedCost(Map<String, dynamic> product, int nodes, int seconds) {
+  final category = product['category'];
+  if (category['freeToUse'] == true) return 0;
   final price = product['price'];
   final fraction = product['fraction'];
   final numerator = fraction?['numerator'] ?? 1,
@@ -122,7 +135,7 @@ String launchImpact(
     'ONCE' => 0,
     _ => null,
   };
-  String? estimate;
+
   if (price is num &&
       price >= 0 &&
       period != null &&
@@ -139,10 +152,7 @@ String launchImpact(
         (period == 0 ? 1 : seconds / period) *
         numerator /
         denominator;
-    estimate = 'Est. ${Allocation.format(cost)} ${scale.label}';
+    if (cost.isFinite) return cost;
   }
-  final balance = wallet == null || wallet.unknown
-      ? 'Balance unavailable'
-      : '${Allocation.format(wallet.quota! - wallet.usage!)} ${wallet.unit} remaining';
-  return '${estimate ?? "Cost unavailable"} · $balance';
+  return null;
 }

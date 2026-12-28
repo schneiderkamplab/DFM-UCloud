@@ -9,20 +9,60 @@ import 'package:path_provider/path_provider.dart';
 import 'apple_transport.dart';
 import 'cloud.dart';
 
-const defaultRepo = 'LiquidAI/LFM2.5-1.2B-Thinking-GGUF';
-const defaultFile = ModelFile(
-  defaultRepo,
-  'LFM2.5-1.2B-Thinking-Q4_K_M.gguf',
-  'b71945805f7d4d87dabd73e26098d44bcad6c35f',
-  '4a1e1824f71091f368137b6966094461019f6af3a5aadd96033bee59fc9eaeea',
-  730899072,
-);
+// Pin each preset to the exact single-file GGUF tested with the embedded engine.
+enum ModelPreset {
+  gemma(
+    'Gemma 4 E2B',
+    'Recommended',
+    ModelFile(
+      'unsloth/gemma-4-E2B-it-GGUF',
+      'gemma-4-E2B-it-Q4_K_M.gguf',
+      '0314792d7f1f7e229411f620751375812bb9faf2',
+      '740185b21d22ceb83a11c3aa62ad5842ef32c70f6096d756bbee85a1e4ec34b8',
+      3106738272,
+    ),
+  ),
+  liquid(
+    'LFM2.5 1.2B Thinking',
+    'Lightweight',
+    ModelFile(
+      'LiquidAI/LFM2.5-1.2B-Thinking-GGUF',
+      'LFM2.5-1.2B-Thinking-Q4_K_M.gguf',
+      'b71945805f7d4d87dabd73e26098d44bcad6c35f',
+      '4a1e1824f71091f368137b6966094461019f6af3a5aadd96033bee59fc9eaeea',
+      730899072,
+    ),
+  ),
+  qwen(
+    'Qwen 3.5 0.8B',
+    'Smallest',
+    ModelFile(
+      'unsloth/Qwen3.5-0.8B-GGUF',
+      'Qwen3.5-0.8B-Q4_K_M.gguf',
+      '6ab461498e2023f6e3c1baea90a8f0fe38ab64d0',
+      'bd258782e35f7f458f8aced1adc053e6e92e89bc735ba3be89d38a06121dc517',
+      532517120,
+    ),
+  ),
+  custom('Custom Hugging Face ID', '', null);
+
+  const ModelPreset(this.title, this.description, this.file);
+  final String title, description;
+  final ModelFile? file;
+  static ModelPreset forFile(ModelFile f) =>
+      values.where((v) => v.file?.digest == f.digest).firstOrNull ?? custom;
+}
+
+final defaultFile = ModelPreset.gemma.file!;
 
 class ModelFile {
   final String repo, name, revision, digest;
   final int size;
   const ModelFile(this.repo, this.name, this.revision, this.digest, this.size);
-  String get label => '$name · ${(size / 1000000).ceil()} MB';
+  String get sizeLabel => size >= 1000000000
+      ? '${(size / 1000000000).toStringAsFixed(2)} GB'
+      : '${(size / 1000000).ceil()} MB';
+  String get label => '$name · $sizeLabel';
   Uri get url => Uri.https('huggingface.co', '/$repo/resolve/$revision/$name');
   Json get json => {
     'repo': repo,

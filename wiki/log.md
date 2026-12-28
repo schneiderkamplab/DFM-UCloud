@@ -2,6 +2,11 @@
 
 ## 2026-12-28
 
+* Made Gemma 4 E2B the [embedded download default](chat.md) in 2.1.4 with lightweight presets and custom IDs. Reviewed narrow and wide layouts, clarified permissions and alert thresholds, and added download cancellation and picker fixtures. Analysis, 260 tests and loopback isolation passed on macOS.
+
+* Added [independent threshold notifications](chat.md) and reviewed local rule tools, scoped retry, observation summaries, job history, service notices, mount checks and price previews. Recorded [two-model fixture results](assistant-scenarios.md), including inaccurate answers. Refined the disposable simulator smoke test to wait for the offline dashboard and scroll to the target.
+* Published and verified [2.1.3](state.md), opened the macOS installation, completed export compliance and assigned all four groups to the processed build. Submitted for external review.
+
 * Added desktop chat shortcuts, selectable Markdown, scoped job counts and [reviewed application drafting](chat.md). Verified with synthetic data, a local GGUF, 246 tests and a macOS release build. See [current state](state.md).
 
 * Published [2.1.2](state.md) on GitHub, installed and relaunched macOS build 19, and assigned the processed TestFlight build to both internal and external groups.

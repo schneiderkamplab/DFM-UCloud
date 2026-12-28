@@ -63,6 +63,14 @@ String servicePeriod(BuildContext context, String period) {
   });
 }
 
+Future<List<ServiceEvent>> loadServiceEvents(RequestClient client) async {
+  final (code, body) = await client
+      .request(Uri.parse(statusUrl), const {}, null)
+      .timeout(const Duration(seconds: 15));
+  if (code != 200) throw const FormatException();
+  return serviceEvents(body);
+}
+
 class ServiceStatus extends StatefulWidget {
   final Future<List<ServiceEvent>> Function()? fetch;
   const ServiceStatus({super.key, this.fetch});
@@ -94,11 +102,7 @@ class _ServiceStatusState extends State<ServiceStatus> {
 
   Future<List<ServiceEvent>> fetch() async {
     client = RequestClient();
-    final (code, body) = await client!
-        .request(Uri.parse(statusUrl), const {}, null)
-        .timeout(const Duration(seconds: 15));
-    if (code != 200) throw const FormatException();
-    return serviceEvents(body);
+    return loadServiceEvents(client!);
   }
 
   Future<void> refresh() async {

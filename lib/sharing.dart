@@ -2,7 +2,7 @@ part of 'main.dart';
 
 class SharingOptions extends StatefulWidget {
   final String title;
-  final bool canSave, internal;
+  final bool canSave, internal, canManageAlerts;
   final Map<String, String> choices;
   final String current;
   const SharingOptions(
@@ -10,6 +10,7 @@ class SharingOptions extends StatefulWidget {
     this.canSave, {
     this.choices = const {},
     this.internal = false,
+    this.canManageAlerts = false,
     this.current = personalId,
     super.key,
   });
@@ -19,6 +20,7 @@ class SharingOptions extends StatefulWidget {
 
 typedef SharingChoice = ({
   Duration? lifetime,
+  bool notifications,
   bool details,
   bool launches,
   bool stops,
@@ -59,7 +61,7 @@ class _SharingOptionsState extends State<SharingOptions> {
 
   int choice = 30;
   String custom = '90', filter = '';
-  bool details = false, launches = false, stops = false;
+  bool notifications = false, details = false, launches = false, stops = false;
   static const choices = {
     15: '15 minutes',
     30: '30 minutes',
@@ -156,15 +158,22 @@ class _SharingOptionsState extends State<SharingOptions> {
             style: small,
           ),
           const Divider(),
+          if (widget.internal && widget.canManageAlerts)
+            _permission(
+              'Threshold alerts',
+              'Inspect local rules and propose changes for your approval.',
+              notifications,
+              (v) => notifications = v,
+            ),
           _permission(
             'Job details and connections',
-            'Includes names, hardware, times, ports, SSH endpoints, public IPs and firewall rules.',
+            'Includes names, hardware, times, ports, SSH endpoints, public IPs and firewall rules.${widget.internal ? ' Also recent jobs, sampled GPU and allocation trends, estimates and service notices.' : ''}',
             details,
             (v) => details = v,
           ),
           _permission(
             'Start and clone requests',
-            'May spend allocation or write to mounted files.',
+            'May spend allocation or write to mounted files.${widget.internal ? ' With job details, allows checking supplied paths across selected workspaces.' : ''}',
             launches,
             (v) => launches = v,
           ),
@@ -269,6 +278,7 @@ class _SharingOptionsState extends State<SharingOptions> {
             onPressed: valid && permitted.isNotEmpty
                 ? () => Navigator.pop<SharingChoice>(context, (
                     lifetime: choice == 0 ? null : Duration(minutes: minutes!),
+                    notifications: notifications,
                     details: details,
                     launches: launches,
                     stops: stops,

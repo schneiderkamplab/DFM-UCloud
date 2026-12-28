@@ -6,6 +6,7 @@ import 'dart:io';
 import 'dart:math';
 
 part 'agent_jobs.dart';
+part 'agent_schemas.dart';
 part 'agent_projects.dart';
 
 typedef ObjectMap = Map<String, dynamic>;
@@ -77,7 +78,7 @@ class AgentView {
         for (final j in jobs)
           {
             'id': _scalar(j['id']),
-            if (details) 'name': _scalar(j['specification']?['name']),
+            if (details) ..._details(j),
             'state': _scalar(j['status']?['state']),
             'mine': _mine(j),
             'createdBy': _creator(j),
@@ -95,6 +96,9 @@ class AgentView {
               'usage': a.usage,
               'unit': a.unit,
               'quota': a.quota,
+              'free': a.free,
+              if (!a.free && !a.unknown) 'remaining': a.quota! - a.usage!,
+              'nextExpiry': ?a.nextExpiry?.toUtc().toIso8601String(),
             },
       ],
   };

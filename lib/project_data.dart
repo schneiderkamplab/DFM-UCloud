@@ -1,4 +1,6 @@
 import 'agent.dart';
+import 'allocation.dart';
+import 'observations.dart';
 import 'cloud.dart';
 import 'availability.dart';
 import 'connections.dart';
@@ -62,6 +64,12 @@ class ProjectData {
       ]);
       visible.addAll(pages.expand((p) => p));
     }
+    if (tool == AgentJobs.clone && details) {
+      final ids = visible.map((j) => j['id']).toSet();
+      visible.addAll(
+        (_recent[id] ?? const <Json>[]).where((j) => !ids.contains(j['id'])),
+      );
+    }
     if (extra) {
       List<Json> ips = [];
       String? unavailable;
@@ -90,6 +98,177 @@ class ProjectData {
       connections: connections,
       viewer: api.user,
     );
+  }
+
+  final _recent = <String, List<Json>>{};
+  Future<Json> inspect(String id, Json args) async {
+    final scope = project(id);
+    if (!details) throw const FormatException();
+    final history = Observations.of(api);
+    switch (args['section']) {
+      case 'past':
+        final page = await api.request(
+          'jobs/browse',
+          project: scope,
+          query: {'itemsPerPage': '50', 'includeProduct': 'true'},
+        );
+        final entries = rows(page['items'])
+            .where(
+              (j) =>
+                  owned(j, scope) &&
+                  j['id'] is String &&
+                  const {
+                    'SUCCESS',
+                    'FAILURE',
+                    'EXPIRED',
+                  }.contains(j['status']?['state']),
+            )
+            .toList();
+        _recent[id] = entries;
+        final view = AgentView(
+          allowed[id]!,
+          api.demo,
+          entries,
+          [],
+          DateTime.now(),
+          viewer: api.user,
+        );
+        return {
+          'jobs': view.read('ucloud_jobs', details: true)['jobs'],
+          'partial': (page['next'] ?? '') != '',
+          'scope':
+              'Recent page only. Job history is not historical accounting.',
+        };
+      case 'gpu':
+        final job = args['jobId'];
+        if (!(await jobs(id, 'RUNNING')).any((j) => j['id'] == job)) {
+          throw const FormatException();
+        }
+        return history.gpu(scope, job, DateTime.now());
+      case 'balances':
+        final view = await read(id, 'ucloud_allocations');
+        final values = view.wallets.map(Allocation.from).toList();
+        history.record(scope, values, view.updated);
+        return {
+          'scope': 'Dashboard observations this login, not a per-user ledger. No historical attribution available. Rates require three samples with stable quota.',
+          'allocations': [
+            for (final a in values)
+              {
+                'provider': a.provider,
+                'category': a.name,
+                'unit': a.unit,
+                'usage': a.usage,
+                'quota': a.quota,
+                'free': a.free,
+                'nextExpiry': ?a.nextExpiry?.toUtc().toIso8601String(),
+                if (!a.unknown && !a.free) ...{
+                  'remaining': a.quota! - a.usage!,
+                  ...history.trend(scope, a),
+                },
+              },
+          ],
+        };
+      case 'prices':
+        int count = args['nodes'] ?? 1;
+        int seconds;
+        Json? target;
+        int? currentExpiry;
+        final jobId = args['jobId'];
+        if (jobId != null) {
+          final j = (await jobs(
+            id,
+            'RUNNING',
+          )).where((j) => j['id'] == jobId).firstOrNull;
+          final expiry = j?['status']?['expiresAt'],
+              nodes = j?['specification']?['replicas'];
+          target = j?['specification']?['product'];
+          if (target == null || expiry is! int || nodes is! int || nodes < 1) {
+            return {
+              'unavailable': 'Running job, product, nodes or expiry unknown',
+            };
+          }
+          final until = DateTime.parse(args['until']).millisecondsSinceEpoch;
+          if (until <= expiry) {
+            return {'extensionSeconds': 0, 'expiryMs': expiry};
+          }
+          currentExpiry = expiry;
+          count = nodes;
+          seconds = ((until - expiry) / 1000).ceil();
+        } else {
+          seconds = (args['hours'] * 3600).ceil();
+        }
+        final copies = args['copies'] ?? 1;
+        final paths = args['outputPaths'] as List?;
+
+        final products = await machines(id);
+        List<Allocation> wallets = [];
+        try {
+          wallets = (await read(
+            id,
+            'ucloud_allocations',
+          )).wallets.map(Allocation.from).toList();
+        } catch (_) {
+          /* Estimates may still be available. */
+        }
+        final quotes = <Json>[];
+        for (final p in products) {
+          final key = machineKey(p);
+          if (target != null &&
+              (target['provider'] != key.$1 ||
+                  target['category'] != key.$2 ||
+                  target['id'] != key.$3)) {
+            continue;
+          }
+          final cost =
+              jobId != null && p['category']['accountingFrequency'] == 'ONCE'
+              ? null
+              : estimatedCost(p, count, seconds);
+          final wallet = wallets
+              .where(
+                (a) =>
+                    a.provider == key.$1 &&
+                    a.name == key.$2 &&
+                    a.unit == AccountingScale.from(p['category']).label,
+              )
+              .firstOrNull;
+          quotes.add({
+            'provider': key.$1,
+            'category': key.$2,
+            'id': key.$3,
+            'gpuCountPerNode': p['gpu'],
+            'gpuModel': p['gpuModel'],
+            'gpuMemoryGBPerDevice': p['gpuMemoryInGigs'],
+            'hostMemoryGB': p['memoryInGigs'],
+            'fractional': (p['fraction']?['denominator'] ?? 1) > 1,
+            'unit': AccountingScale.from(p['category']).label,
+            'estimatedTotal': cost == null ? null : cost * copies,
+            'billingFrequency': p['category']['accountingFrequency'],
+            if (wallet != null && !wallet.free && !wallet.unknown)
+              'remaining': wallet.quota! - wallet.usage!,
+          });
+        }
+        return {
+          'nodes': count,
+          'seconds': seconds,
+          'copies': copies,
+          if (jobId != null) ...{
+            'jobId': jobId,
+            'until': args['until'],
+            'expiryMs': currentExpiry,
+          },
+          if (paths != null) ...{
+            'duplicatePaths': [
+              for (final path in paths.toSet())
+                if (paths.where((p) => p == path).length > 1) path,
+            ],
+            'existingFilesChecked': false,
+          },
+          'products': quotes,
+          'note': 'No capacity guarantee. Host RAM is not GPU memory. Unknown memory cannot establish eligibility.',
+        };
+      default:
+        throw const FormatException();
+    }
   }
 
   Future<List<Json>> machines(String id) => api.list(

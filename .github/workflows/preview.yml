@@ -152,7 +152,7 @@ jobs:
   android-test:
     name: Android emulator
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:
@@ -187,6 +187,9 @@ jobs:
           sed -i '/^disk.dataPartition.size/d' "$ANDROID_AVD_HOME/ucloud.avd/config.ini"
           echo 'disk.dataPartition.size=2048M' >> "$ANDROID_AVD_HOME/ucloud.avd/config.ini"
           emulator -list-avds | grep -Fx ucloud
+          # Compile before boot so Gradle and the emulator do not compete for memory.
+          flutter build apk --debug --target-platform android-x64 --dart-define=UCLOUD_DISPOSABLE_DEVICE=true -t integration_test/platform_test.dart
+          (cd android && bash gradlew --stop)
           adb start-server
           emulator -avd ucloud -no-metrics -partition-size 2048 -cores 2 -port 5554 -no-boot-anim -no-window -no-snapshot -noaudio -gpu swiftshader > "$RUNNER_TEMP/emulator.log" 2>&1 &
           export EMULATOR_PID=$!
@@ -196,4 +199,10 @@ jobs:
             exit 1
           fi
           adb -s emulator-5554 shell input keyevent 82
-          flutter test -d emulator-5554 --dart-define=UCLOUD_DISPOSABLE_DEVICE=true integration_test/platform_test.dart -r expanded
+          adb -s emulator-5554 shell svc power stayon true
+          adb -s emulator-5554 logcat -c
+          if ! timeout 18m flutter test -d emulator-5554 --dart-define=UCLOUD_DISPOSABLE_DEVICE=true integration_test/platform_test.dart -r expanded; then
+            adb -s emulator-5554 logcat -d -b crash -t 60 || true
+            adb -s emulator-5554 shell cat /proc/meminfo | head -8 || true
+            exit 1
+          fi

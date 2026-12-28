@@ -4,14 +4,26 @@ const personalId = 'personal';
 String? projectScope(String id) => id == personalId ? null : id;
 
 class AgentProjects {
-  static const brief = 'ucloud_grant_brief',
+  static const alerts = 'ucloud_alert_rules',
+      editAlert = 'ucloud_change_alert',
+      inspect = 'ucloud_inspect',
+      storage = 'ucloud_check_mount',
+      brief = 'ucloud_grant_brief',
       draft = 'ucloud_draft_application',
       counts = 'ucloud_job_counts',
       list = 'ucloud_projects',
       select = 'ucloud_select_project',
       capacity = 'ucloud_machine_availability';
+  final Future<ObjectMap> Function(String id, ObjectMap args)? checkMount;
   final Future<ObjectMap> Function(String id)? grantBrief;
   final Future<ObjectMap> Function(String id, ObjectMap args)? draftGrant;
+  final Future<ObjectMap> Function(
+    String id,
+    ObjectMap args,
+    bool Function() active,
+  )?
+  rules;
+  final Future<ObjectMap> Function(String id, ObjectMap args)? inspectData;
   final Map<String, String> allowed;
   final Future<AgentView> Function(String id, String tool) read;
   final Future<ObjectMap> Function(String id, ObjectMap args) availability;
@@ -35,6 +47,9 @@ class AgentProjects {
     required this.availability,
     required this.machines,
     required this.create,
+    this.checkMount,
+    this.rules,
+    this.inspectData,
     this.grantForms,
     this.grantBrief,
     this.draftGrant,
@@ -67,95 +82,35 @@ class AgentProjects {
   String selected(String? session) =>
       session == null ? allowed.keys.first : _sessions[session]!;
 
-  List<ObjectMap> schemas() {
-    final tools =
-        dispatch(
-              {'id': 0, 'jsonrpc': '2.0', 'method': 'tools/list'},
-              null,
-              defaults,
-            )!['result']['tools']
-            as List;
-    final project = {
-      'enum': allowed.keys.toList(),
-      'type': 'string',
-      'description': 'Approved project ID from ucloud_projects. Defaults to the current MCP selection.',
-    };
-    for (final tool in tools) {
-      final input = tool['inputSchema'];
-      tool['inputSchema'] = {
-        ...input as ObjectMap,
-        'properties': {...input['properties'] as Map, 'projectId': project},
-      };
+  static bool validQuote(ObjectMap args) {
+    if (args.containsKey('until') || args.containsKey('jobId')) {
+      final until = args['until'];
+      return args.length == 3 &&
+          AgentJobs.text(args['jobId']) &&
+          until is String &&
+          RegExp(r'(Z|[+-]\d{2}:?\d{2})$').hasMatch(until) &&
+          DateTime.tryParse(until) != null;
     }
-    ObjectMap schema(
-      String name,
-      String description,
-      ObjectMap properties,
-      List<String> required,
-    ) => {
-      'name': name,
-      'description': description,
-      'inputSchema': {
-        'type': 'object',
-        'properties': properties,
-        'required': required,
-        'additionalProperties': false,
-      },
-      'annotations': {
-        'readOnlyHint': name != select && name != draft,
-        'destructiveHint': false,
-        'openWorldHint': false,
-      },
-    };
-    const count = {'type': 'integer', 'minimum': 1, 'maximum': 1000000};
-    return [
-      schema(
-        counts,
-        'Count running and queued jobs across ALL approved workspaces, including mine. Returns totals and each workspace separately. Null means unknown.',
-        {},
-        [],
-      ),
-      schema(list, 'List shared workspaces and the selected project.', {}, []),
-      schema(
-        select,
-        'Select an approved project for this MCP session independently of the dashboard.',
-        {'projectId': project},
-        ['projectId'],
-      ),
-      schema(
-        capacity,
-        'Check GPU machine availability and visible queue counts by product and node count. Counts are workspace-local. GPU counts are per node. Set mig=true for slices.',
-        {
-          'projectId': project,
-          'gpuType': _string,
-          'gpusPerNode': count,
-          'nodes': count,
-          'provider': _string,
-          'mig': {'type': 'boolean'},
-        },
-        ['gpuType', 'gpusPerNode', 'nodes'],
-      ),
-      if (grantBrief != null && draftGrant != null) ...[
-        schema(
-          brief,
-          'Read outgoing application examples and eligible forms for one approved workspace. Ask clarifying questions and wait for the user before drafting.',
-          {'projectId': project},
-          ['projectId'],
-        ),
-        schema(
-          draft,
-          'Open an editable draft. The user can save locally or explicitly review and confirm submission. Never retry. Use the giverId, revision, answer indices and resource keys from ucloud_grant_brief. Amounts in display units.',
-          {
-            ...defaults.schema(AgentJobs.apply)['inputSchema']['properties']
-                as ObjectMap,
-            'projectId': project,
-          }..remove('requestId'),
-          ['projectId', 'giverId', 'revision', 'months', 'answers', 'amounts'],
-        ),
-      ],
-      ...tools.cast<ObjectMap>(),
-    ];
+    final paths = args['outputPaths'];
+    final copies = args['copies'] ?? 1;
+    final hours = args['hours'], nodes = args['nodes'] ?? 1;
+    return hours is num &&
+        hours > 0 &&
+        hours <= 87600 &&
+        nodes is int &&
+        nodes > 0 &&
+        nodes <= 1000000 &&
+        copies is int &&
+        copies > 0 &&
+        copies <= 1000000 &&
+        (paths == null ||
+            paths is List &&
+                paths.length <= 100 &&
+                paths.length == copies &&
+                paths.every(AgentJobs.text));
   }
+
+  List<ObjectMap> schemas() => _schemas();
 
   Future<ObjectMap?> handle(
     ObjectMap msg,
@@ -216,11 +171,20 @@ class AgentProjects {
       return deny('Workspace not shared.');
     }
     if (tool == counts) {
-      if (explicit || args.isNotEmpty) return invalid();
+      final subset = args['projectIds'] ?? allowed.keys.toList();
+      if (explicit ||
+          args.keys.any((k) => k != 'projectIds') ||
+          subset is! List ||
+          subset.isEmpty ||
+          subset.length > allowed.length ||
+          subset.toSet().length != subset.length ||
+          !subset.every(allowed.containsKey)) {
+        return invalid();
+      }
       final results = <ObjectMap>[];
       final totals = <String, int?>{};
       var complete = true;
-      for (final scope in allowed.keys) {
+      for (final scope in subset.cast<String>()) {
         if (!active() || !known(session)) return deny('Inactive session.');
         final label = {'projectId': scope, 'workspace': allowed[scope]};
         try {
@@ -229,6 +193,23 @@ class AgentProjects {
           results.add({
             ...label,
             ...values,
+            if (defaults.details) ...{
+              'endingWithinHour': view.jobs.where((j) {
+                final s = j['status'];
+                final expiry = s?['expiresAt'];
+                return s?['state'] == 'RUNNING' &&
+                    expiry is int &&
+                    expiry > view.updated.millisecondsSinceEpoch &&
+                    expiry <= view.updated.millisecondsSinceEpoch + 3600000;
+              }).length,
+              'unknownExpiry': view.jobs
+                  .where(
+                    (j) =>
+                        j['status']?['state'] == 'RUNNING' &&
+                        j['status']?['expiresAt'] is! int,
+                  )
+                  .length,
+            },
             'updatedAt': view.updated.toUtc().toIso8601String(),
           });
           for (final entry in values.entries) {
@@ -242,7 +223,11 @@ class AgentProjects {
           }
         } catch (_) {
           complete = false;
-          results.add({...label, 'error': 'Unavailable'});
+          results.add({
+            ...label,
+            'error': 'Unavailable',
+            'attemptedAt': DateTime.now().toUtc().toIso8601String(),
+          });
         }
       }
       if (!active() || !known(session)) return deny('Inactive session.');
@@ -265,6 +250,73 @@ class AgentProjects {
     }
     final jobs = _jobs(target);
     try {
+      if (tool == storage) {
+        if (!explicit ||
+            checkMount == null ||
+            args.length != 4 ||
+            !allowed.containsKey(args['sourceProjectId']) ||
+            args['readOnly'] is! bool ||
+            !AgentJobs.text(args['provider']) ||
+            args['path'] is! String ||
+            args['path'].length > 1024) {
+          return invalid();
+        }
+        final result = await checkMount!(target, args);
+        return active() && known(session)
+            ? answer({...context, ...result})
+            : deny('Inactive session.');
+      }
+      if (tool == alerts || tool == editAlert || tool == inspect) {
+        if (!explicit) return invalid();
+        bool live() => active() && known(session);
+        if (tool == inspect) {
+          if (inspectData == null) return invalid();
+          if (![
+                'past',
+                'notices',
+                'gpu',
+                'balances',
+                'prices',
+              ].contains(args['section']) ||
+              args.keys.any(
+                (k) => !{
+                  'section',
+                  if (args['section'] == 'gpu') 'jobId',
+                  if (args['section'] == 'prices') ...[
+                    'hours',
+                    'nodes',
+                    'jobId',
+                    'until',
+                    'copies',
+                    'outputPaths',
+                  ],
+                }.contains(k),
+              ) ||
+              args['section'] == 'gpu' && !AgentJobs.text(args['jobId']) ||
+              args['section'] == 'prices' && !validQuote(args)) {
+            return deny(
+              'Use projectId and section. For past, notices or balances omit other fields. For gpu use jobId as a string. For prices use positive hours or a string jobId and until with UTC offset.',
+            );
+          }
+          final result = await inspectData!(target, args);
+          return live()
+              ? answer({
+                  ...context,
+                  ...result,
+                  'section': args['section'],
+                  'checkedAt': DateTime.now().toUtc().toIso8601String(),
+                })
+              : deny('Inactive session.');
+        }
+        if (rules == null ||
+            (tool == alerts ? args.isNotEmpty : !args.containsKey('action'))) {
+          return invalid();
+        }
+        final result = await rules!(target, args, live);
+        return live()
+            ? answer({...context, ...result})
+            : deny('Inactive session.');
+      }
       if (tool == brief || tool == draft) {
         if (!explicit || grantBrief == null || draftGrant == null) {
           return invalid();

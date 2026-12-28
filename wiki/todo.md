@@ -7,8 +7,15 @@ description: Ordered work and acceptance checks.
 
 ## Product roadmap
 
+- [ ] Verify on-device Gemma memory, first response, cancellation and repeated tool use on physical phones. Test the lightweight choices on constrained devices and check saved model selection on upgrade.
+
+- [ ] Investigate Android emulator startup after APK installation. Capture sanitized startup diagnostics on a disposable device. The 2.1.3 release bundle built but the emulator retry lost its Dart VM service before any test ran.
+
+- [ ] Verify device notification delivery, suspension, cold starts, storage unit variants and permission revocation on disposable devices on all five platforms. Keep test credentials and workloads synthetic.
+- [ ] Investigate historical attribution, richer GPU coverage and provider incident matching. Preserve explicit unknowns where the provider supplies no evidence.
+
 - [ ] Investigate intermittent striped letters and icons on macOS. Reopening 2.1.2 cleared the issue on one Mac. Reproduce in a disposable session before changing the renderer.
-- [ ] Repeat multi-workspace Assistant checks with different tool permissions and models. Check follow-up scope and compare claims against the actual MCP counts.
+- [ ] Follow up on [assistant fixture results](assistant-scenarios.md). Improve smaller-model scope reliability, exercise additional models, and compare claims against the actual MCP counts.
 
 - [ ] 2.1.2 device checks — Verify appearance persistence through a cold start, job action wrapping, the time editor with a real phone keyboard, folder Back gestures and tmux credential focus on disposable clients. Use synthetic data.
 

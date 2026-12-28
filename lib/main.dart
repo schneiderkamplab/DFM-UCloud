@@ -10,6 +10,7 @@ import 'system_chat.dart';
 import 'ssh/key_manager.dart';
 import 'apple_transport.dart';
 import 'status.dart';
+import 'observations.dart';
 import 'alerts.dart';
 import 'token_qr.dart';
 import 'connect_device.dart';
@@ -1017,6 +1018,8 @@ class _HomeState extends State<Home> {
       run('Allocations', api.list('accounting/v2/browseWallets', project: p), (
         v,
       ) {
+        Observations.of(api)
+            .record(p, rows(v).map(Allocation.from), DateTime.now());
         balances = rows(v).map(Allocation.from).toList()
           ..sort((a, b) => b.priority.compareTo(a.priority));
         if (!balances.any((item) => item.provider == providerFilter)) {
@@ -1440,7 +1443,12 @@ class _HomeState extends State<Home> {
                         agentSettings();
                       },
                     ),
-                  if (!api.demo) alerts.tile(),
+                  if (!api.demo)
+                    alerts.tile({
+                      if (api.personalAvailable) personalId: 'My workspace',
+                      for (final p in projects)
+                        p['id']: p['specification']['title'],
+                    }),
                   if (!api.demo)
                     ListTile(
                       contentPadding: const EdgeInsets.symmetric(

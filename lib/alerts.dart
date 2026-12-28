@@ -11,6 +11,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'apple_transport.dart';
 import 'cloud.dart';
 import 'sections.dart';
+import 'project_data.dart';
+import 'thresholds.dart';
+part 'alert_editor.dart';
+part 'alert_monitor.dart';
 
 // Only render local labels. UCloud messages can contain names and private text.
 String? alertLabel(Json event, Json settings) {
@@ -173,7 +177,19 @@ class DeviceAlerts extends ChangeNotifier {
   bool enabled = false, busy = true, permissionBlocked = false;
   String status = 'Off';
 
+  late final rules = AlertRules((s) => prefs.setString('$key.rules', s));
+  bool ready = false, checking = false;
+  String monitor = 'No active alerts';
+  Timer? timer;
+  int epoch = 0;
   Future<void> restore() async {
+    try {
+      rules.restore(await prefs.getString('$key.rules') ?? '[]');
+      ready = true;
+    } catch (_) {
+      monitor = 'Rules unavailable';
+    }
+
     try {
       if (await prefs.getBool(key) == true && mounted) {
         await toggle(true, restore: true);
@@ -187,6 +203,7 @@ class DeviceAlerts extends ChangeNotifier {
   @override
   void dispose() {
     mounted = false;
+    timer?.cancel();
     alerts.stop();
     super.dispose();
   }
@@ -256,6 +273,7 @@ class DeviceAlerts extends ChangeNotifier {
       if (!value) alerts.stop();
       permissionBlocked = false;
       enabled = value;
+      reschedule();
       status = value ? 'Connecting…' : 'Off';
       if (value) unawaited(alerts.start());
       if (!restore) await prefs.setBool(key, value);
@@ -278,7 +296,7 @@ class DeviceAlerts extends ChangeNotifier {
     update(() => status = 'Open Settings → Notifications → UCloud');
   }
 
-  Widget tile() => ListenableBuilder(
+  Widget tile([Map<String, String> spaces = const {}]) => ListenableBuilder(
     listenable: this,
     builder: (context, _) => ListTile(
       contentPadding: const EdgeInsets.symmetric(horizontal: 10),
@@ -294,14 +312,15 @@ class DeviceAlerts extends ChangeNotifier {
       subtitle: Text(status),
       onTap: () => Navigator.push<void>(
         context,
-        MaterialPageRoute(builder: (_) => _AlertSettings(this)),
+        MaterialPageRoute(builder: (_) => _AlertSettings(this, spaces)),
       ),
     ),
   );
 }
 
 class _AlertSettings extends StatefulWidget {
-  const _AlertSettings(this.device);
+  const _AlertSettings(this.device, this.spaces);
+  final Map<String, String> spaces;
   final DeviceAlerts device;
   @override
   State<_AlertSettings> createState() => _AlertSettingsState();
@@ -386,10 +405,11 @@ class _AlertSettingsState extends State<_AlertSettings> {
                       'Alerts require the app to be running with a live connection.',
                     ),
                   ]),
+                  _ruleSection(context, d, widget.spaces),
                   SettingsSection('UCloud email preferences', [
                     Text(d.api.user),
                     const Text(
-                      'System alerts follow the events enabled for email in UCloud.',
+                      'Event alerts follow your UCloud email preferences. Threshold alerts use the rules above.',
                     ),
                     if (failed)
                       const SettingNotice(

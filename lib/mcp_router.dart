@@ -4,6 +4,7 @@ AgentProjects buildMcpRouter(
   BuildContext context,
   Cloud api,
   Map<String, String> selected, {
+  DeviceAlerts? device,
   AgentProjects? linked,
   required bool details,
   required bool launches,
@@ -20,6 +21,99 @@ AgentProjects buildMcpRouter(
     selected,
     linked: linked,
     read: data.read,
+    checkMount: !assistant || linked != null || !details || !launches
+        ? null
+        : (id, args) async {
+            final source = projectScope(args['sourceProjectId']) ?? '';
+            final path = args['path'] as String;
+            final mount = <String, dynamic>{
+              'path': path,
+              'readOnly': args['readOnly'],
+            };
+            JobOptions.checkPath(mount, 'folder');
+            final storage = StorageSources(
+              api,
+              projectScope(id),
+              selected[id]!,
+              false,
+            );
+            storage.choose(source, path);
+            try {
+              if (source == (projectScope(id) ?? '')) {
+                await storage.read(source);
+              }
+              await storage.validate([mount], args['provider']);
+              return {
+                'verified': true,
+                'sourceProjectId': args['sourceProjectId'],
+                'readOnly': args['readOnly'],
+                'provider': args['provider'],
+                'manualMountRequired': true,
+              };
+            } on Problem {
+              return {
+                'verified': false,
+                'reason': 'Check path, provider and access from the compute workspace.',
+              };
+            }
+          },
+    inspectData: !assistant || linked != null || !details
+        ? null
+        : (id, args) async {
+            if (args['section'] != 'notices') return data.inspect(id, args);
+            if (api.demo) return {'unavailable': true};
+            final client = RequestClient();
+            try {
+              final events = await loadServiceEvents(client);
+              return {
+                'source': statusUrl,
+                'events': [
+                  for (final e in events)
+                    {
+                      'title': e.title,
+                      'period': e.period,
+                      'ongoing': e.ongoing,
+                      'summary': e.summary,
+                    },
+                ],
+              };
+            } finally {
+              client.close();
+            }
+          },
+    rules: !assistant || device == null
+        ? null
+        : (id, args, active) async {
+            bool current() =>
+                active() &&
+                device.mounted &&
+                device.ready &&
+                context.mounted &&
+                !api.closed &&
+                live() &&
+                selected.containsKey(id);
+            if (!current()) throw const FormatException();
+            if (args.isEmpty) {
+              return {
+                'systemAlerts': device.enabled,
+                'rules': [
+                  for (final r in device.rules.all)
+                    if (r.project == id) r.json,
+                ],
+              };
+            }
+            final result = await device.rules.change(id, args, (
+              old,
+              next,
+            ) async {
+              if (!current() || ModalRoute.of(context)?.isCurrent != true) {
+                return false;
+              }
+              return device.review(context, selected, old, next);
+            }, current);
+            if (result['state'] != 'cancelled') device.reschedule();
+            return {...result, 'systemAlerts': device.enabled};
+          },
     grantBrief: assistant && grants ? (id) => _grantBrief(api, id) : null,
     draftGrant: assistant && grants
         ? (id, args) async {
@@ -119,6 +213,7 @@ AgentProjects buildMcpRouter(
                     scope,
                     '${selected[id]} · $id',
                     sourceId: request.arguments['jobId'],
+                    rerun: request.rerun,
                     proposal: request,
                     authorized: active,
                   ),

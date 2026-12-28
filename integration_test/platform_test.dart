@@ -9,11 +9,13 @@ import 'package:ucloud_app/credential_store.dart';
 
 import '../test/clone_test.dart' as clone;
 import '../test/terminal_surface.dart';
+import '../test/thresholds_test.dart' as thresholds;
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   clone.cloneSubmissionTests();
   terminalSurfaceTest();
+  thresholds.main();
   if (const bool.fromEnvironment('UCLOUD_DISPOSABLE_DEVICE')) {
     test(
       'Transfer and save a disposable SSH identity on this platform',
@@ -88,7 +90,29 @@ void main() {
     await t.pageBack();
     await t.pumpAndSettle();
     await tap('Explore offline demo');
-    expect(find.text('Model training'), findsWidgets);
+    // Native keyboard dismissal can finish after the final animation frame.
+    // Wait for the dashboard and scroll lazy cards into the viewport.
+    final training = find.text('Model training');
+    for (var i = 0; i < 40 && training.evaluate().isEmpty; i++) {
+      await t.pump(const Duration(milliseconds: 100));
+    }
+    if (training.evaluate().isEmpty) {
+      final dashboard = find.byType(CustomScrollView);
+      if (dashboard.evaluate().isNotEmpty) {
+        await t.scrollUntilVisible(
+          training,
+          240,
+          scrollable: find
+              .descendant(
+                of: dashboard.first,
+                matching: find.byType(Scrollable),
+              )
+              .first,
+          maxScrolls: 12,
+        );
+      }
+    }
+    expect(training, findsWidgets);
     await t.pumpWidget(const SizedBox());
   });
 }

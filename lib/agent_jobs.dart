@@ -31,6 +31,7 @@ class JobRequest {
   final String tool;
   String state = 'pending_review';
   String? jobId;
+  bool rerun = false;
   int? expiresAt;
   final bool automatic;
   final _done = Completer<void>();
@@ -70,7 +71,13 @@ class AgentJobs {
             'category': _scalar(p['category']['name']),
             'id': _scalar(p['name']),
           },
-          ..._pick(p, ['cpu', 'gpu', 'gpuModel', 'memoryInGigs']),
+          ..._pick(p, [
+            'cpu',
+            'gpu',
+            'gpuModel',
+            'gpuMemoryInGigs',
+            'memoryInGigs',
+          ]),
           if (p['fraction'] is Map)
             'fraction': _pick(p['fraction'], ['numerator', 'denominator']),
         },
@@ -297,7 +304,22 @@ class AgentJobs {
       throw StateError('Another review is in progress.');
     }
     if (tool == forms) throw StateError('Grant catalog unavailable.');
-    final request = JobRequest(tool, args, automatic: waived.contains(tool));
+    final rerun =
+        tool == clone &&
+        view.jobs.any(
+          (j) =>
+              j['id'] == id &&
+              const {
+                'SUCCESS',
+                'EXPIRED',
+                'FAILURE',
+              }.contains(j['status']?['state']),
+        );
+    final request = JobRequest(
+      tool,
+      args,
+      automatic: !rerun && waived.contains(tool),
+    )..rerun = rerun;
     if (tool == stop &&
         !view.jobs.any(
           (job) =>
@@ -356,6 +378,12 @@ ObjectMap _details(ObjectMap job) {
   return {
     ..._pick(job, ['id', 'createdAt']),
     ..._pick(status, ['state', 'startedAt', 'expiresAt']),
+    if (status?['state'] == 'IN_QUEUE') ...{
+      'queuePosition': status['queuePosition'] is int
+          ? status['queuePosition']
+          : null,
+      'schedulerReason': _scalar(status['queueReason']),
+    },
     ..._pick(spec, ['name', 'replicas']),
     'sshEnabled': spec?['sshEnabled'] == true,
     'application': _pick(spec?['application'], ['name', 'version']),

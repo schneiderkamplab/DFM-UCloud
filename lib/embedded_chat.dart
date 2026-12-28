@@ -168,6 +168,16 @@ List<ToolParam> templateParameters(Json schema) {
             required: required,
           );
         }
+        if (field['type'] == 'array' && field['items'] is Json) {
+          return ToolParam.array(
+            name,
+            itemType: templateParameters({
+              'properties': {'item': field['items']},
+            }).single,
+            description: description,
+            required: required,
+          );
+        }
         if (field['type'] == 'object') {
           return ToolParam.object(
             name,

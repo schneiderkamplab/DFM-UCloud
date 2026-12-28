@@ -82,6 +82,8 @@ void main() {
       await t.pumpWidget(MaterialApp(home: Scaffold(body: alerts.tile())));
       await t.tap(find.text('System alerts'));
       await t.pumpAndSettle();
+      await t.ensureVisible(find.text('Check preferences'));
+      await t.pumpAndSettle();
       await t.tap(find.text('Check preferences'));
       await t.pumpAndSettle();
       expect(find.text('Job started'), findsOneWidget);

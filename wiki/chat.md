@@ -5,6 +5,16 @@ description: Configure an inference endpoint, choose billing and control which U
 ---
 # Assistant and MCP permissions
 
+## Threshold alerts (2.1.4)
+
+Open **System alerts → Threshold alerts → Add alert**. Choose a workspace, metric and positive threshold, then save. Enable system alerts and allow notifications on the device. Rules work independently of email and the assistant. Each rule covers all visible running jobs or matching allocation wallets in one workspace. Pause, edit or delete a rule by selecting it.
+
+The client checks once a minute while running and connected. The first low reading can notify immediately. A resource must recover to the threshold before another crossing triggers an alert in that session. Restarting resets this suppression. Background suspension can delay checks. A job percentage needs both start and expiry. Storage GB uses decimal gigabytes from recognized quota units. Unreported values, unlimited or free wallets and unsupported units are skipped. Storage is the accounting balance, not a filesystem scan.
+
+In **Assistant → Configure MCP access**, enable **Threshold alerts** for selected workspaces. Ask “Alert me when DFM has less than 10% of its storage quota left” or “Which alerts are enabled for DFM?” The tools read local rules and propose changes in a confirmation dialog. They cannot enable OS notifications or change email preferences. Reusing an external server's permissions does not grant this access.
+
+With **Job details and connections**, the assistant can inspect recent jobs, observed GPU and allocation trends, maintenance notices and cost estimates. Also enable start and clone access to check a supplied folder path. Review the [scenario test results](assistant-scenarios.md) before relying on model summaries.
+
 ## Draft a resource application (2.1.3)
 
 Open **Configure MCP access** or **Change access**, select the intended workspace and enable **Draft resource applications**. This separately authorizes sharing excerpts from prior outgoing applications with the selected model. Check the provider before enabling. Reusing an external MCP grant does not enable this permission.
@@ -33,9 +43,17 @@ Open **Assistant** under **Across workspaces** on any of the five clients. Chat 
 
 ## Run a model on the device
 
-Choose **On device · llama.cpp** in Model settings. The recommended download is [Liquid AI LFM2.5 1.2B Thinking](https://huggingface.co/LiquidAI/LFM2.5-1.2B-Thinking-GGUF) in Q4_K_M format (731 MB). Tap the download icon, confirm and keep the app open for verification. Select an installed file and choose **Use model**. The download is optional and separate from the app. This runtime requires 64-bit hardware, iOS 16.4 or newer on iPhone, and macOS 14 or newer on Mac. No local server or inference key is needed. Models are shared by accounts on this device. The trash icon removes a download for all of them. Forgetting settings only removes the profile.
+Choose **On device · llama.cpp** in Model settings. The **Embedded model** menu starts with Gemma 4 E2B when setting up a new download. Saved selections still work. Downloading is optional and requires confirmation. No weights are packaged in the app.
 
-For another model enter a public Hugging Face repository ID such as `owner/model-GGUF`, choose **List files** and download one quantization. Choose a trusted chat model with a suitable license, embedded template and tool support. Private repositories, split weights, separate vision projectors and raw safetensors are unsupported. Storage size is smaller than the memory needed during inference. Large models may exhaust memory. The app verifies the file against the repository digest. That check cannot establish whether the author is trustworthy.
+| Model | Q4_K_M download | Guidance |
+|---|---:|---|
+| [Gemma 4 E2B](https://huggingface.co/unsloth/gemma-4-E2B-it-GGUF) | 3.11 GB | Recommended for tool use. Allow additional memory for inference. |
+| [LFM2.5 1.2B Thinking](https://huggingface.co/LiquidAI/LFM2.5-1.2B-Thinking-GGUF) | 731 MB | Lightweight alternative. |
+| [Qwen 3.5 0.8B](https://huggingface.co/unsloth/Qwen3.5-0.8B-GGUF) | 533 MB | Smallest download. More tool errors in the [fixture comparison](assistant-scenarios.md). |
+
+Choose **Download**, confirm and keep the app open for verification. The app checks each preset against its pinned size and SHA-256 digest. Choose **Test model** to try a short prompt without workspace data, then **Use model** to save. This runtime requires 64-bit hardware, iOS 16.4 or newer on iPhone, and macOS 14 or newer on Mac. No local server or inference key is needed. Models are shared by accounts on this device. The trash icon removes a download for all of them. Forgetting settings only removes the profile.
+
+For another model choose **Custom Hugging Face ID**, enter a public Hugging Face repository ID such as `owner/model-GGUF`, choose **List files** and download one quantization. Choose a trusted chat model with a suitable license, embedded template and tool support. Private repositories, split weights, separate vision projectors and raw safetensors are unsupported. Storage size is smaller than the memory needed during inference. Large models may exhaust memory. The app verifies the file against the repository digest. That check cannot establish whether the author is trustworthy.
 
 On compatible Macs and iPhones, choose **Apple Intelligence · On device** to use the system model. Enable Apple Intelligence in system settings first. **Apple Private Cloud Compute** is a separate remote choice requiring OS 27, Apple’s managed entitlement and runtime availability. The app does not switch providers automatically.
 

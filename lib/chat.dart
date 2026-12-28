@@ -14,6 +14,7 @@ extension _HomeChat on _HomeState {
           project ?? personalId,
           agent,
           submitted,
+          device: api.demo ? null : alerts,
           onClone: (scope, label, id) {
             if (!mounted) return;
             Navigator.pop(context);
@@ -41,6 +42,7 @@ extension _HomeChat on _HomeState {
 class AssistantChat extends StatefulWidget {
   final void Function(String, int)? onWorkspace;
   final void Function(String?, String, String)? onClone;
+  final DeviceAlerts? device;
   final Cloud api;
   final Map<String, String> spaces;
   final String current;
@@ -52,6 +54,7 @@ class AssistantChat extends StatefulWidget {
     this.current,
     this.server,
     this.submitted, {
+    this.device,
     this.onWorkspace,
     this.onClone,
     super.key,
@@ -158,7 +161,8 @@ class _AssistantChatState extends State<AssistantChat> {
       tilePadding: EdgeInsets.zero,
       title: Text(value.split(' · ').first, style: strong),
       subtitle: Text(
-        value.split(' · ').skip(1).firstOrNull ?? 'MCP',
+        value.split('\n').first.split(' · ').skip(1).join(' · ') +
+            (value.contains('\n') ? '\n${value.split("\n")[1]}' : ''),
         style: small,
       ),
       children: [
@@ -296,6 +300,7 @@ class _AssistantChatState extends State<AssistantChat> {
         choices: widget.spaces,
         current: widget.current,
         internal: true,
+        canManageAlerts: widget.device != null,
       ),
     );
     if (mounted && choice != null) grant(choice);
@@ -316,7 +321,7 @@ class _AssistantChatState extends State<AssistantChat> {
     if (!mounted || !server.active) return;
     grant((
       workspaces: server.projects!.allowed,
-      details: jobs.details,
+      notifications: false, details: jobs.details,
       launches: jobs.open != null,
       stops: jobs.stopReview != null,
       runtime: jobs.runtimeReview != null,
@@ -442,6 +447,7 @@ class _AssistantChatState extends State<AssistantChat> {
               widget.api,
               choice.workspaces,
               linked: ledger,
+              device: choice.notifications ? widget.device : null,
               details: choice.details,
               launches: choice.launches,
               stops: choice.stops,
@@ -626,6 +632,7 @@ class _AssistantChatState extends State<AssistantChat> {
                                   if (p.stops) 'Stop',
                                   if (p.runtime) 'Adjust time',
                                   if (p.grants) 'Application drafts',
+                                  if (p.notifications) 'Alert rules',
                                 ].join(' · '),
                               ),
                               if (p.waived.isNotEmpty)
@@ -654,9 +661,13 @@ class _AssistantChatState extends State<AssistantChat> {
                               ),
                             ],
                           ]),
-                        if (lines.isEmpty)
+                        if (lines.isEmpty && v == null)
                           const Text(
-                            'Ask about jobs, available machines or allocations, or describe a task. Review the action list before repeating a request.',
+                            'After setup, choose which workspaces and actions the assistant can use.',
+                          ),
+                        if (lines.isEmpty && p != null)
+                          const Text(
+                            'Review the action list before repeating a request.',
                           ),
                         if (p != null &&
                             lines.where((l) => l.role == 'You').isEmpty)
@@ -667,6 +678,8 @@ class _AssistantChatState extends State<AssistantChat> {
                                 'Which jobs are running?',
                                 'Summarize allocation usage',
                                 'Which machines are available?',
+                                if (p.notifications)
+                                  'Which alerts are configured?',
                                 if (p.runtime)
                                   'How can I adjust a running job?',
                               ])
@@ -739,7 +752,7 @@ class _AssistantChatState extends State<AssistantChat> {
                     child: Column(
                       children: [
                         Text(
-                          '${v.model} · ${v.builtin ? (v.base.scheme == 'gguf' ? 'On device' : 'Apple') : v.base.host} · ${p == null ? "MCP off" : "${p.workspaces.length} workspace(s)"}${p == null || p.waived.isEmpty ? "" : " · Automatic actions"}',
+                          '${v.model} · ${v.builtin ? (v.base.scheme == 'gguf' ? 'On device' : 'Apple') : v.base.host} · ${p == null ? "MCP off" : "${p.workspaces.length} ${p.workspaces.length == 1 ? 'workspace' : 'workspaces'}"}${p == null || p.waived.isEmpty ? "" : " · Automatic actions"}',
                           style: small,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,

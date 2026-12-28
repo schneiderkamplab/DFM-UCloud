@@ -22,6 +22,17 @@ class _FixturePaths extends PathProviderPlatform {
 void main() {
   final original = PathProviderPlatform.instance;
   tearDown(() => PathProviderPlatform.instance = original);
+  test('Embedded presets pin three verified single-file downloads', () {
+    expect(defaultFile.repo, 'unsloth/gemma-4-E2B-it-GGUF');
+    expect(ModelPreset.custom.file, isNull);
+    final files = ModelPreset.values.map((p) => p.file).whereType<ModelFile>();
+    expect(files.map((f) => f.size), [3106738272, 730899072, 532517120]);
+    for (final f in files) {
+      expect(f.valid, isTrue);
+      expect(f.name, endsWith('Q4_K_M.gguf'));
+      expect(ModelPreset.forFile(f).file, same(f));
+    }
+  });
   test('HF metadata pins a revision and filters unsupported and unsafe files', () {
     expect(defaultFile.valid, true);
     for (final id in [
@@ -131,9 +142,45 @@ void main() {
       await t.pumpAndSettle();
       await t.tap(find.text('On device · llama.cpp').last);
       await t.pumpAndSettle();
-      expect(find.text(defaultRepo), findsOneWidget);
+      expect(find.text(defaultFile.repo), findsOneWidget);
       expect(find.text('API base URL'), findsNothing);
-      expect(find.byTooltip('Download'), findsOneWidget);
+      Future<void> tap(Finder what) async {
+        await t.ensureVisible(what);
+        await t.pumpAndSettle();
+        await t.tap(what);
+        await t.pumpAndSettle();
+      }
+
+      Future<void> select(ModelPreset preset) async {
+        await tap(find.byType(DropdownButtonFormField<ModelPreset>));
+        await tap(find.text(preset.title).last);
+      }
+
+      await tap(find.text('Download 3.11 GB'));
+      expect(find.text('Download model?'), findsOneWidget);
+      await tap(find.text('Cancel'));
+      await select(ModelPreset.liquid);
+      expect(find.text('Download 731 MB'), findsOneWidget);
+      await select(ModelPreset.qwen);
+      expect(find.text('Download 533 MB'), findsOneWidget);
+      await select(ModelPreset.custom);
+      expect(find.text('Download 533 MB'), findsNothing);
+      await t.enterText(find.byType(TextField), '../invalid');
+      await tap(find.text('List files'));
+      expect(
+        find.textContaining('Enter a Hugging Face ID like'),
+        findsOneWidget,
+      );
+      await select(ModelPreset.gemma);
+      expect(find.text('Download 3.11 GB'), findsOneWidget);
+      expect(
+        t
+            .widget<FilledButton>(
+              find.widgetWithText(FilledButton, 'Use model'),
+            )
+            .onPressed,
+        isNull,
+      );
       expect(t.takeException(), isNull);
     },
   );

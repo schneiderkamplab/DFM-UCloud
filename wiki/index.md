@@ -10,5 +10,6 @@ okf_version: "0.2"
 * [TODOs](todo.md) - Ordered work and acceptance checks.
 * [Development plan](plan.md) - Scope, milestones and platform strategy.
 * [Integration notes](contracts.md) - Source references and protocol boundaries.
+* [Assistant scenario checks](assistant-scenarios.md) - Reproduce synthetic conversations and review model limitations.
 * [Assistant and MCP permissions](chat.md) - Choose a model, configure inference billing and review tool calls.
 * [Local agent access](agents.md) - Connect a local MCP client to approved workspaces with optional job details and reviewed launch requests.
