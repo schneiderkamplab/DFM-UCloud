@@ -2,7 +2,7 @@
 
 ## 2026-12-28
 
-* Published [2.1.5](state.md) for all five platforms, verified eight release digests, launched macOS build 25 and uploaded TestFlight build 2612.28.8.
+* Published [2.1.5](state.md) for all five platforms, verified eight release digests, launched macOS build 25 and uploaded TestFlight build 2612.28.8. Completed export compliance. Verified Testing in both internal groups and Waiting for Review in both external groups, including the public beta. Automatic tester notifications enabled.
 
 * Cleaned outer final-answer tags from Markdown replies and follow-up history. Added workspace-scoped [job card details](chat.md) from the current read, keeping local metadata separate from model inputs.
 
