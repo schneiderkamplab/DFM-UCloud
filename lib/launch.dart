@@ -950,6 +950,32 @@ class _LaunchState extends State<Launch> with _DraftEditor<Launch> {
                           onPressed: busy ? null : checkJobs,
                           child: const Text('Check Jobs'),
                         ),
+                        if (widget.proposal == null && store != null)
+                          OutlinedButton(
+                            onPressed: busy
+                                ? null
+                                : () async {
+                                    setState(() => busy = true);
+                                    final ok = await persist({
+                                      ...?snapshot(),
+                                      'unconfirmed': true,
+                                    });
+                                    if (mounted) {
+                                      setState(() => busy = false);
+                                      if (ok) {
+                                        notice(
+                                          context,
+                                          'Settings saved. Check Jobs before submitting again.',
+                                        );
+                                      }
+                                    }
+                                  },
+                            child: const Text('Save settings as draft'),
+                          ),
+                        TextButton(
+                          onPressed: busy ? null : () => Navigator.pop(context),
+                          child: const Text('Close'),
+                        ),
                       ],
                     ],
                   ),

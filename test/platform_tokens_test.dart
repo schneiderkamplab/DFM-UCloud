@@ -210,6 +210,22 @@ void main() {
       }
     },
   );
+  test('Expiry isolates a workspace and preserves valid access', () async {
+    final api = PlatformCloud();
+    addTearDown(api.close);
+    final expires = DateTime.now().add(const Duration(hours: 2));
+    api.add(
+      await verify(42, [
+        metadata(42, 'm', expiry: expires.millisecondsSinceEpoch),
+      ]),
+    );
+    api.add(await verify(45, [metadata(45, null)]));
+    api.excludeExpired(at: expires);
+    expect(api.connected.single.project, isNull);
+    expect(api.issues, [TokenIssue.expired]);
+    expect(api.tokenProjects, isEmpty);
+    expect(api.total, 2);
+  });
   test('Rejects mixed owners and duplicate projects, personal requires its own token', () async {
     final api = PlatformCloud();
     addTearDown(api.close);

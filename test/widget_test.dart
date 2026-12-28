@@ -485,7 +485,7 @@ void main() {
     await tap(find.widgetWithText(ListTile, 'Language lab').last);
     expect(find.text('Model training'), findsNothing);
     await tap(find.text('Members').first);
-    await tap(find.text('Manage ›'));
+    await tap(find.text('Manage'));
     await tap(find.text('Change role to Admin'));
     expect(find.text('Member to Admin'), findsOneWidget);
     await tap(find.text('Confirm role change'));
@@ -522,6 +522,7 @@ void main() {
     await tap('Review launch');
     await tap('Start job');
     await tap('Return to jobs');
+    expect(find.text('Submitted'), findsOneWidget);
     expect(find.text('Ubuntu'), findsOneWidget);
     await t.pumpWidget(const SizedBox());
   });

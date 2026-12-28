@@ -13,7 +13,7 @@ class _FolderBrowserState extends State<_FolderBrowser> {
   String path = '', filter = '';
   String? next;
   int revision = 0;
-  bool loading = false, failed = false;
+  bool loading = false, failed = false, listed = false;
   final seen = <String>{};
   final entries = <String, bool>{};
 
@@ -46,6 +46,8 @@ class _FolderBrowserState extends State<_FolderBrowser> {
     final ticket = ++revision;
     setState(() {
       scope = key;
+      failed = listed = false;
+      seen.clear();
       warning = null;
       path = '';
       filter = '';
@@ -242,6 +244,7 @@ class _FolderBrowserState extends State<_FolderBrowser> {
     setState(() {
       if (!more) {
         path = target;
+        listed = false;
         filter = '';
         next = null;
         entries.clear();
@@ -274,6 +277,7 @@ class _FolderBrowserState extends State<_FolderBrowser> {
           items[id] = type == 'DIRECTORY';
         }
       }
+      listed = true;
       entries.addAll(items);
       next = cursor == '' ? null : cursor;
       if (next != null) seen.add(next!);
@@ -303,192 +307,220 @@ class _FolderBrowserState extends State<_FolderBrowser> {
             .toList()
           ..sort((a, b) => label(a).compareTo(label(b)));
     final parts = path.split('/').skip(1).toList();
-    return Scaffold(
-      appBar: AppBar(
-        actions: [
-          if (root && storage?.agent == false)
-            PopupMenuButton<String>(
-              tooltip: 'Storage shortcuts',
-              enabled: !loading,
-              icon: const Icon(Icons.star_outline),
-              onSelected: shortcut,
-              itemBuilder: (_) => [
-                for (final k in [
-                  'Favorites',
-                  if (project != null) 'Member files',
-                ])
-                  PopupMenuItem(value: k, child: Text(k)),
-              ],
-            ),
-          if (!root)
+    void up() => open(path.substring(0, path.lastIndexOf('/')));
+    return PopScope(
+      canPop: root && !writing,
+      onPopInvokedWithResult: (popped, _) {
+        if (!popped && !root && !writing) up();
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          leading: BackButton(
+            onPressed: writing
+                ? null
+                : () {
+                    if (root) {
+                      Navigator.pop(context);
+                    } else {
+                      up();
+                    }
+                  },
+          ),
+          actions: [
             IconButton(
-              tooltip: 'View drives',
-              icon: const Icon(Icons.storage),
-              onPressed: writing ? null : () => open(''),
+              tooltip: 'Cancel',
+              onPressed: writing ? null : () => Navigator.pop(context),
+              icon: const Icon(Icons.close),
             ),
-          if (!root && storage?.agent == false && !config.api.demo)
-            PopupMenuButton<String>(
-              enabled: !writing && !loading,
-              onSelected: create,
-              itemBuilder: (_) => [
-                for (final k in ['New folder', 'New file', 'Upload files'])
-                  PopupMenuItem(value: k, child: Text(k)),
-              ],
-            ),
-        ],
-        title: Text(widget.pickFile ? 'Choose file' : 'Browse folders'),
-      ),
-      body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 760),
-            child: Column(
-              children: [
-                Padding(
-                  padding: const EdgeInsets.all(14),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Text(
-                        'Run and charge to · ${config.workspace}',
-                        style: small,
-                      ),
-                      if (storage != null && !storage!.agent)
-                        TextButton.icon(
-                          onPressed: writing ? null : change,
-                          icon: const Icon(Icons.swap_horiz),
-                          label: Text('Browse folders in · $title'),
-                        )
-                      else
-                        Text(title, style: strong),
-                      if (writing) const LinearProgressIndicator(),
-                      if (warning != null)
-                        TextButton(
-                          onPressed: () => switchTo(scope),
-                          child: Text('$warning Retry'),
-                        ),
-                      if (!root)
-                        ListTile(
-                          contentPadding: EdgeInsets.zero,
-                          leading: const Icon(Icons.arrow_upward),
-                          title: Text(
-                            [
-                              drives[parts.first] ?? parts.first,
-                              ...parts.skip(1),
-                            ].join(' / '),
-                          ),
-                          subtitle: const Text('Up one level'),
-                          onTap: writing
-                              ? null
-                              : () => open(
-                                  path.substring(0, path.lastIndexOf('/')),
-                                ),
-                        ),
-                      TextField(
-                        key: ValueKey(path),
-                        decoration: InputDecoration(
-                          prefixIcon: const Icon(Icons.search),
-                          labelText: root
-                              ? 'Filter drives'
-                              : 'Filter loaded items',
-                        ),
-                        onChanged: (v) =>
-                            setState(() => filter = v.toLowerCase()),
-                      ),
-                    ],
-                  ),
-                ),
-                if (loading) const LinearProgressIndicator(),
-                Expanded(
-                  child: ListView.builder(
-                    key: ValueKey(path),
-                    itemCount: keys.length + 1,
-                    itemBuilder: (context, j) {
-                      if (j == keys.length) {
-                        return Padding(
-                          padding: const EdgeInsets.all(16),
+            if (root && storage?.agent == false)
+              PopupMenuButton<String>(
+                tooltip: 'Storage shortcuts',
+                enabled: !loading,
+                icon: const Icon(Icons.star_outline),
+                onSelected: shortcut,
+                itemBuilder: (_) => [
+                  for (final k in [
+                    'Favorites',
+                    if (project != null) 'Member files',
+                  ])
+                    PopupMenuItem(value: k, child: Text(k)),
+                ],
+              ),
+            if (!root)
+              IconButton(
+                tooltip: 'View drives',
+                icon: const Icon(Icons.storage),
+                onPressed: writing ? null : () => open(''),
+              ),
+            if (!root && storage?.agent == false && !config.api.demo)
+              PopupMenuButton<String>(
+                enabled: !writing && !loading,
+                onSelected: create,
+                itemBuilder: (_) => [
+                  for (final k in ['New folder', 'New file', 'Upload files'])
+                    PopupMenuItem(value: k, child: Text(k)),
+                ],
+              ),
+          ],
+          title: Text(widget.pickFile ? 'Choose file' : 'Browse folders'),
+        ),
+        body: SafeArea(
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 760),
+              child: CustomScrollView(
+                key: ValueKey((scope, path)),
+                slivers: [
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: panel(
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
                           child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
-                              if (failed) ...[
-                                const Text(
-                                  'Could not list this folder. You can also enter its path manually.',
-                                ),
+                              Text(
+                                'Run and charge to · ${config.workspace}',
+                                style: strong,
+                              ),
+                              if (storage != null && !storage!.agent)
+                                OutlinedButton.icon(
+                                  onPressed: writing ? null : change,
+                                  icon: const Icon(Icons.swap_horiz),
+                                  label: Text('Browse folders in · $title'),
+                                )
+                              else
+                                Text(title, style: strong),
+                              if (writing) const LinearProgressIndicator(),
+                              if (warning != null)
                                 TextButton(
-                                  onPressed: () => open(path, more: true),
-                                  child: const Text('Retry'),
+                                  onPressed: () => switchTo(scope),
+                                  child: Text('$warning Retry'),
                                 ),
-                              ] else if (!loading) ...[
-                                if (keys.isEmpty && warning == null)
-                                  Text(
-                                    root
-                                        ? 'No matching drives.'
-                                        : widget.pickFile
-                                        ? 'No matching items.'
-                                        : 'No subfolders found.',
+                              if (!root)
+                                ListTile(
+                                  contentPadding: EdgeInsets.zero,
+                                  leading: const Icon(Icons.arrow_upward),
+                                  title: Text(
+                                    [
+                                      drives[parts.first] ?? parts.first,
+                                      ...parts.skip(1),
+                                    ].join(' / '),
                                   ),
-                                if (next != null && !writing)
-                                  TextButton(
-                                    onPressed: () => open(path, more: true),
-                                    child: const Text('Load more'),
-                                  ),
-                              ],
+                                  subtitle: const Text('Up one level'),
+                                  onTap: writing ? null : up,
+                                ),
+                              TextField(
+                                key: ValueKey((scope, path)),
+                                decoration: InputDecoration(
+                                  prefixIcon: const Icon(Icons.search),
+                                  labelText: root
+                                      ? 'Filter drives'
+                                      : 'Filter loaded items',
+                                ),
+                                onChanged: (v) =>
+                                    setState(() => filter = v.toLowerCase()),
+                              ),
                             ],
                           ),
-                        );
-                      }
-                      final key = keys[j], folder = options[key]!;
-                      final host = root
-                          ? storage?.provider(
-                              storage?.listings[scope]?[key.substring(1)],
-                            )
-                          : null;
-                      final incompatible = host != null && host != provider;
-                      return ListTile(
-                        leading: Icon(
-                          root
-                              ? Icons.storage
-                              : folder
-                              ? Icons.folder_outlined
-                              : Icons.insert_drive_file_outlined,
-                          color: blue,
                         ),
-                        enabled: !writing && !incompatible,
-                        title: Text(label(key)),
-                        subtitle: root
-                            ? Text(
-                                [
-                                  'Drive ${key.substring(1)}',
-                                  ?host,
-                                  if (incompatible) 'Requires $provider',
-                                ].join(' · '),
-                              )
-                            : null,
-                        trailing: folder
-                            ? const Icon(Icons.chevron_right)
-                            : null,
-                        onTap: () => folder ? open(key) : choose(key),
-                      );
-                    },
+                      ),
+                    ),
                   ),
-                ),
-              ],
+                  if (loading)
+                    const SliverToBoxAdapter(child: LinearProgressIndicator()),
+                  SliverPadding(
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    sliver: SliverList.builder(
+                      itemCount: keys.length + 1,
+                      itemBuilder: (context, j) {
+                        if (j == keys.length) {
+                          return Padding(
+                            padding: const EdgeInsets.all(16),
+                            child: Column(
+                              children: [
+                                if (failed) ...[
+                                  Text(
+                                    listed ? 'Could not load more items.' : 'Could not list this folder. You can also enter its path manually.',
+                                  ),
+                                  TextButton(
+                                    onPressed: () => open(path, more: true),
+                                    child: const Text('Retry'),
+                                  ),
+                                ] else if (!loading) ...[
+                                  if (keys.isEmpty && warning == null)
+                                    Text(
+                                      root
+                                          ? 'No matching drives.'
+                                          : widget.pickFile
+                                          ? 'No matching items.'
+                                          : 'No subfolders found.',
+                                    ),
+                                  if (next != null && !writing)
+                                    TextButton(
+                                      onPressed: () => open(path, more: true),
+                                      child: const Text('Load more'),
+                                    ),
+                                ],
+                              ],
+                            ),
+                          );
+                        }
+                        final key = keys[j], folder = options[key]!;
+                        final host = root
+                            ? storage?.provider(
+                                storage?.listings[scope]?[key.substring(1)],
+                              )
+                            : null;
+                        final incompatible = host != null && host != provider;
+                        return ListTile(
+                          leading: Icon(
+                            root
+                                ? Icons.storage
+                                : folder
+                                ? Icons.folder_outlined
+                                : Icons.insert_drive_file_outlined,
+                            color: blue,
+                          ),
+                          enabled: !writing && !incompatible,
+                          title: Text(label(key)),
+                          subtitle: root
+                              ? Text(
+                                  [
+                                    'Drive ${key.substring(1)}',
+                                    ?host,
+                                    if (incompatible) 'Requires $provider',
+                                  ].join(' · '),
+                                )
+                              : null,
+                          trailing: folder
+                              ? const Icon(Icons.chevron_right)
+                              : null,
+                          onTap: () => folder ? open(key) : choose(key),
+                        );
+                      },
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
-      ),
-      bottomNavigationBar: root || widget.pickFile
-          ? null
-          : _launchFooter(
-              path,
-              FilledButton(
-                onPressed: writing || loading || failed
-                    ? null
-                    : () => choose(path),
-                child: Text(
-                  parts.length == 1 ? 'Use entire drive' : 'Use folder',
+        bottomNavigationBar: root || widget.pickFile
+            ? null
+            : _launchFooter(
+                path,
+                FilledButton(
+                  onPressed: writing || loading || !listed
+                      ? null
+                      : () => choose(path),
+                  child: Text(
+                    parts.length == 1 ? 'Use entire drive' : 'Use folder',
+                  ),
                 ),
               ),
-            ),
+      ),
     );
   }
 }

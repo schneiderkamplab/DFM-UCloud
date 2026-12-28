@@ -2,6 +2,8 @@
 
 ## 2026-12-28
 
+* Implemented 2.1.2 workflow and appearance updates. Verified the [job and runtime controls](dashboard.md#working-with-jobs) with synthetic data, 240 tests, clean analysis and a local macOS build. See [current state](state.md).
+
 * Published 2.1.1 on GitHub, verified all assets, installed build 18 on macOS and uploaded build 2612.28.1 for TestFlight. See [release evidence](state.md).
 
 * Consolidated embedded tmux session selection and command copying on SSH login. Retained reconnect and external handoffs. Verified 236 fixture tests, analysis and a local macOS release build.

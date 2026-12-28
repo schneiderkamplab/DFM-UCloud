@@ -59,6 +59,7 @@ class JobView extends StatefulWidget {
   final String? project;
   final Json job;
   final ValueChanged<bool>? paneClose;
+  final ValueChanged<String>? onSubmitted;
   final JobConnections connections;
   final String title;
   const JobView(
@@ -68,6 +69,7 @@ class JobView extends StatefulWidget {
     this.connections,
     this.title, {
     this.paneClose,
+    this.onSubmitted,
     super.key,
   });
   @override
@@ -275,8 +277,9 @@ class _JobViewState extends State<JobView> {
                       widget.job,
                     );
                     if (context.mounted && result != null) {
+                      widget.onSubmitted?.call(result);
                       if (widget.paneClose != null) {
-                        widget.paneClose!(true);
+                        if (widget.onSubmitted == null) widget.paneClose!(true);
                       } else {
                         Navigator.pop(context, true);
                       }
@@ -456,7 +459,7 @@ class _JobViewState extends State<JobView> {
             children: [
               Container(
                 width: double.infinity,
-                color: navy,
+                color: const Color(0xff122841),
                 padding: const EdgeInsets.all(16),
                 child: SelectableText(
                   metrics.logs.isEmpty ? 'No output yet' : metrics.logs.join(),

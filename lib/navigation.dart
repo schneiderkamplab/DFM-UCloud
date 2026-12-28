@@ -56,6 +56,7 @@ extension _Navigation on _HomeState {
                 if (project != null && status['myRole'] != null)
                   SettingDetail('Role', _roleName(status['myRole'])),
               ]),
+              const _AppearancePicker(),
               if (!api.demo && widget.connectTokens != null)
                 ListTile(
                   leading: const Icon(Icons.key),

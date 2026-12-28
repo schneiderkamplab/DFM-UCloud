@@ -13,6 +13,18 @@ List<WebTarget> _webChoices(JobConnections info, bool detail, int rank) {
   return choices;
 }
 
+ButtonStyle _jobButtonStyle(BuildContext context, {bool connect = false}) =>
+    OutlinedButton.styleFrom(
+      minimumSize: Size(48, _hitHeight(context, 34)),
+      padding: const EdgeInsets.symmetric(horizontal: 10),
+      foregroundColor: connect ? sea : blue,
+      side: BorderSide(
+        color: connect
+            ? sea.withValues(alpha: .34)
+            : blue.withValues(alpha: .32),
+      ),
+      backgroundColor: connect ? successTint : surfaceCard,
+    );
 List<Widget> jobActions(
   BuildContext context,
   Cloud api,
@@ -47,13 +59,7 @@ List<Widget> jobActions(
             label: Text(label),
           )
         : OutlinedButton(
-            style: OutlinedButton.styleFrom(
-              minimumSize: Size(48, _hitHeight(context, 34)),
-              padding: const EdgeInsets.symmetric(horizontal: 10),
-              foregroundColor: sea,
-              side: const BorderSide(color: Color(0xffb6ded8)),
-              backgroundColor: successTint,
-            ),
+            style: _jobButtonStyle(context, connect: true),
             onPressed: show,
             child: Text(label),
           );

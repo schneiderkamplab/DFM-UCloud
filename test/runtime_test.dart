@@ -159,6 +159,64 @@ void main() {
       expect(opened, hasLength(2));
     }
   });
+  testWidgets(
+    'Narrow runtime controls with large text and keyboard keep review accessible',
+    (t) async {
+      t.view.devicePixelRatio = 1;
+      t.view.physicalSize = const Size(320, 680);
+      t.platformDispatcher.textScaleFactorTestValue = 1.5;
+      addTearDown(() {
+        t.view.resetPhysicalSize();
+        t.view.resetDevicePixelRatio();
+        t.view.resetViewInsets();
+        t.platformDispatcher.clearTextScaleFactorTestValue();
+      });
+      final api = Backend();
+      await t.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (c) => TextButton(
+                onPressed: () => reviewRuntime(
+                  c,
+                  api,
+                  'lab',
+                  'Example lab',
+                  '41',
+                  authorized: () => true,
+                ),
+                child: const Text('Go'),
+              ),
+            ),
+          ),
+        ),
+      );
+      Future<void> tap(String label) async {
+        await t.ensureVisible(find.text(label));
+        await t.pumpAndSettle();
+        await t.tap(find.text(label));
+        await t.pumpAndSettle();
+      }
+
+      await tap('Go');
+      await tap('Custom');
+      t.view.viewInsets = const FakeViewPadding(bottom: 290);
+      await t.pumpAndSettle();
+      await t.enterText(find.byType(TextField).first, '-1');
+      await t.pumpAndSettle();
+      expect(find.text('Review shortening').hitTestable(), findsOneWidget);
+      t.view.resetViewInsets();
+      await tap('Review shortening');
+      expect(find.text('New expiry'), findsOneWidget);
+      await tap('Edit');
+      expect(
+        t.widget<TextField>(find.byType(TextField).first).controller!.text,
+        '1',
+      );
+      await tap('Cancel');
+      expect(api.writes, isEmpty);
+    },
+  );
   for (final negative in [true, false]) {
     testWidgets('Review detects expiry changes and never replays $negative', (
       t,
@@ -190,6 +248,12 @@ void main() {
         await t.pumpAndSettle();
       }
 
+      b.edit = false;
+      await tap(find.text('Go'));
+      expect(find.text('Edit access required.'), findsOneWidget);
+      expect(find.text('Retry'), findsNothing);
+      await tap(find.text('Back to job'));
+      b.edit = true;
       await tap(find.text('Go'));
       await tap(find.text('+8 h'));
       await tap(find.text('Review extension'));
@@ -197,9 +261,9 @@ void main() {
       await tap(find.text('Cancel'));
       expect(b.writes, isEmpty);
       await tap(find.text('Go'));
-      await tap(find.text('Custom…'));
+      await tap(find.text('Custom'));
       await t.enterText(find.byType(TextField).last, '30');
-      if (negative) await tap(find.byTooltip('Change sign'));
+      if (negative) await tap(find.text('Shorten'));
       await tap(find.text(negative ? 'Review shortening' : 'Review extension'));
       final submit = find.text(negative ? 'Shorten job' : 'Extend job');
       b.expiry += 60000;
@@ -217,6 +281,17 @@ void main() {
       }
       expect(find.text('Go'), findsOneWidget);
       expect(b.writes, hasLength(1));
+      if (negative) {
+        await tap(find.text('Go'));
+        await tap(find.text('Review extension'));
+        await tap(find.text('Extend job'));
+        b.state = 'SUCCESS';
+        await tap(find.text('Check job'));
+        expect(find.textContaining('Job state · SUCCESS'), findsOneWidget);
+        expect(find.text('Check job'), findsNothing);
+        expect(b.writes, hasLength(2));
+        await tap(find.text('Back to job'));
+      }
     });
   }
 }

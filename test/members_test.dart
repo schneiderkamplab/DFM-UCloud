@@ -45,7 +45,7 @@ void main() {
     await t.binding.setSurfaceSize(const Size(320, 800));
     addTearDown(() => t.binding.setSurfaceSize(null));
     final api = await start(t);
-    expect(find.text('Manage ›'), findsNWidgets(2));
+    expect(find.text('Manage'), findsNWidgets(2));
     expect(find.text('You'), findsOneWidget);
     expect(
       t.getTopLeft(find.text('alex')).dy,
@@ -57,7 +57,7 @@ void main() {
     await tap(t, 'All  3');
     await t.enterText(find.byType(TextField), 'principal');
     await t.pumpAndSettle();
-    expect(find.text('Manage ›'), findsNothing);
+    expect(find.text('Manage'), findsNothing);
     expect(find.text('alex'), findsOneWidget);
     expect(api.writes, isEmpty);
     await t.pumpWidget(const SizedBox());
@@ -68,7 +68,7 @@ void main() {
     await start(t, project: 'vision');
     expect(find.text('Your role · Member'), findsOneWidget);
     expect(find.text('Invite member'), findsNothing);
-    expect(find.text('Manage ›'), findsNothing);
+    expect(find.text('Manage'), findsNothing);
     await t.pumpWidget(const SizedBox());
   });
   testWidgets(
@@ -98,11 +98,11 @@ void main() {
     'Removal is separate, cancellable and blocked if role changed during review',
     (t) async {
       final api = await start(t);
-      await tap(t, 'Manage ›');
+      await tap(t, 'Manage');
       await tap(t, 'Remove from project');
       await tap(t, 'Cancel');
       expect(api.writes, isEmpty);
-      await tap(t, 'Manage ›');
+      await tap(t, 'Manage');
       await tap(t, 'Remove from project');
       api.people.last['role'] = 'PI';
       await tap(t, 'Confirm removal');

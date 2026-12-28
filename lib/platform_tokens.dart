@@ -110,6 +110,15 @@ class PlatformCloud extends Cloud {
   DateTime? checkedAt;
   bool storageUnavailable = false;
 
+  void excludeExpired({DateTime? at}) {
+    final now = at ?? DateTime.now();
+    _tokens.removeWhere((_, token) {
+      if (token.expires.isAfter(now)) return false;
+      _pending[token._secret] = TokenIssue.expired;
+      return true;
+    });
+  }
+
   PlatformCloud draft() {
     final copy = PlatformCloud()
       ..user = user

@@ -88,7 +88,11 @@ class _GrantGiver {
     ],
   };
 
+  final amountKeys = <int, GlobalKey>{};
+  GlobalKey amountKey(int i) => amountKeys.putIfAbsent(i, () => GlobalKey());
+  int? invalidAmount;
   List<Json> requests(Json period) {
+    invalidAmount = null;
     final items = <Json>[];
     for (final (i, c) in categories.indexed) {
       final input = amounts[i]?.trim() ?? '';
@@ -104,12 +108,14 @@ class _GrantGiver {
           'period': period,
         });
       } on FormatException {
+        invalidAmount = i;
         throw Problem(
           "Enter a positive amount in ${scale.label} for ${c['name']} at ${c['provider']} or leave it blank.",
         );
       }
     }
     if (items.isEmpty) {
+      if (categories.isNotEmpty) invalidAmount = 0;
       throw Problem('Request at least one resource from $title.');
     }
     return items;
@@ -277,6 +283,7 @@ class _GrantInputs extends StatelessWidget {
             if (open)
               for (final line in lines)
                 Padding(
+                  key: line.giver.amountKey(line.index),
                   padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
                   child: TextFormField(
                     key: ValueKey(('amount', line.giver.id, line.index)),

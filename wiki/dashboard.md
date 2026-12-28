@@ -5,6 +5,8 @@ description: Find current jobs, inspect resource use and open the correct worksp
 ---
 # Dashboard and workspace navigation
 
+Use **Account → Appearance** or the appearance icon on the sign-in screen. **Automatic** follows the system. **Always light** and **Always dark** override it on this device. The setting persists across sign-outs.
+
 Use the workspace name in the sidebar or navigation drawer to search by name or project ID. The current workspace appears first. From Dashboard, choosing a workspace opens its Overview. Inside a workspace the app keeps the current tab when available. Job and grant editors stay in their own workspace while open.
 
 **Tools and access** groups device and security controls. The pinned **Account** row shows the signed-in user and opens workspace role details, token management where available, and sign-out. Signing out leaves local SSH keys and running jobs alone.
@@ -16,6 +18,14 @@ Dashboard opens after sign-in. It combines your personal workspace and accessibl
 - Select a job to open it in its own project. Back retains the filters. Expand the row for technical details and a link to the workspace.
 - Select an allocation warning to inspect balances at or above 90% usage. An incomplete check is shown separately.
 - **Start app** on the dashboard asks where to run the job before opening setup. Inside a workspace it uses that workspace. Review does not submit a job.
+
+## Working with jobs
+
+Use **Details** for the full job view or **Addresses** for connection information. **All jobs** on Overview opens the unfiltered active list. Active and Past keep independent searches. In Past, select an outcome or enter a search term to enable **Search all older jobs**.
+
+Choose **Adjust time** on a running job. Compare the current expiry and proposed expiry in local time. Choose **Extend** or, when supported, **Shorten**. Select a preset or enter positive hours and minutes in **Custom**. Review the resource change before confirming. **Edit** returns to the same selection. If the response is lost, **Check job** rereads the job without sending another adjustment.
+
+In the folder browser, Back goes up a directory. The close button cancels browsing. If a later page fails, retry it or select the directory already open. **Discard unsaved changes** preserves the last saved draft. **Delete saved draft** removes it from this device. If a submission is unconfirmed, check Jobs before using the saved settings again. A delayed submission can still appear.
 - Running rows offer **SSH** and **Web** when the job advertises the respective connection. Both open the same settings as job details. Opening settings does not start a connection.
 - **Web** lets you choose the in-app or default browser and, when available, an interface and rank. Choosing **Open** requests a fresh session and launches the browser. The default browser is initially selected. Successful opens remember the browser and interface for this account and job on this device. Session links are never saved in preferences. Windows supports one in-app browser window at a time.
 

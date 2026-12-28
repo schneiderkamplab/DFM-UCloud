@@ -228,7 +228,7 @@ extension _Members on _HomeState {
                     padding: const EdgeInsets.symmetric(horizontal: 10),
                   ),
                   onPressed: busy || loading ? null : () => _manage(name, role),
-                  child: const Text('Manage ›'),
+                  child: const Text('Manage'),
                 ),
               ],
             ],

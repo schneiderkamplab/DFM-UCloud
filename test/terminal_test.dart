@@ -373,6 +373,14 @@ void main() {
       (await prefs.load(available: [], fallback: null)).session,
       'research',
     );
+    await t.binding.handlePopRoute();
+    await t.pumpAndSettle();
+    await t.tap(find.text('Continue to login'));
+    await t.pumpAndSettle();
+    expect(find.text('research'), findsOneWidget);
+    await t.tap(find.text('Browse existing tmux sessions'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('To list sessions'), findsOneWidget);
     expect(requests, isEmpty);
   });
   testWidgets('Copy remembers session, Close discards later edits', (t) async {

@@ -46,7 +46,8 @@ Widget _option(
 );
 
 Timer? _watchExpiry(PlatformCloud api, VoidCallback notify) {
-  if (api.connected.isEmpty || api.expired) return null;
+  api.excludeExpired();
+  if (api.connected.isEmpty) return null;
   final first = api.connected
       .map((t) => t.expires)
       .reduce((a, b) => a.isBefore(b) ? a : b);
@@ -126,8 +127,12 @@ class _AccessStartState extends State<_AccessStart> {
     );
     if (!mounted) return;
     setState(() => busy = false);
+    watchExpiry();
+  }
+
+  void watchExpiry() {
     expiry = _watchExpiry(api, () {
-      if (mounted) setState(() {});
+      if (mounted) setState(watchExpiry);
     });
   }
 

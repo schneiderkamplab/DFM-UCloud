@@ -65,6 +65,7 @@ part 'grant_form.dart';
 part 'telemetry.dart';
 part 'stop_job.dart';
 part 'runtime.dart';
+part 'runtime_editor.dart';
 part 'dashboard.dart';
 part 'palette.dart';
 part 'navigation.dart';
@@ -80,7 +81,12 @@ part 'chat_settings.dart';
 part 'model_library.dart';
 part 'sharing_status.dart';
 
-void main() => runApp(const UCloud());
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await _restoreAppearance();
+  runApp(const UCloud());
+}
+
 void notice(BuildContext c, String text) => ScaffoldMessenger.of(c)
   ..hideCurrentSnackBar()
   ..showSnackBar(SnackBar(content: Text(text)));
@@ -140,53 +146,81 @@ Widget panel(Widget child) => Container(
 class UCloud extends StatelessWidget {
   const UCloud({super.key});
   @override
-  Widget build(BuildContext context) => MaterialApp(
-    title: 'UCloud',
-    debugShowCheckedModeBanner: false,
-    theme: ThemeData(
-      brightness: MediaQuery.platformBrightnessOf(context),
-      focusColor: blue.withValues(alpha: .28),
-      colorScheme: ColorScheme.fromSeed(
-        brightness: MediaQuery.platformBrightnessOf(context),
-        seedColor: blue,
-        primary: blue,
-        surface: surfaceCard,
-      ),
-      scaffoldBackgroundColor: mist,
-      appBarTheme: AppBarTheme(
-        backgroundColor: surfaceCard,
-        foregroundColor: ink,
-        centerTitle: false,
-        scrolledUnderElevation: 0,
-        titleTextStyle: TextStyle(
-          color: ink,
-          fontWeight: FontWeight.w600,
-          fontSize: 18,
-        ),
-      ),
-      dividerColor: line,
-      visualDensity: VisualDensity.adaptivePlatformDensity,
-      filledButtonTheme: FilledButtonThemeData(
-        style: FilledButton.styleFrom(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          minimumSize: const Size(44, 42),
-        ),
-      ),
-      listTileTheme: ListTileThemeData(
-        titleTextStyle: strong,
-        subtitleTextStyle: TextStyle(color: muted, fontSize: 13),
-      ),
+  Widget build(BuildContext context) => ValueListenableBuilder(
+    valueListenable: _appearance,
+    builder: (context, mode, _) {
+      final brightness = _brightness(MediaQuery.platformBrightnessOf(context));
+      return MaterialApp(
+        title: 'UCloud',
+        debugShowCheckedModeBanner: false,
+        theme: ThemeData(
+          brightness: brightness,
+          focusColor: blue.withValues(alpha: .28),
+          colorScheme: ColorScheme.fromSeed(
+            brightness: brightness,
+            seedColor: blue,
+            primary: blue,
+            surface: surfaceCard,
+          ),
+          scaffoldBackgroundColor: mist,
+          appBarTheme: AppBarTheme(
+            backgroundColor: surfaceCard,
+            foregroundColor: ink,
+            centerTitle: false,
+            scrolledUnderElevation: 0,
+            titleTextStyle: TextStyle(
+              color: ink,
+              fontWeight: FontWeight.w600,
+              fontSize: 18,
+            ),
+          ),
+          dividerColor: line,
+          visualDensity: VisualDensity.adaptivePlatformDensity,
+          filledButtonTheme: FilledButtonThemeData(
+            style: FilledButton.styleFrom(
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(8),
+              ),
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              minimumSize: const Size(44, 42),
+            ),
+          ),
+          outlinedButtonTheme: OutlinedButtonThemeData(
+            style: OutlinedButton.styleFrom(
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(8),
+              ),
+              side: BorderSide(color: blue.withValues(alpha: .32)),
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+            ),
+          ),
+          textButtonTheme: TextButtonThemeData(
+            style: TextButton.styleFrom(
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(8),
+              ),
+              backgroundColor: selectionTint,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+            ),
+          ),
+          listTileTheme: ListTileThemeData(
+            titleTextStyle: strong,
+            subtitleTextStyle: TextStyle(color: muted, fontSize: 13),
+          ),
 
-      inputDecorationTheme: InputDecorationTheme(
-        isDense: true,
-        border: OutlineInputBorder(),
-        enabledBorder: OutlineInputBorder(borderSide: BorderSide(color: line)),
-        filled: true,
-        fillColor: surfaceCard,
-      ),
-    ),
-    home: const Entry(),
+          inputDecorationTheme: InputDecorationTheme(
+            isDense: true,
+            border: OutlineInputBorder(),
+            enabledBorder: OutlineInputBorder(
+              borderSide: BorderSide(color: line),
+            ),
+            filled: true,
+            fillColor: surfaceCard,
+          ),
+        ),
+        home: const Entry(),
+      );
+    },
   );
 }
 
@@ -402,6 +436,8 @@ class _EntryState extends State<Entry> {
 
   @override
   Widget build(BuildContext context) {
+    // Rebuild the custom palette on appearance changes without resetting the session.
+    Theme.brightnessOf(context);
     if (cloud != null) {
       return Home(
         cloud!,
@@ -455,6 +491,7 @@ class _EntryState extends State<Entry> {
                           ],
                         ),
                       ),
+                      const _AppearancePicker(compact: true),
                     ],
                   ),
                   const SizedBox(height: 16),
@@ -497,7 +534,7 @@ class _EntryState extends State<Entry> {
                     ),
                     if (!stored)
                       Padding(
-                        padding: const EdgeInsets.only(top: 18),
+                        padding: const EdgeInsets.only(top: 6),
                         child: TextButton(
                           onPressed: () => setState(() => cloud = Preview()),
                           child: const Text('Explore offline demo'),
@@ -1061,6 +1098,26 @@ class _HomeState extends State<Home> {
 
   bool split = false, paneFits = false;
   String? selectedJob;
+  String? submittedId;
+  void showSubmission(String? scope, String label, String id) {
+    if (!mounted) return;
+    board.checked = null;
+    rememberView();
+    setState(() {
+      project = scope;
+      title = label;
+      tab = 1;
+      restoreView();
+      jobFilter = null;
+      localSearch.clear();
+      selectedJob = id;
+      submittedId = id;
+      rememberLocation();
+    });
+    notice(context, 'Submitted job $id');
+    load();
+  }
+
   bool get sideBySide => split && tab == 1 && jobFilter != 'Past' && paneFits;
   Widget detailPane() {
     final active = [
@@ -1085,6 +1142,7 @@ class _HomeState extends State<Home> {
       connectionsFor(active),
       title,
       key: ValueKey((project, selectedJob)),
+      onSubmitted: (id) => showSubmission(project, title, id),
       paneClose: (changed) {
         setState(() => selectedJob = null);
         if (changed) {
@@ -1109,10 +1167,24 @@ class _HomeState extends State<Home> {
       setState(() => selectedJob = job['id']);
       return;
     }
+    String? submitted;
     final created = await Navigator.push<bool>(
       context,
-      MaterialPageRoute(builder: (_) => JobView(api, scope, job, info, label)),
+      MaterialPageRoute(
+        builder: (_) => JobView(
+          api,
+          scope,
+          job,
+          info,
+          label,
+          onSubmitted: (id) => submitted = id,
+        ),
+      ),
     );
+    if (submitted != null) {
+      showSubmission(scope, label, submitted!);
+      return;
+    }
     if (created == true) board.checked = null;
     if (mounted &&
         (!loading || created == true) &&
@@ -1128,6 +1200,7 @@ class _HomeState extends State<Home> {
     final changed = project != id || tab == 3;
     rememberView();
     setState(() {
+      submittedId = null;
       if (project != id) selectedJob = null;
       project = id;
       title = label;
@@ -1197,17 +1270,7 @@ class _HomeState extends State<Home> {
       MaterialPageRoute(builder: (_) => Launch(api, selected, name)),
     );
     if (mounted && id != null) {
-      board.checked = null;
-      notice(context, 'Submitted job $id');
-      setState(() {
-        rememberView();
-        if (project != selected) selectedJob = null;
-        project = selected;
-        title = name;
-        tab = 1;
-        resetSearch();
-      });
-      load();
+      showSubmission(selected, name, id);
     }
   }
 

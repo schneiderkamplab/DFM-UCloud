@@ -341,6 +341,8 @@ class _EmbeddedShellState extends State<EmbeddedShell>
     reconnect();
   }
 
+  final credentialFocus = FocusNode();
+  String? credentialHint;
   Future<void> connect({
     bool rejoin = false,
     bool browse = false,
@@ -349,6 +351,23 @@ class _EmbeddedShellState extends State<EmbeddedShell>
     retry?.cancel();
     if (busy) return;
     FocusManager.instance.primaryFocus?.unfocus();
+    if (browse &&
+        user.text.trim().isNotEmpty &&
+        (useKey
+            ? !stored && selected == null && keyText.text.trim().isEmpty
+            : secret.text.isEmpty)) {
+      setState(
+        () => credentialHint =
+            'To list sessions, ${useKey ? "choose or paste an SSH key" : "enter your SSH password"}.',
+      );
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || credentialFocus.context == null) return;
+        credentialFocus.requestFocus();
+        Scrollable.ensureVisible(credentialFocus.context!, alignment: .45);
+      });
+      return;
+    }
+    credentialHint = null;
     if (formScroll.hasClients) formScroll.jumpTo(0);
     if (user.text.trim().isEmpty ||
         cols < 40 ||
@@ -476,12 +495,6 @@ class _EmbeddedShellState extends State<EmbeddedShell>
       );
       if (!mounted || !browse || link != connection || sessions == null) return;
       watch?.cancel();
-      if (sessions!.isEmpty) {
-        return finish(
-          'No tmux sessions found. Check that tmux is installed or connect with a session name.',
-          false,
-        );
-      }
       final last = await preferences.lastSession(sessions!.map((s) => s.name));
       if (!mounted || link != connection) return;
       bool create = false;
@@ -532,6 +545,7 @@ class _EmbeddedShellState extends State<EmbeddedShell>
     final name = sessionName;
     try {
       await Clipboard.setData(ClipboardData(text: command));
+      if (mounted) widget.onReady?.call(name);
       await preferences.save(null, widget.mode, name);
       if (mounted) {
         ScaffoldMessenger.of(context)
@@ -570,6 +584,7 @@ class _EmbeddedShellState extends State<EmbeddedShell>
     for (final c in [user, secret, keyText, width, height]) {
       c.dispose();
     }
+    credentialFocus.dispose();
     sessionFocus.dispose();
     formScroll.dispose();
     super.dispose();
@@ -719,6 +734,7 @@ class _EmbeddedShellState extends State<EmbeddedShell>
             ],
             selected: {useKey},
             onSelectionChanged: (v) => setState(() {
+              credentialHint = null;
               useKey = v.single;
               secret.clear();
             }),
@@ -740,6 +756,7 @@ class _EmbeddedShellState extends State<EmbeddedShell>
                   DropdownMenuItem(value: k.fingerprint, child: Text(k.label)),
               ],
               onChanged: (v) => setState(() {
+                credentialHint = null;
                 selected = deviceKeys
                     .where((k) => k.fingerprint == v)
                     .firstOrNull;
@@ -747,11 +764,14 @@ class _EmbeddedShellState extends State<EmbeddedShell>
                 remember = false;
               }),
             ),
+          if (credentialHint != null)
+            SettingNotice(credentialHint!, warning: true),
           if (useKey && !stored && selected == null) ...[
             const Text(
               'Generate or import a key from SSH keys in the sidebar.',
             ),
             OutlinedButton.icon(
+              focusNode: credentialFocus,
               icon: const Icon(Icons.content_paste),
               label: Text(
                 keyText.text.isEmpty
@@ -760,7 +780,12 @@ class _EmbeddedShellState extends State<EmbeddedShell>
               ),
               onPressed: () async {
                 final data = await Clipboard.getData(Clipboard.kTextPlain);
-                if (mounted) setState(() => keyText.text = data?.text ?? '');
+                if (mounted) {
+                  setState(() {
+                    keyText.text = data?.text ?? '';
+                    credentialHint = null;
+                  });
+                }
               },
             ),
             CheckboxListTile(
@@ -779,6 +804,12 @@ class _EmbeddedShellState extends State<EmbeddedShell>
           else
             TextField(
               controller: secret,
+              focusNode: useKey ? null : credentialFocus,
+              onChanged: (_) {
+                if (credentialHint != null) {
+                  setState(() => credentialHint = null);
+                }
+              },
               obscureText: true,
               autocorrect: false,
               enableSuggestions: false,

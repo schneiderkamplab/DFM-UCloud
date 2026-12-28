@@ -101,6 +101,10 @@ void main() {
       await t.pumpAndSettle();
       expect(find.text('Model training'), findsOneWidget);
       expect(find.text('Data preparation'), findsNothing);
+      await t.enterText(find.byType(TextField).first, 'absent-job');
+      await t.pumpAndSettle();
+      await tap(t, 'Clear all filters');
+      expect(find.text('Data preparation'), findsOneWidget);
       await tap(t, 'Past');
       expect(find.text('Shell'), findsOneWidget);
       expect(find.text('Timeout'), findsOneWidget);

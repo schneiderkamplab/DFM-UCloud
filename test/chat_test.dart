@@ -213,6 +213,7 @@ void main() {
       expect(requests.map((r) => r.state), ['submitted', 'cancelled']);
       expect(requests.every((r) => !r.automatic), true);
       expect(progress.join(), contains('44'));
+      expect(chat.attemptedWrite, isTrue);
     },
   );
   test('Revocation while model is responding blocks write', () async {
@@ -249,6 +250,7 @@ void main() {
       );
       expect(await chat.send('Hello'), 'Hello');
       await expectLater(chat.send('jobs'), throwsA(isA<Problem>()));
+      expect(chat.attemptedWrite, isFalse);
     },
   );
   test(

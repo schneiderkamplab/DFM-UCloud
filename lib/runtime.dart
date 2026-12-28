@@ -13,6 +13,10 @@ int signedMinutes(String hours, String minutes, {bool subtract = false}) {
   return (subtract || hours.startsWith('-')) ? -total : total;
 }
 
+class _RuntimeUnavailable extends Problem {
+  _RuntimeUnavailable(super.text);
+}
+
 class RuntimeTarget {
   final String id, name;
   final int expiry;
@@ -36,15 +40,19 @@ class RuntimeTarget {
       throw Problem('Cannot verify this workspace and job.');
     }
     if (status?['state'] != 'RUNNING') {
-      throw Problem('Only running jobs can be adjusted.');
+      throw _RuntimeUnavailable(
+        "Job state · ${status?['state'] ?? 'unknown'}. Only running jobs can be adjusted.",
+      );
     }
     final rights = job['permissions']?['myself'];
     if (rights is! List ||
         !(rights.contains('EDIT') || rights.contains('ADMIN'))) {
-      throw Problem('Edit access required.');
+      throw _RuntimeUnavailable('Edit access required.');
     }
     final expiry = status['expiresAt'];
-    if (expiry is! int || expiry <= 0) throw Problem('No known expiry.');
+    if (expiry is! int || expiry <= 0) {
+      throw _RuntimeUnavailable('No known expiry.');
+    }
     final backend =
         status['resolvedApplication']?['invocation']?['tool']?['tool']?['description']?['backend'];
     final key = switch (backend) {
@@ -55,7 +63,7 @@ class RuntimeTarget {
     };
     final flags = status['resolvedSupport']?['support']?[key];
     if (key == null || flags is! Json || flags['timeExtension'] != true) {
-      throw Problem(
+      throw _RuntimeUnavailable(
         'This backend has no confirmed runtime adjustment support.',
       );
     }
@@ -77,7 +85,11 @@ class RuntimeTarget {
     }
     final result = expiry + delta * 60000;
     if (expiry <= now || result <= now) {
-      throw Problem('Both expiry times must still be in the future.');
+      throw Problem(
+        expiry <= now
+            ? 'This job has reached its expiry.'
+            : 'Shorten by less than the time remaining.',
+      );
     }
     final limit =
         support[delta < 0
@@ -144,16 +156,37 @@ class _RuntimeState extends State<_RuntimeDialog> {
   final hours = TextEditingController(text: '1'),
       minutes = TextEditingController(text: '0');
   bool busy = true, review = false, unknown = false, custom = false;
+  bool shorten = false;
   RuntimeTarget? target;
   String? error;
   int? expected;
   JobRequest? get ticket => widget.request;
   int get now => DateTime.now().millisecondsSinceEpoch;
-  int get delta => signedMinutes(
-    hours.text,
-    minutes.text,
-    subtract: ticket?.tool == AgentJobs.shorten,
-  );
+  int get delta {
+    if (ticket != null) {
+      return signedMinutes(
+        hours.text,
+        minutes.text,
+        subtract: ticket!.tool == AgentJobs.shorten,
+      );
+    }
+    if (hours.text.isEmpty && minutes.text.isEmpty) {
+      throw Problem('Enter a duration.');
+    }
+    if (hours.text.isNotEmpty && !RegExp(r'^\d{1,4}$').hasMatch(hours.text)) {
+      throw Problem('Enter whole hours.');
+    }
+    if (minutes.text.isNotEmpty &&
+        !RegExp(r'^[0-5]?\d$').hasMatch(minutes.text)) {
+      throw Problem('Minutes must be between 0 and 59.');
+    }
+    return signedMinutes(
+      hours.text.isEmpty ? '0' : hours.text,
+      minutes.text.isEmpty ? '0' : minutes.text,
+      subtract: shorten,
+    );
+  }
+
   bool get valid => mounted && widget.authorized() && !widget.api.closed;
   @override
   void initState() {
@@ -196,6 +229,7 @@ class _RuntimeState extends State<_RuntimeDialog> {
     Navigator.pop(context, widget.id);
   }
 
+  bool unavailable = false;
   Future<void> load() async {
     setState(() {
       busy = true;
@@ -208,14 +242,15 @@ class _RuntimeState extends State<_RuntimeDialog> {
           finish(fresh);
           return;
         }
-        error =
-            'Latest expiry · ${stamp(fresh.expiry)}. The change is still unconfirmed.';
+        target = fresh;
+        error = 'The latest expiry does not confirm the requested change. Check again before making another change.';
       } else {
         target = fresh;
         if (ticket != null) fresh.proposed(delta, now);
       }
     } catch (e) {
-      if (!unknown) target = null;
+      unavailable = e is _RuntimeUnavailable;
+      if (!unknown || unavailable) target = null;
       error = message(e);
     }
     if (!mounted) return;
@@ -277,13 +312,17 @@ class _RuntimeState extends State<_RuntimeDialog> {
       return;
     } catch (e) {
       if (!mounted) return;
+      unavailable = e is _RuntimeUnavailable;
+      if (unavailable) target = null;
       unknown = sent && e is! RejectedJob;
-      error = unknown
+      error = unknown && !unavailable
           ? 'Outcome unknown. Check job before making another change.'
           : message(e);
-      ticket?.state = unknown ? 'outcome_unknown' : 'pending_review';
+      ticket?.state = sent && e is! RejectedJob
+          ? 'outcome_unknown'
+          : 'pending_review';
       if (ticket?.automatic == true) {
-        if (!unknown) ticket!.state = 'failed';
+        if (!sent || e is RejectedJob) ticket!.state = 'failed';
         Navigator.pop(context);
         return;
       }
@@ -291,150 +330,15 @@ class _RuntimeState extends State<_RuntimeDialog> {
     }
   }
 
-  String stamp(int ms) {
-    final d = DateTime.fromMillisecondsSinceEpoch(ms);
-    return '${d.toString().split(".").first} ${d.timeZoneName}';
+  void editDuration(VoidCallback update) => setState(() {
+    error = null;
+    update();
+  });
+  void toggleReview(bool value) {
+    FocusScope.of(context).unfocus();
+    editDuration(() => review = value);
   }
 
-  String span(int min) => '${min.abs() ~/ 60} h ${min.abs() % 60} min';
   @override
-  Widget build(BuildContext context) {
-    final t = target;
-    int? proposed;
-    int change = 0;
-    String? invalid;
-    try {
-      change = delta;
-      proposed = t?.proposed(change, now);
-    } on Problem catch (e) {
-      invalid = e.text;
-    }
-    return PopScope(
-      canPop: !busy,
-      child: AlertDialog(
-        scrollable: true,
-        title: Text(unknown ? 'Outcome unknown' : 'Adjust time'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('${widget.workspace} · #${widget.id}'),
-            if (t != null) ...[
-              Text(t.name, style: strong),
-              Text('Expires · ${stamp(t.expiry)}'),
-              Text('${span((t.expiry - now) ~/ 60000)} remaining'),
-              if (!review && !unknown) ...[
-                Wrap(
-                  children: [
-                    for (final n in [1, 8, 24])
-                      TextButton(
-                        onPressed: () => setState(() {
-                          hours.text = '$n';
-                          minutes.text = '0';
-                          custom = false;
-                          error = null;
-                        }),
-                        child: Text('+$n h'),
-                      ),
-                    TextButton(
-                      onPressed: () => setState(() => custom = true),
-                      child: const Text('Custom…'),
-                    ),
-                  ],
-                ),
-                if (custom)
-                  Row(
-                    children: [
-                      IconButton(
-                        tooltip: 'Change sign',
-                        onPressed: !t.reductions
-                            ? null
-                            : () => setState(() {
-                                hours.text = hours.text.startsWith('-')
-                                    ? hours.text.substring(1)
-                                    : '-${hours.text.replaceFirst("+", "")}';
-                              }),
-                        icon: const Icon(Icons.exposure),
-                      ),
-                      for (final c in [hours, minutes])
-                        Expanded(
-                          child: TextField(
-                            controller: c,
-                            keyboardType: const TextInputType.numberWithOptions(
-                              signed: true,
-                            ),
-                            onChanged: (_) => setState(() => error = null),
-                            decoration: InputDecoration(
-                              labelText: c == hours ? 'Hours' : 'Minutes',
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                if (!t.reductions)
-                  Text(
-                    'Shortening is not confirmed for this backend.',
-                    style: small,
-                  ),
-              ],
-              if (proposed != null) ...[
-                Text(
-                  '${change < 0 ? "−" : "+"}${span(change)} · New expiry ${stamp(proposed)}',
-                  style: strong,
-                ),
-                Text(
-                  '${span((proposed - now) ~/ 60000)} remaining after change',
-                ),
-                Text(
-                  t.nodes == null
-                      ? 'Resource estimate unavailable'
-                      : '${t.nodes} node(s) · ${(change * t.nodes! / 60).toStringAsFixed(2)} node-hours change',
-                ),
-                if (change < 0)
-                  const Text('An earlier expiry can interrupt running work.'),
-              ],
-            ],
-            if (busy) const LinearProgressIndicator(),
-            if (error != null || invalid != null)
-              Text(
-                error ?? invalid!,
-                style: TextStyle(color: Theme.of(context).colorScheme.error),
-              ),
-          ],
-        ),
-        actions: busy
-            ? []
-            : [
-                TextButton(
-                  onPressed: () => Navigator.pop(context),
-                  child: Text(unknown ? 'Close' : 'Cancel'),
-                ),
-                if (unknown || t == null)
-                  TextButton(
-                    onPressed: load,
-                    child: Text(unknown ? 'Check job' : 'Retry'),
-                  )
-                else if (review) ...[
-                  if (ticket == null)
-                    TextButton(
-                      onPressed: () => setState(() => review = false),
-                      child: const Text('Edit'),
-                    ),
-                  FilledButton(
-                    onPressed: proposed == null ? null : submit,
-                    child: Text(change < 0 ? 'Shorten job' : 'Extend job'),
-                  ),
-                ] else
-                  FilledButton(
-                    onPressed: proposed == null
-                        ? null
-                        : () => setState(() => review = true),
-                    child: Text(
-                      change < 0 ? 'Review shortening' : 'Review extension',
-                    ),
-                  ),
-              ],
-      ),
-    );
-  }
+  Widget build(BuildContext context) => editor();
 }

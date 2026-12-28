@@ -77,12 +77,12 @@ mixin _DraftEditor<T extends StatefulWidget> on State<T> {
           title: const Text('Resume draft?'),
           scrollable: true,
           content: Text(
-            '$workspace · ${data["name"] ?? kind}\n${MaterialLocalizations.of(c).formatMediumDate(date)} · ${TimeOfDay.fromDateTime(date).format(c)}\nReview settings before submitting.',
+            '${data["unconfirmed"] == true ? "Submission unconfirmed. Check Jobs before retrying.\n" : ""}$workspace · ${data["name"] ?? kind}\n${MaterialLocalizations.of(c).formatMediumDate(date)} · ${TimeOfDay.fromDateTime(date).format(c)}\nReview settings before submitting.',
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(c, false),
-              child: const Text('Discard changes'),
+              child: const Text('Delete saved draft'),
             ),
             FilledButton(
               onPressed: () => Navigator.pop(c, true),
@@ -114,7 +114,9 @@ mixin _DraftEditor<T extends StatefulWidget> on State<T> {
     }
   }
 
+  bool autoSaveEnabled = false;
   void autosave() {
+    autoSaveEnabled = true;
     if (store == null) return;
     saved = false;
     debounce?.cancel();
@@ -161,6 +163,7 @@ mixin _DraftEditor<T extends StatefulWidget> on State<T> {
       return;
     }
     deciding = true;
+    debounce?.cancel();
     final choice = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
@@ -176,7 +179,7 @@ mixin _DraftEditor<T extends StatefulWidget> on State<T> {
           ),
           TextButton(
             onPressed: () => Navigator.pop(c, false),
-            child: const Text('Discard changes'),
+            child: const Text('Discard unsaved changes'),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(c, true),
@@ -187,11 +190,12 @@ mixin _DraftEditor<T extends StatefulWidget> on State<T> {
     );
     if (mounted &&
         choice != null &&
-        await persist(choice ? snapshot() : null) &&
+        (!choice || await persist(snapshot())) &&
         mounted) {
       Navigator.pop(context);
     }
     deciding = false;
+    if (mounted && choice == null && autoSaveEnabled && changed) autosave();
   }
 
   @override

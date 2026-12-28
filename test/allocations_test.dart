@@ -131,7 +131,7 @@ void main() {
     expect(find.text('6 GB left'), findsOneWidget);
     expect(find.text('At limit'), findsOneWidget);
     expect(find.text('Archive'), findsNothing);
-    await tap(t, 'View all ›');
+    await tap(t, 'View all');
     expect(find.text('Archive'), findsOneWidget);
     await t.pumpWidget(const SizedBox());
   });
@@ -190,6 +190,12 @@ void main() {
         find.byKey(const ValueKey(('answer', 'demo-fund', 1))),
         'Fixture plan',
       );
+      final north = find.byKey(const ValueKey(('amount', 'demo-fund', 0)));
+      await t.enterText(north, '-1');
+      await tap(t, 'North');
+      await tap(t, 'Review application');
+      expect(north.hitTestable(), findsOneWidget);
+      await t.enterText(north, '');
       await tap(t, 'Review application');
       expect(find.text('CPU · South · 12 CPU-hours'), findsOneWidget);
       expect(api.sends, isEmpty);

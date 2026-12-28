@@ -10,6 +10,7 @@ class _LaunchFixture extends Preview {
   Completer<Json>? delayed;
   int calls = 0;
   bool unknown = false;
+  bool failNext = false;
   bool pagination = false, failedOnce = false;
   @override
   Future<Json> request(
@@ -45,6 +46,7 @@ class _LaunchFixture extends Preview {
         };
       }
       expect(query['next'], 'page2');
+      if (failNext) throw Problem('Fixture unavailable');
       return {
         'items': [
           {
@@ -92,10 +94,26 @@ void main() {
       await tap(t, 'Browse folders');
       await tap(t, 'Research data');
       await tap(t, 'Retry');
+      api.failNext = true;
       await tap(t, 'Load more');
+      expect(
+        t
+            .widget<FilledButton>(
+              find.widgetWithText(FilledButton, 'Use entire drive'),
+            )
+            .onPressed,
+        isNotNull,
+      );
+      api.failNext = false;
+      await tap(t, 'Retry');
       expect(find.text('file'), findsNothing);
       expect(find.text('other'), findsNothing);
       expect(find.text('folder'), findsOneWidget);
+      await tap(t, 'paged');
+      await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
+      expect(find.text('folder'), findsOneWidget);
+      await tap(t, 'Load more');
       await tap(t, 'paged');
       await tap(t, 'Use folder');
       await t.pageBack();
@@ -274,6 +292,8 @@ void main() {
       expect(find.text('Open file · /1/start.sh'), findsOneWidget);
       await tap(t, 'Start job');
       expect(find.textContaining('Check Jobs before retrying'), findsOneWidget);
+      await tap(t, 'Save settings as draft');
+      expect(find.textContaining('Settings saved.'), findsOneWidget);
       expect(find.text('Review launch'), findsNothing);
     },
   );
@@ -356,6 +376,12 @@ void main() {
     await t.binding.handlePopRoute();
     await t.pumpAndSettle();
     await tap(t, 'Save draft');
+    await tap(t, 'Go');
+    await tap(t, 'Resume draft');
+    await t.enterText(find.widgetWithText(TextFormField, 'Hours'), '9');
+    await t.binding.handlePopRoute();
+    await t.pumpAndSettle();
+    await tap(t, 'Discard unsaved changes');
     await tap(t, 'Go');
     await tap(t, 'Resume draft');
     await tap(t, 'Review launch');

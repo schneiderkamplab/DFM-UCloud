@@ -7,6 +7,8 @@ description: Ordered work and acceptance checks.
 
 ## Product roadmap
 
+- [ ] 2.1.2 device checks — Verify appearance persistence through a cold start, job action wrapping, the time editor with a real phone keyboard, folder Back gestures and tmux credential focus on disposable clients. Use synthetic data.
+
 - [ ] Recheck the [embedded tmux login](dashboard.md#embedded-ssh-on-all-five-platforms) and session restoration on disposable mobile devices with the updated relaunch fixture. Verify focus after choosing New session with the keyboard open.
 
 - **2.3.0 local checkpoint** — Real hardware and native assistive technology remain unverified.

@@ -1,8 +1,88 @@
 part of 'main.dart';
 
-// The app follows system appearance, including controls outside a route.
+// Keep the app palette and Flutter controls on the same appearance.
+final _appearance = ValueNotifier(ThemeMode.system);
+const _appearanceKey = 'appearance.mode';
+const _choices = {
+  ThemeMode.system: ('Automatic', Icons.brightness_auto_outlined),
+  ThemeMode.light: ('Always light', Icons.light_mode_outlined),
+  ThemeMode.dark: ('Always dark', Icons.dark_mode_outlined),
+};
+
+Future<void> _restoreAppearance() async {
+  try {
+    final name = (await SharedPreferences.getInstance()).getString(
+      _appearanceKey,
+    );
+    _appearance.value =
+        ThemeMode.values.where((m) => m.name == name).firstOrNull ??
+        ThemeMode.system;
+  } catch (_) {
+    _appearance.value = ThemeMode.system;
+  }
+}
+
+class _AppearancePicker extends StatelessWidget {
+  final bool compact;
+  const _AppearancePicker({this.compact = false});
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder(
+    valueListenable: _appearance,
+    builder: (context, current, _) => PopupMenuButton<ThemeMode>(
+      tooltip: 'Appearance',
+      initialValue: current,
+      icon: compact ? Icon(_choices[current]!.$2) : null,
+      itemBuilder: (_) => [
+        for (final entry in _choices.entries)
+          PopupMenuItem(
+            value: entry.key,
+            child: Row(
+              children: [
+                Icon(entry.value.$2, size: 19),
+                const SizedBox(width: 10),
+                Expanded(child: Text(entry.value.$1)),
+                if (current == entry.key)
+                  Icon(Icons.check, color: blue, size: 18),
+              ],
+            ),
+          ),
+      ],
+      onSelected: (mode) async {
+        _appearance.value = mode;
+        try {
+          if (await (await SharedPreferences.getInstance()).setString(
+            _appearanceKey,
+            mode.name,
+          )) {
+            return;
+          }
+        } catch (_) {}
+        if (context.mounted) {
+          notice(context, 'Appearance changed for this session only.');
+        }
+      },
+      child: compact
+          ? null
+          : ListTile(
+              leading: Icon(_choices[current]!.$2),
+              title: const Text('Appearance'),
+              subtitle: Text(_choices[current]!.$1),
+              trailing: const Icon(Icons.expand_more),
+            ),
+    ),
+  );
+}
+
+Brightness _brightness(Brightness system) => switch (_appearance.value) {
+  ThemeMode.system => system,
+  ThemeMode.light => Brightness.light,
+  ThemeMode.dark => Brightness.dark,
+};
+
 bool get darkAppearance =>
-    WidgetsBinding.instance.platformDispatcher.platformBrightness ==
+    _brightness(
+      WidgetsBinding.instance.platformDispatcher.platformBrightness,
+    ) ==
     Brightness.dark;
 Color get ink =>
     darkAppearance ? const Color(0xfff0f4fc) : const Color(0xff1a273b);

@@ -73,27 +73,46 @@ class SessionPicker extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) => SimpleDialog(
-    title: const Text('Attach to tmux session'),
-    children: [
-      const Padding(
-        padding: EdgeInsets.symmetric(horizontal: 24, vertical: 8),
-        child: Text('Most recently active first'),
-      ),
-      for (final session in sessions)
-        ListTile(
-          title: Text(session.name),
-          subtitle: Text(
-            '${session.windows} window${session.windows == 1 ? "" : "s"} · ${session.attached} attached · ${activity(session)}${last == session.name ? " · Last used" : ""}',
-          ),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: () => Navigator.pop(context, session),
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text(
+      sessions.isEmpty ? 'No tmux sessions' : 'Attach to tmux session',
+    ),
+    content: SizedBox(
+      width: 420,
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (sessions.isEmpty)
+              const Text(
+                'Choose a name on the login screen, then connect to start a session.',
+              )
+            else
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 24, vertical: 8),
+                child: Text('Most recently active first'),
+              ),
+            for (final session in sessions)
+              ListTile(
+                title: Text(session.name),
+                subtitle: Text(
+                  '${session.windows} window${session.windows == 1 ? "" : "s"} · ${session.attached} attached · ${activity(session)}${last == session.name ? " · Last used" : ""}',
+                ),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.pop(context, session),
+              ),
+          ],
         ),
+      ),
+    ),
+    actions: [
       if (create != null)
         TextButton.icon(
           onPressed: create,
           icon: const Icon(Icons.add),
-          label: const Text('New session'),
+          label: Text(
+            sessions.isEmpty ? 'Create first session' : 'New session',
+          ),
         ),
       TextButton(
         onPressed: () => Navigator.pop(context),

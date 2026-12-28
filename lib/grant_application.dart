@@ -193,7 +193,23 @@ class _GrantApplicationState extends State<GrantApplication>
     });
   }
 
-  void warn(String text) => setState(() => error = text);
+  final periodKey = GlobalKey();
+  void warn(String text, [GlobalKey? anchor]) {
+    setState(() => error = text);
+    if (anchor != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final field = anchor.currentContext;
+        if (field != null) {
+          Scrollable.ensureVisible(
+            field,
+            alignment: .3,
+            duration: const Duration(milliseconds: 200),
+          );
+        }
+      });
+    }
+  }
+
   Future<void> review() async {
     if (busy || receipt != null) return;
     FocusScope.of(context).unfocus();
@@ -213,18 +229,19 @@ class _GrantApplicationState extends State<GrantApplication>
       'end': end.add(const Duration(days: 1)).millisecondsSinceEpoch - 1,
     };
     if (period['end']! < DateTime.now().millisecondsSinceEpoch) {
-      warn('Choose a period ending today or later.');
+      warn('Choose a period ending today or later.', periodKey);
       return;
     }
     final requests = <Json>[];
-    try {
-      for (final g in chosen) {
+    for (final g in chosen) {
+      try {
         requests.addAll(g.requests(period));
+      } on Problem catch (e) {
+        final i = g.invalidAmount;
+        if (i != null) collapsed.remove(g.categories[i]['provider']);
+        warn(e.text, i == null ? anchors[1] : g.amountKey(i));
+        return;
       }
-    } on Problem catch (e) {
-      collapsed.clear();
-      warn(e.text);
-      return;
     }
     final project = widget.project;
     final body = <String, dynamic>{
@@ -477,7 +494,13 @@ class _GrantApplicationState extends State<GrantApplication>
                   ],
                 ),
               ),
-            if (saved) Text('Draft saved locally', style: small),
+            if (store != null)
+              Text(
+                saved
+                    ? 'Draft saved locally'
+                    : 'Drafts save automatically on this device',
+                style: small,
+              ),
             if (error != null)
               Text(error!, style: strong.copyWith(color: amber)),
             Text(
@@ -527,7 +550,28 @@ class _GrantApplicationState extends State<GrantApplication>
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           if (receipt != null) ...[
-                            Text(receipt!),
+                            SettingNotice(
+                              receipt!,
+                              warning: receipt!.contains('unconfirmed'),
+                            ),
+                            if (!widget.api.demo)
+                              OutlinedButton.icon(
+                                onPressed: () async {
+                                  try {
+                                    await openWeb(
+                                      '${widget.api.origin}/app/grants/outgoing',
+                                    );
+                                  } catch (e) {
+                                    if (context.mounted) {
+                                      notice(context, message(e));
+                                    }
+                                  }
+                                },
+                                icon: const Icon(Icons.open_in_new),
+                                label: const Text(
+                                  'Sent applications in UCloud',
+                                ),
+                              ),
                             TextButton(
                               onPressed: () => Navigator.pop(context),
                               child: const Text('Done'),
@@ -554,7 +598,10 @@ class _GrantApplicationState extends State<GrantApplication>
                                     SettingNotice(
                                       'Agent application · ${widget.proposal!.arguments["requestId"]}',
                                     ),
-                                  periodCard,
+                                  KeyedSubtree(
+                                    key: periodKey,
+                                    child: periodCard,
+                                  ),
                                   _GrantInputs(
                                     givers!,
                                     collapsed,

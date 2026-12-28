@@ -38,7 +38,7 @@ class _PastJobs extends StatefulWidget {
   final String? project;
   final String title, query;
   final Widget search;
-  final VoidCallback submitted;
+  final ValueChanged<String> submitted;
   const _PastJobs(
     this.history,
     this.clear,
@@ -121,7 +121,7 @@ class _PastJobsState extends State<_PastJobs> {
       job,
       rerun: true,
     );
-    if (mounted && id != null) widget.submitted();
+    if (mounted && id != null) widget.submitted(id);
   }
 
   String get outcome => widget.history.outcome;
@@ -137,7 +137,7 @@ class _PastJobsState extends State<_PastJobs> {
     final state = job['status']['state'];
     final color = switch (state) {
       'SUCCESS' => sea,
-      'FAILURE' => const Color(0xffa93535),
+      'FAILURE' => danger,
       _ => amber,
     };
     final String id = job['id'];
@@ -227,15 +227,23 @@ class _PastJobsState extends State<_PastJobs> {
               ),
         )
         .toList();
-    final filter = DropdownButtonHideUnderline(
-      child: DropdownButton<String>(
-        value: outcome,
-        style: strong.copyWith(fontSize: 13),
-        items: [
-          for (final v in ['All outcomes', ..._pastStates.values])
-            DropdownMenuItem(value: v, child: Text(v)),
-        ],
-        onChanged: (v) => setState(() => outcome = v!),
+    final filter = Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10),
+      decoration: BoxDecoration(
+        color: surfaceCard,
+        border: Border.all(color: line),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: DropdownButtonHideUnderline(
+        child: DropdownButton<String>(
+          value: outcome,
+          style: strong.copyWith(fontSize: 13),
+          items: [
+            for (final v in ['All outcomes', ..._pastStates.values])
+              DropdownMenuItem(value: v, child: Text(v)),
+          ],
+          onChanged: (v) => setState(() => outcome = v!),
+        ),
       ),
     );
     return Column(
@@ -261,7 +269,7 @@ class _PastJobsState extends State<_PastJobs> {
           margin: const EdgeInsets.symmetric(vertical: 10),
           padding: const EdgeInsets.all(10),
           decoration: BoxDecoration(
-            color: const Color(0xffe8f0fc),
+            color: selectionTint,
             borderRadius: BorderRadius.circular(10),
           ),
           child: Text(
@@ -298,7 +306,7 @@ class _PastJobsState extends State<_PastJobs> {
         else if (!loading &&
             next != null &&
             error == null &&
-            widget.query.isNotEmpty)
+            (widget.query.isNotEmpty || outcome != 'All outcomes'))
           TextButton(
             onPressed: scan,
             child: const Text('Search all older jobs'),
@@ -371,16 +379,13 @@ class _PastSettingsState extends State<_PastSettings> {
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       _JobHeader(
-        summary: widget.summary,
+        summary: (_) => widget.summary,
         actions: Wrap(
-          alignment: WrapAlignment.spaceBetween,
+          spacing: 8,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            TextButton.icon(
-              style: TextButton.styleFrom(
-                padding: EdgeInsets.zero,
-                foregroundColor: muted,
-              ),
+            OutlinedButton.icon(
+              style: _jobButtonStyle(context),
               onPressed: () => setState(() {
                 preview = preview == null ? read() : null;
               }),
@@ -393,7 +398,7 @@ class _PastSettingsState extends State<_PastSettings> {
             ),
             FilledButton.tonal(
               onPressed: widget.review,
-              child: const Text('Review & rerun ›'),
+              child: const Text('Review & rerun'),
             ),
           ],
         ),

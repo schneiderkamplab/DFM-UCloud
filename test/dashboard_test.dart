@@ -1,3 +1,4 @@
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -64,7 +65,7 @@ void main() {
       expect(find.text('Active jobs · 2'), findsOneWidget);
       expect(find.text('760 hours left'), findsOneWidget);
       expect(find.text('Start app'), findsOneWidget);
-      expect(find.text('Details ›'), findsNWidgets(2));
+      expect(find.text('Details'), findsNWidgets(2));
       final reads = api.reads;
       await tap(t, 'SSH');
       await tap(t, 'Close');
@@ -73,7 +74,7 @@ void main() {
       expect(api.reads, reads);
       await tap(t, 'Queue info');
       expect(find.textContaining('Visible in this workspace'), findsOneWidget);
-      await tap(t, 'Details ›');
+      await tap(t, 'Details');
       expect(find.byType(JobView), findsOneWidget);
       await t.pageBack();
       await t.pumpAndSettle();
@@ -206,6 +207,19 @@ void main() {
       await t.pumpWidget(const SizedBox());
     },
   );
+  testWidgets('Job management controls align on desktop', (t) async {
+    await start(t, BoardFixture());
+    final actions = ['SSH', 'Web', 'Adjust time', 'Clone'];
+    final buttons = [
+      for (final label in actions)
+        find.widgetWithText(OutlinedButton, label).first,
+    ];
+    for (final button in buttons) {
+      expect(t.getSize(button).height, t.getSize(buttons.first).height);
+      expect(t.getCenter(button).dy, t.getCenter(buttons.first).dy);
+    }
+    await t.pumpWidget(const SizedBox());
+  });
   testWidgets('Workspace queue and allocation drill-down preserve project', (
     t,
   ) async {
@@ -219,9 +233,12 @@ void main() {
     expect(find.text('91% used'), findsOneWidget);
     await tap(t, 'Overview');
     expect(find.textContaining('91% used'), findsOneWidget);
-    await tap(t, 'All jobs ›');
+    await tap(t, 'All jobs');
     await tap(t, 'Queued');
     expect(find.text('Segmentation'), findsNothing);
+    await tap(t, 'Overview');
+    await tap(t, 'All jobs');
+    expect(find.text('Segmentation'), findsOneWidget);
     await tap(t, 'Running');
     expect(find.text('Segmentation'), findsOneWidget);
     await t.pumpWidget(const SizedBox());
@@ -343,6 +360,25 @@ void main() {
           );
         }
       }
+      SharedPreferences.setMockInitialValues({});
+      final store = await SharedPreferences.getInstance();
+      Future<void> select(String name, Brightness expected) async {
+        await t.tap(find.byTooltip('Appearance'));
+        await t.pumpAndSettle();
+        await t.tap(find.text(name).last);
+        await t.pumpAndSettle();
+        expect(Theme.of(t.element(find.byType(Entry))).brightness, expected);
+        expect(darkAppearance, expected == Brightness.dark);
+      }
+
+      await select('Always dark', Brightness.dark);
+      expect(store.getString('appearance.mode'), 'dark');
+      await select('Always light', Brightness.light);
+      t.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
+      await t.pumpAndSettle();
+      expect(darkAppearance, isFalse);
+      await select('Automatic', Brightness.dark);
+      expect(store.getString('appearance.mode'), 'system');
       await t.pumpWidget(const SizedBox());
     },
   );
@@ -361,7 +397,7 @@ void main() {
       );
       await t.pumpAndSettle();
       expect(find.byTooltip('Start app'), findsOneWidget);
-      for (final label in ['SSH', 'Clone', 'Addresses', 'Past', 'Details ›']) {
+      for (final label in ['SSH', 'Clone', 'Addresses', 'Past', 'Details']) {
         final target = find
             .ancestor(
               of: find.text(label).first,

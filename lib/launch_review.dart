@@ -58,7 +58,7 @@ PreferredSizeWidget _launchBar(String title, String workspace, int step) =>
                         color: j < step
                             ? sea
                             : j == step
-                            ? Colors.blue
+                            ? blue
                             : line,
                       ),
                     ),

@@ -5,6 +5,8 @@ description: Configure an inference endpoint, choose billing and control which U
 ---
 # Assistant and MCP permissions
 
+After a failed response, **Edit message** restores your prompt. **Retry** is available only when the failed turn attempted no workspace write and the composer is empty. If a write may have run, check the action list before sending anything again.
+
 Open **Assistant** under **Across workspaces** on any of the five clients. Chat works without workspace access. Configure a model first. The selected model receives your messages and any permitted tool results. Do not paste credentials into messages. Messages are kept in memory while this screen is open. The provider may retain the data it receives.
 
 ## Choose a model

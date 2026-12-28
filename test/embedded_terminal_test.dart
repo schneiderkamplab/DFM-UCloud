@@ -273,6 +273,15 @@ void main() {
       lessThan(t.getTopLeft(find.text('old')).dy),
     );
   });
+  testWidgets('Empty session list offers creation and cancel', (t) async {
+    var create = false;
+    await t.pumpWidget(
+      MaterialApp(home: SessionPicker(const [], create: () => create = true)),
+    );
+    expect(find.text('Cancel').hitTestable(), findsOneWidget);
+    await t.tap(find.text('Create first session'));
+    expect(create, isTrue);
+  });
   test('tmux errors never expose raw provider text', () {
     final errors = <String>[];
     final tmux = TmuxControl((_) {}, (_) {}, () {}, errors.add);

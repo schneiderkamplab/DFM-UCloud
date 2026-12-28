@@ -61,9 +61,9 @@ class _TokenLoginState extends State<TokenLogin> {
 
   void watchExpiry() {
     expiry?.cancel();
-    if (api.connected.isEmpty || api.expired) return;
+
     expiry = _watchExpiry(api, () {
-      if (mounted) setState(() {});
+      if (mounted) setState(watchExpiry);
     });
   }
 
@@ -169,8 +169,9 @@ class _TokenLoginState extends State<TokenLogin> {
   }
 
   Future<void> finish() async {
-    if (api.expired) {
-      recheck();
+    api.excludeExpired();
+    if (api.connected.isEmpty) {
+      setState(() {});
       return;
     }
     if (widget.switching &&
@@ -182,8 +183,9 @@ class _TokenLoginState extends State<TokenLogin> {
       return;
     }
     if (!mounted) return;
-    if (api.expired) {
-      recheck();
+    api.excludeExpired();
+    if (api.connected.isEmpty) {
+      setState(() {});
       return;
     }
     committing = true;
@@ -526,7 +528,9 @@ class _TokenLoginState extends State<TokenLogin> {
                     minimumSize: const Size(44, 50),
                   ),
                   child: Text(
-                    'Continue as ${api.user}',
+                    api.issues.contains(TokenIssue.expired)
+                        ? 'Continue with ${_count(api.connected.length, "workspace")}'
+                        : 'Continue as ${api.user}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),

@@ -14,6 +14,11 @@ extension _HomeChat on _HomeState {
           project ?? personalId,
           agent,
           submitted,
+          onClone: (scope, label, id) {
+            if (!mounted) return;
+            Navigator.pop(context);
+            showSubmission(scope, label, id);
+          },
           onWorkspace: (key, dest) {
             if (!mounted) return;
             Navigator.pop(context);
@@ -35,6 +40,7 @@ extension _HomeChat on _HomeState {
 
 class AssistantChat extends StatefulWidget {
   final void Function(String, int)? onWorkspace;
+  final void Function(String?, String, String)? onClone;
   final Cloud api;
   final Map<String, String> spaces;
   final String current;
@@ -47,6 +53,7 @@ class AssistantChat extends StatefulWidget {
     this.server,
     this.submitted, {
     this.onWorkspace,
+    this.onClone,
     super.key,
   });
   @override
@@ -121,6 +128,7 @@ class _AssistantChatState extends State<AssistantChat> {
               (job['owner']?['project'] != project || job['owner'] is! Map)) {
         throw Problem('Job unavailable.');
       }
+      String? cloned;
       await Navigator.push<bool>(
         context,
         MaterialPageRoute(
@@ -130,9 +138,13 @@ class _AssistantChatState extends State<AssistantChat> {
             job,
             JobConnections(job, const []),
             widget.spaces[scope]!,
+            onSubmitted: (id) => cloned = id,
           ),
         ),
       );
+      if (mounted && cloned != null) {
+        widget.onClone?.call(project, widget.spaces[scope]!, cloned!);
+      }
     } catch (_) {
       if (mounted) {
         notice(context, 'Job is no longer available in this workspace.');
@@ -214,12 +226,14 @@ class _AssistantChatState extends State<AssistantChat> {
     epoch++;
     profile?.release();
     timer?.cancel();
+    composerFocus.dispose();
     input.dispose();
     scroll.dispose();
     super.dispose();
   }
 
   void reset({bool preserve = false}) {
+    failedPrompt = null;
     epoch++;
     profile?.release();
     engine = null;
@@ -231,7 +245,7 @@ class _AssistantChatState extends State<AssistantChat> {
       if (history.enabled) saveHistory();
       input.clear();
     } else if (lines.isNotEmpty || input.text.isNotEmpty) {
-      line(
+      addLine(
         'New context',
         'Model or permissions changed. Earlier messages stay here and are excluded from future requests. Review your draft before sending.',
       );
@@ -324,7 +338,7 @@ class _AssistantChatState extends State<AssistantChat> {
     setState(() => profile = result is ChatProfile ? result : null);
   }
 
-  void line(String role, String text) {
+  void addLine(String role, String text) {
     setState(() => lines.add((role: role, text: text)));
     if (history.enabled && role != 'MCP') saveHistory();
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -332,6 +346,48 @@ class _AssistantChatState extends State<AssistantChat> {
     });
   }
 
+  final composerFocus = FocusNode();
+  String? failedPrompt;
+  bool retrySafe = false;
+
+  Widget recovery() => Wrap(
+    spacing: 8,
+    children: [
+      if (!retrySafe)
+        const Text(
+          'A workspace action may have run. Check the action list before sending again.',
+        ),
+      TextButton(
+        onPressed: busy
+            ? null
+            : () async {
+                if (input.text.isNotEmpty &&
+                    !await confirm(
+                      context,
+                      'Replace draft?',
+                      'Replace your current message with the failed prompt?',
+                    )) {
+                  return;
+                }
+                if (!mounted || failedPrompt == null || busy) return;
+                input.text = failedPrompt!;
+                composerFocus.requestFocus();
+                setState(() => failedPrompt = null);
+              },
+        child: const Text('Edit message'),
+      ),
+      if (retrySafe)
+        TextButton(
+          onPressed: busy || !allowed || input.text.isNotEmpty
+              ? null
+              : () {
+                  input.text = failedPrompt!;
+                  send();
+                },
+          child: const Text('Retry'),
+        ),
+    ],
+  );
   Future<void> send() async {
     final text = input.text.trim();
     if (busy || !allowed || text.isEmpty || profile == null) return;
@@ -358,7 +414,7 @@ class _AssistantChatState extends State<AssistantChat> {
       model.request,
       active,
       (v) {
-        if (active()) line('MCP', v);
+        if (active()) addLine('MCP', v);
       },
       references: (tool, scope, ids) {
         if (active() && lines.isNotEmpty) {
@@ -377,14 +433,17 @@ class _AssistantChatState extends State<AssistantChat> {
     }
     busy = true;
     error = null;
+    failedPrompt = null;
     input.clear();
-    line('You', text);
+    addLine('You', text);
     try {
       final reply = await chat.send(text);
-      if (active()) line('Assistant', reply);
+      if (active()) addLine('Assistant', reply);
     } catch (e) {
       if (active()) {
-        line(
+        failedPrompt = text;
+        retrySafe = !chat.attemptedWrite;
+        addLine(
           'Stopped',
           e is Problem
               ? e.text
@@ -589,6 +648,7 @@ class _AssistantChatState extends State<AssistantChat> {
                               margin: const EdgeInsets.only(bottom: 10),
                               padding: const EdgeInsets.all(12),
                               decoration: BoxDecoration(
+                                border: Border.all(color: line),
                                 color: l.role == 'You'
                                     ? selectionTint
                                     : l.role == 'Stopped'
@@ -604,6 +664,9 @@ class _AssistantChatState extends State<AssistantChat> {
                                     l.text,
                                     style: l.role == 'MCP' ? small : null,
                                   ),
+                                  if (i == lines.length - 1 &&
+                                      failedPrompt != null)
+                                    recovery(),
                                 ],
                               ),
                             ),
@@ -644,6 +707,10 @@ class _AssistantChatState extends State<AssistantChat> {
                             Expanded(
                               child: TextField(
                                 controller: input,
+                                focusNode: composerFocus,
+                                onChanged: (_) {
+                                  if (failedPrompt != null) setState(() {});
+                                },
                                 minLines: 1,
                                 maxLines: 4,
                                 maxLength: 16000,
@@ -664,7 +731,7 @@ class _AssistantChatState extends State<AssistantChat> {
                                         engine = null;
                                         busy = false;
                                       });
-                                      line(
+                                      addLine(
                                         'Stopped',
                                         'No further calls. Submitted actions cannot be undone.',
                                       );

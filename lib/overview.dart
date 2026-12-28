@@ -11,16 +11,17 @@ extension _Overview on _HomeState {
         Expanded(child: Text(name, style: strong.copyWith(fontSize: 18))),
         TextButton(
           onPressed: () {
-            viewMemory.search.remove(dest);
-            if (dest == 4) {
-              viewMemory.provider = null;
-              viewMemory.balance = _BalanceFilter.all;
-            }
-            if (dest == 1) {
-              viewMemory.jobs = null;
-              viewMemory.visited = false;
-            }
             navigate(dest);
+            if (tab == dest) {
+              updateHome(() {
+                localSearch.clear();
+                if (dest == 1) jobFilter = null;
+                if (dest == 4) {
+                  providerFilter = null;
+                  balanceFilter = _BalanceFilter.all;
+                }
+              });
+            }
           },
           child: Text(link),
         ),
@@ -29,7 +30,7 @@ extension _Overview on _HomeState {
     final runs = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        section('Active jobs · $count', 'All jobs ›', 1),
+        section('Active jobs · $count', 'All jobs', 1),
         if (active.isEmpty && !loading)
           panel(
             Padding(
@@ -45,7 +46,13 @@ extension _Overview on _HomeState {
         TextButton(
           onPressed: () {
             navigate(1);
-            if (tab == 1) updateHome(() => jobFilter = 'Past');
+            if (tab == 1) {
+              updateHome(() {
+                jobFilter = 'Past';
+                pastSearch.clear();
+                viewMemory.history.outcome = 'All outcomes';
+              });
+            }
           },
           child: const Row(
             children: [
@@ -59,14 +66,18 @@ extension _Overview on _HomeState {
     final allocations = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        section('Allocations', 'View all ›', 4),
+        section('Allocations', 'View all', 4),
         for (final a in balances.take(3))
           InkWell(
             onTap: () {
-              viewMemory.balance = _BalanceFilter.all;
-              viewMemory.provider = a.provider;
-              viewMemory.search[4] = a.name;
               navigate(4);
+              if (tab == 4) {
+                updateHome(() {
+                  balanceFilter = _BalanceFilter.all;
+                  providerFilter = a.provider;
+                  localSearch.text = a.name;
+                });
+              }
             },
             child: _BalanceCard(a),
           ),

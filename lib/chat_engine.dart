@@ -72,6 +72,7 @@ class ChatEngine {
     return jsonDecode(body['content'][0]['text']) as Json;
   }
 
+  bool attemptedWrite = false;
   Future<String> send(String text) async {
     if (_busy) throw Problem('A response is already in progress.');
     if (text.trim().isEmpty || text.length > 16000 || clean(text) != text) {
@@ -80,6 +81,7 @@ class ChatEngine {
       );
     }
     _busy = true;
+    attemptedWrite = false;
     try {
       check();
       final schemas = {
@@ -198,6 +200,9 @@ class ChatEngine {
               'Pending · ${a.name} · ${a.args["projectId"] ?? router!.selected(session)}',
             ),
           );
+          if (write || AgentJobs.actions.containsKey(a.name)) {
+            attemptedWrite = true;
+          }
           var data = await invoke(a.name, a.args);
           if (write && ticket is String && !data.containsKey('error')) {
             await router!.completion(ticket);
