@@ -5,6 +5,8 @@ description: Implementation and verification evidence.
 ---
 # Current state
 
+**2026-12-28 · Embedded tmux session selection (local).** Standard and control mode share a single session field and browser on SSH login. External terminals retain launcher selection. On macOS, formatting, analysis, all 236 Flutter fixture tests and the release build passed. Widget coverage includes all five platform variants. The updated disposable-device relaunch fixture and real SSH were not run.
+
 **2026-12-27 · [2.1.0 published](https://github.com/schneiderkamplab/DFM-UCloud/releases/tag/v2.1.0).** Tag c189f5e. Verified all seven downloads and SHA256SUMS against GitHub digests. Local analysis, 235 Flutter fixture tests and MCP loopback passed. [GitHub Actions](https://github.com/schneiderkamplab/DFM-UCloud/actions/runs/52178536391) passed shared tests, icons, Android emulator, Android bundle, Windows and Linux. The two Apple ZIPs came from clean local builds of the same commit with verified icons while hosted Apple jobs were queued. Installed macOS 2.1.0 (17) in /Applications and checked signature, icons, binaries and all 189 entries. The SDU archive and IPA passed audits. Apple processed TestFlight 2612.27.2 and accepted the OS-only compliance response. Both internal groups showed Testing. Both external groups showed Waiting for Review with automatic notifications. The public invitation page opened. No live UCloud or workload testing.
 
 **2026-12-27 · Public version 2.1.0+17.** This release combines the five local roadmap checkpoints through 2.3.0. The earlier 2.3.0+16 build was local only. See the [roadmap](../TODO.md).

@@ -42,10 +42,7 @@ class SshTarget {
         host = parts.last;
       }
     }
-    if (user != null &&
-        !RegExp(r'^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$').hasMatch(user)) {
-      return null;
-    }
+    if (user != null && !_username.hasMatch(user)) return null;
     if (host == null || host.length > 253) return null;
     if (host.startsWith('[') && host.endsWith(']') && host.contains(':')) {
       host = host.substring(1, host.length - 1);
@@ -60,6 +57,11 @@ class SshTarget {
     }
     return SshTarget._(host, user, port);
   }
+
+  static final _username = RegExp(r'^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$');
+
+  SshTarget? withUser(String name) =>
+      _username.hasMatch(name) ? SshTarget._(host, name, _port) : null;
 
   static bool validSession(String name) =>
       RegExp(r'^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$').hasMatch(name);

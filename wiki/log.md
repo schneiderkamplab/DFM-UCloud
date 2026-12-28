@@ -1,5 +1,9 @@
 # Directory Update Log
 
+## 2026-12-28
+
+* Consolidated embedded tmux session selection and command copying on SSH login. Retained reconnect and external handoffs. Verified 236 fixture tests, analysis and a local macOS release build.
+
 ## 2026-12-27
 
 * Published 2.1.0 for five platforms, verified GitHub assets and installed macOS build 17. TestFlight build 2612.27.2 reached both internal groups and was submitted for external review. See [release evidence](state.md).

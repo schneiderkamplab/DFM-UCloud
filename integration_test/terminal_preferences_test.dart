@@ -38,18 +38,29 @@ void main() {
         await t.pumpAndSettle();
         await t.tap(find.text(mode).last);
         await t.pumpAndSettle();
+      }
+      expect(find.text(mode), findsOneWidget);
+      expect(find.byType(TextFormField), findsNothing);
+      await t.tap(find.text('Continue to login'));
+      await t.pumpAndSettle();
+      expect(find.text('Browse existing tmux sessions'), findsOneWidget);
+      if (!restore) {
         await t.enterText(find.byType(TextFormField), 'phone-fixture');
         await t.pumpAndSettle();
       }
-      expect(find.text(mode), findsOneWidget);
       expect(find.text('phone-fixture'), findsOneWidget);
-      await t.ensureVisible(find.text('Continue'));
-      await t.tap(find.text('Continue'));
+      await t.tap(find.text('SSH command'));
       await t.pumpAndSettle();
       expect(
-        find.text('tmux -CC new-session -A -s phone-fixture'),
+        find.textContaining('tmux -CC new-session -A -s phone-fixture'),
         findsOneWidget,
       );
+      if (!restore) {
+        await t.ensureVisible(find.text('Copy command'));
+        await t.pumpAndSettle();
+        await t.tap(find.text('Copy command'));
+        await t.pumpAndSettle();
+      }
       expect(find.text('Minimum terminal size'), findsOneWidget);
       await t.pumpWidget(const SizedBox());
     },

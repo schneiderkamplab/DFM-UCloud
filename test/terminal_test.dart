@@ -136,9 +136,32 @@ void main() {
       await t.pumpAndSettle();
       await t.tap(find.textContaining('Window and pane picker').last);
       await t.pumpAndSettle();
+      expect(find.byType(TextFormField), findsNothing);
+      expect(find.text('Copy command'), findsNothing);
       await t.tap(find.text('Continue to login'));
       await t.pumpAndSettle();
       expect(find.text('ucloud-42'), findsOneWidget);
+      expect(find.text('Browse existing tmux sessions'), findsOneWidget);
+      await t.enterText(find.byType(TextFormField), '-invalid');
+      await t.pumpAndSettle();
+      expect(
+        t
+            .widget<FilledButton>(find.widgetWithText(FilledButton, 'Connect'))
+            .onPressed,
+        isNull,
+      );
+      expect(find.text('SSH command'), findsNothing);
+      expect(find.text('Browse existing tmux sessions'), findsOneWidget);
+      await t.enterText(find.byType(TextFormField), 'new-name');
+      await t.pumpAndSettle();
+      expect(
+        t
+            .widget<FilledButton>(find.widgetWithText(FilledButton, 'Connect'))
+            .onPressed,
+        isNotNull,
+      );
+      await t.testTextInput.receiveAction(TextInputAction.done);
+      await t.pumpAndSettle();
       expect(find.text('Minimum terminal size'), findsOneWidget);
       await t.pageBack();
       await t.pumpAndSettle();
@@ -315,6 +338,42 @@ void main() {
       isNull,
     );
     expect(await prefs.lastSession(['research']), isNull);
+  });
+  testWidgets('Embedded tmux edits and copies the session only at login', (
+    t,
+  ) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    final prefs = TerminalPreferences('fixture', '42');
+    await prefs.save(null, ShellMode.tmux, 'previous');
+    await dialog(t);
+    expect(find.text('previous'), findsNothing);
+    expect(find.byType(TextFormField), findsNothing);
+    await t.tap(find.text('Continue to login'));
+    await t.pumpAndSettle();
+    expect(find.text('previous'), findsOneWidget);
+    expect(find.text('Browse existing tmux sessions'), findsOneWidget);
+    final username = find.widgetWithText(TextField, 'SSH username');
+    await t.enterText(username, 'bad;name');
+    await t.pumpAndSettle();
+    expect(find.text('SSH command'), findsNothing);
+    await t.enterText(username, 'scientist');
+    await t.enterText(find.byType(TextFormField), 'research');
+    await t.pumpAndSettle();
+    await t.tap(find.text('SSH command'));
+    await t.pumpAndSettle();
+    await t.ensureVisible(find.text('Copy command'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Copy command'));
+    await t.pumpAndSettle();
+    expect(
+      clipboard,
+      target.withUser('scientist')!.command(ShellMode.tmux, 'research'),
+    );
+    expect(
+      (await prefs.load(available: [], fallback: null)).session,
+      'research',
+    );
+    expect(requests, isEmpty);
   });
   testWidgets('Copy remembers session, Close discards later edits', (t) async {
     await dialog(t);

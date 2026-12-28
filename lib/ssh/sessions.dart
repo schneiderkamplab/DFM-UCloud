@@ -102,3 +102,35 @@ class SessionPicker extends StatelessWidget {
     ],
   );
 }
+
+class TmuxSessionField extends StatelessWidget {
+  final String name;
+  final bool enabled;
+  final FocusNode? focusNode;
+  final ValueChanged<String> onChanged;
+  const TmuxSessionField({
+    required this.name,
+    required this.onChanged,
+    this.enabled = true,
+    this.focusNode,
+    super.key,
+  });
+
+  @override
+  Widget build(BuildContext context) => TextFormField(
+    initialValue: name,
+    enabled: enabled,
+    focusNode: focusNode,
+    selectAllOnFocus: true,
+    autocorrect: false,
+    enableSuggestions: false,
+    decoration: InputDecoration(
+      labelText: 'tmux session',
+      helperText: 'Join this session or create it if missing.',
+      helperMaxLines: 3,
+      errorMaxLines: 4,
+      errorText: SshTarget.validSession(name) ? null : 'Use 1–64 letters, digits, underscores or hyphens. Do not start with a hyphen.',
+    ),
+    onChanged: onChanged,
+  );
+}

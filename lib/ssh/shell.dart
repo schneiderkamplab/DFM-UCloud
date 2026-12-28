@@ -80,6 +80,9 @@ class _EmbeddedShellState extends State<EmbeddedShell>
   int get cols => int.tryParse(width.text) ?? 0;
   int get rows => int.tryParse(height.text) ?? 0;
   late String sessionName = widget.session;
+  final sessionFocus = FocusNode();
+  bool get validSession =>
+      widget.mode == ShellMode.plain || SshTarget.validSession(sessionName);
   late final preferences = TerminalPreferences(widget.account, widget.jobId);
   bool useKey = true,
       remember = false,
@@ -499,7 +502,14 @@ class _EmbeddedShellState extends State<EmbeddedShell>
         busy = false;
       });
       if (choice != null) await connect(existing: choice);
-      if (create && mounted) await newSession();
+      if (create) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && sessionFocus.context != null) {
+            sessionFocus.requestFocus();
+            Scrollable.ensureVisible(sessionFocus.context!, alignment: .4);
+          }
+        });
+      }
     } catch (_) {
       link?.close();
       log.add(SshEvent.failed);
@@ -507,43 +517,31 @@ class _EmbeddedShellState extends State<EmbeddedShell>
     }
   }
 
-  Future<void> newSession() async {
-    String value = '';
-    final name = await showDialog<String>(
-      context: context,
-      builder: (c) => StatefulBuilder(
-        builder: (c, update) => AlertDialog(
-          scrollable: true,
-          title: const Text('New tmux session'),
-          content: TextField(
-            autofocus: true,
-            autocorrect: false,
-            enableSuggestions: false,
-            onChanged: (v) => update(() => value = v),
-            decoration: const InputDecoration(
-              labelText: 'Session name',
-              helperText: 'Letters, digits, underscores or hyphens. Existing names rejoin the session.',
-              helperMaxLines: 3,
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(c),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: SshTarget.validSession(value)
-                  ? () => Navigator.pop(c, value)
-                  : null,
-              child: const Text('Connect'),
-            ),
-          ],
-        ),
-      ),
-    );
-    if (name == null || !mounted) return;
-    setState(() => sessionName = name);
-    await connect();
+  String? get commandPreview {
+    if (!validSession) return null;
+    final name = user.text.trim();
+    final target = name.isEmpty ? widget.target : widget.target.withUser(name);
+    return target?.command(widget.mode, sessionName);
+  }
+
+  Future<void> copyCommand(String command) async {
+    if (!widget.current()) {
+      setState(() => error = 'Job or SSH address changed.');
+      return;
+    }
+    final name = sessionName;
+    try {
+      await Clipboard.setData(ClipboardData(text: command));
+      await preferences.save(null, widget.mode, name);
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('SSH command copied')));
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() => error = 'Could not copy the SSH command.');
+      }
+    }
   }
 
   Future<void> save(String pem) async {
@@ -572,6 +570,7 @@ class _EmbeddedShellState extends State<EmbeddedShell>
     for (final c in [user, secret, keyText, width, height]) {
       c.dispose();
     }
+    sessionFocus.dispose();
     formScroll.dispose();
     super.dispose();
   }
@@ -675,9 +674,39 @@ class _EmbeddedShellState extends State<EmbeddedShell>
           style: Theme.of(context).textTheme.titleMedium,
         ),
         const SizedBox(height: 12),
+        if (widget.mode != ShellMode.plain)
+          SettingsSection(
+            widget.mode == ShellMode.integrated ? 'tmux -CC' : 'tmux',
+            [
+              OutlinedButton.icon(
+                onPressed: () => connect(browse: true),
+                icon: const Icon(Icons.list_alt),
+                label: const Text('Browse existing tmux sessions'),
+              ),
+              const SizedBox(height: 12),
+              TmuxSessionField(
+                name: sessionName,
+                focusNode: sessionFocus,
+                onChanged: (value) => setState(() => sessionName = value),
+              ),
+              if (commandPreview case final String command)
+                ExpansionTile(
+                  tilePadding: EdgeInsets.zero,
+                  title: const Text('SSH command'),
+                  children: [
+                    SelectableText(command),
+                    TextButton(
+                      onPressed: () => copyCommand(command),
+                      child: const Text('Copy command'),
+                    ),
+                  ],
+                ),
+            ],
+          ),
         SettingsSection('Account', [
           TextField(
             controller: user,
+            onChanged: (_) => setState(() {}),
             decoration: const InputDecoration(labelText: 'SSH username'),
             autocorrect: false,
             enableSuggestions: false,
@@ -766,29 +795,6 @@ class _EmbeddedShellState extends State<EmbeddedShell>
               label: const Text('Manage or receive SSH keys'),
             ),
         ]),
-        if (widget.mode != ShellMode.plain)
-          SettingsSection(
-            widget.mode == ShellMode.integrated ? 'tmux -CC' : 'tmux',
-            [
-              SettingDetail('Session', sessionName),
-              ExpansionTile(
-                tilePadding: EdgeInsets.zero,
-                title: const Text('Remote command'),
-                children: [
-                  SelectableText(SshTarget.remote(widget.mode, sessionName)),
-                ],
-              ),
-              OutlinedButton.icon(
-                onPressed: () => connect(browse: true),
-                icon: const Icon(Icons.list_alt),
-                label: const Text('Browse existing tmux sessions'),
-              ),
-              TextButton(
-                onPressed: newSession,
-                child: const Text('New session'),
-              ),
-            ],
-          ),
         ExpansionTile(
           tilePadding: EdgeInsets.zero,
           title: const Text('Minimum terminal size'),
@@ -883,8 +889,12 @@ class _EmbeddedShellState extends State<EmbeddedShell>
                 child: Padding(
                   padding: const EdgeInsets.all(12),
                   child: FilledButton(
-                    onPressed: () => connect(),
-                    child: Text(returning && useKey ? 'Reconnect' : 'Connect'),
+                    onPressed: validSession ? () => connect() : null,
+                    child: Text(
+                      returning && useKey && sessionName == widget.session
+                          ? 'Reconnect'
+                          : 'Connect',
+                    ),
                   ),
                 ),
               ),

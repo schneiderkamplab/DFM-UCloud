@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 
 import 'ssh_target.dart';
 import 'ssh/shell.dart';
+import 'ssh/sessions.dart';
 import 'ssh/viewport.dart';
 import 'ssh/external.dart';
 import 'ssh/preferences.dart';
@@ -79,7 +80,9 @@ class _TerminalDialogState extends State<TerminalDialog> {
             jobId: widget.jobId,
             target: widget.target,
             mode: mode,
-            session: session,
+            session: SshTarget.validSession(session)
+                ? session
+                : preferences.suggested,
             current: widget.current,
             manageKeys: widget.manageKeys,
             onReady: (name) {
@@ -235,7 +238,12 @@ class _TerminalDialogState extends State<TerminalDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final valid = mode == ShellMode.plain || SshTarget.validSession(session);
+    final chooseAtLogin =
+        !widget.demo && external == null && mode != ShellMode.plain;
+    final valid =
+        chooseAtLogin ||
+        mode == ShellMode.plain ||
+        SshTarget.validSession(session);
     final enabled = !busy && valid && !widget.demo;
     return AlertDialog(
       scrollable: true,
@@ -331,32 +339,22 @@ class _TerminalDialogState extends State<TerminalDialog> {
               ),
               if (mode != ShellMode.plain) ...[
                 const SizedBox(height: 12),
-                TextFormField(
-                  key: ValueKey(revision),
-                  initialValue: session,
-                  enabled: !busy,
-                  autocorrect: false,
-                  enableSuggestions: false,
-                  decoration: InputDecoration(
-                    labelText: 'tmux session',
-                    errorMaxLines: 3,
-                    errorText: valid ? null : 'Use 1–64 letters, digits, underscores or hyphens. Start with a letter, digit or underscore.',
-                  ),
-                  onChanged: (v) => setState(() => session = v),
-                ),
-                const SizedBox(height: 8),
-                const Text(
-                  'Rejoin this session or create it if missing. Requires tmux on the job. The session ends when the job stops.',
-                ),
-                if (external == null)
+                if (chooseAtLogin)
                   const Text(
-                    'You can also browse existing sessions after entering your SSH credentials.',
+                    'Choose an existing session or enter a name on the SSH login screen.',
+                  )
+                else
+                  TmuxSessionField(
+                    key: ValueKey(revision),
+                    name: session,
+                    enabled: !busy,
+                    onChanged: (v) => setState(() => session = v),
                   ),
                 if (mode == ShellMode.integrated)
                   const Text('Use control mode only with a trusted host.'),
               ],
             ]),
-            if (valid)
+            if (valid && !chooseAtLogin)
               ExpansionTile(
                 tilePadding: EdgeInsets.zero,
                 title: const Text('SSH command'),
@@ -410,7 +408,7 @@ class _TerminalDialogState extends State<TerminalDialog> {
           onPressed: busy ? null : () => Navigator.pop(context),
           child: const Text('Close'),
         ),
-        if (!widget.demo)
+        if (!widget.demo && !chooseAtLogin)
           TextButton(
             onPressed: enabled ? () => perform(copy: true) : null,
             child: const Text('Copy command'),
