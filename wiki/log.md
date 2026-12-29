@@ -2,6 +2,8 @@
 
 ## 2026-12-29
 
+* Published [3.0.0](state.md) for all five targets. Verified the GitHub tag and all published checksums. Uploaded the audited iOS build to TestFlight.
+
 * Added [workspace and job subviews](dashboard.md#workspace-jobs) for 3.0.0+29. Active and Past share scope and search. History is paged per workspace with up to three concurrent reads. A regression fixture checks that identical job IDs in different projects open the correct source settings. Job details keep actions visible above Overview, Telemetry and Output.
 * Grouped the application catalog, shares, sync provider views, project invitations, networking, AI and Assistant settings. Ran 309 fixtures on macOS, including Flutter variants for all five targets. Verified the macOS release signature, engine and icon. Replaced the installed app without a backup and verified all 106 files and links and the launched executable. No live service testing or publication.
 
