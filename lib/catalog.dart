@@ -1,19 +1,24 @@
 part of 'main.dart';
 
 extension _Catalog on _HomeState {
-  Widget catalog() {
+  Widget catalog(bool custom) {
     final scope = project, memory = viewMemory;
     const tabs = ['Discover', 'Favorites', 'My apps', 'Repositories'];
+    final visible = [0, 1, if (custom) 2, 3];
     return StatefulBuilder(
       builder: (c, change) {
-        final tab = memory.catalogTab, q = memory.catalogQuery;
+        final tab = visible.contains(memory.catalogTab) ? memory.catalogTab : 0,
+            q = memory.catalogQuery;
         final category = tab == 0 ? memory.catalogCategory : null;
         Future<List<Json>> load() async {
           if (category != null) {
             final reply = await api.request(
               'hpc/apps/retrieveCategory',
               project: scope,
-              query: {'id': '${category['metadata']['id']}'},
+              query: {
+                ...memory.discovery,
+                'id': '${category['metadata']['id']}',
+              },
             );
             final groups = rows(reply['status']?['groups']);
             return groups
@@ -32,13 +37,17 @@ extension _Catalog on _HomeState {
             return rows(
               (await api.request(
                 'hpc/apps/retrieveStars',
+                query: memory.discovery,
                 project: scope,
               ))['items'],
             );
           }
-          if (tab == 0 && q.isNotEmpty) return catalogMatches(api, scope, q);
+          if (tab == 0 && q.isNotEmpty) {
+            return catalogMatches(api, scope, q, discovery: memory.discovery);
+          }
           final landing = await api.request(
             'hpc/apps/retrieveLandingPage',
+            query: memory.discovery,
             project: scope,
           );
 
@@ -86,6 +95,15 @@ extension _Catalog on _HomeState {
                   item['specification']?['description'],
                   item['status']?['state'],
                 ]),
+                trailing: _actions(
+                  [
+                    'New application in group',
+                    if (item['owner']?['createdBy'] == api.user) 'Edit group',
+                  ],
+                  (v) => v == 'Edit group'
+                      ? editGroup(reload, group: item)
+                      : privateEditor(reload, group: item['id']),
+                ),
                 open: () => _details(context, _specName(item), {
                   'ID': item['id'],
                   'Provider': _provider(item),
@@ -112,6 +130,17 @@ extension _Catalog on _HomeState {
                   'Authors': meta['authors']?.join(', '),
                 },
                 actions: [
+                  if (custom && name is String && version is String)
+                    _action(
+                      name.startsWith('custom-')
+                          ? 'New private version'
+                          : 'Fork privately',
+                      Icons.fork_right,
+                      () {
+                        Navigator.pop(context);
+                        privateEditor(reload, name: name, version: version);
+                      },
+                    ),
                   for (final v in {version, ...?item['versions'] as List?})
                     _action('Configure $v', Icons.tune, () {
                       Navigator.pop(context);
@@ -140,16 +169,117 @@ extension _Catalog on _HomeState {
               ),
             );
           },
-          key: ValueKey((tab, q, category)),
+          key: ValueKey((
+            tab,
+            q,
+            category,
+            memory.discoveryMode,
+            memory.discoveryProvider,
+          )),
           actions: (reload) => Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Subtabs(
-                tabs,
-                tab,
-                (i) => change(() => memory.catalogTab = i),
-                short: const ['Discover', 'Favorites', 'My apps', 'Repos'],
+                [for (final i in visible) tabs[i]],
+                visible.indexOf(tab),
+                (i) => change(() => memory.catalogTab = visible[i]),
+                short: [
+                  'Discover',
+                  'Favorites',
+                  if (custom) 'My apps',
+                  'Repos',
+                ],
               ),
+              if (tab < 2)
+                _action(
+                  switch (memory.discoveryMode) {
+                    'AVAILABLE' => 'Available to me',
+                    'SELECTED' => 'Provider · ${memory.discoveryProvider}',
+                    _ => 'All applications',
+                  },
+                  Icons.filter_alt_outlined,
+                  () async {
+                    final result = await showDialog<(String, String)>(
+                      context: c,
+                      builder: (d) => SimpleDialog(
+                        title: const Text('Application visibility'),
+                        children: [
+                          for (final entry in {
+                            'ALL': 'All applications',
+                            'AVAILABLE': 'Available to me',
+                          }.entries)
+                            SimpleDialogOption(
+                              onPressed: () =>
+                                  Navigator.pop(d, (entry.key, '')),
+                              child: Text(entry.value),
+                            ),
+                          FutureBuilder<Json>(
+                            future: api.request(
+                              'hpc/apps/retrieveLandingPage',
+                              project: scope,
+                            ),
+                            builder: (_, snapshot) {
+                              if (snapshot.hasError) {
+                                return const ListTile(
+                                  title: Text('Could not load providers'),
+                                );
+                              }
+                              if (!snapshot.hasData) {
+                                return const LinearProgressIndicator();
+                              }
+                              return Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  for (final provider
+                                      in (snapshot.data?['availableProviders']
+                                                  as List? ??
+                                              [])
+                                          .whereType<String>())
+                                    SimpleDialogOption(
+                                      onPressed: () => Navigator.pop(d, (
+                                        'SELECTED',
+                                        provider,
+                                      )),
+                                      child: Text('Provider · $provider'),
+                                    ),
+                                ],
+                              );
+                            },
+                          ),
+                        ],
+                      ),
+                    );
+                    if (c.mounted && project == scope && result != null) {
+                      change(() {
+                        memory.discoveryMode = result.$1;
+                        memory.discoveryProvider = result.$2;
+                        memory.catalogCategory = null;
+                      });
+                    }
+                  },
+                ),
+              if (tab == 2)
+                Wrap(
+                  spacing: 6,
+                  children: [
+                    _action(
+                      'New group',
+                      Icons.create_new_folder_outlined,
+                      () => editGroup(reload),
+                    ),
+                    _action(
+                      'New category',
+                      Icons.category_outlined,
+                      () => editGroup(reload, category: true),
+                    ),
+                  ],
+                ),
+              if (tab == 2)
+                _action(
+                  'Create private app',
+                  Icons.add,
+                  () => privateEditor(reload),
+                ),
               if (tab == 3)
                 _action(
                   'Create repository',
@@ -176,6 +306,7 @@ extension _Catalog on _HomeState {
                                 () async => rows(
                                   (await api.request(
                                     'hpc/apps/retrieveLandingPage',
+                                    query: memory.discovery,
                                     project: scope,
                                   ))['categories'],
                                 ),
@@ -258,12 +389,26 @@ extension _Catalog on _HomeState {
           _describe([id, _dateLabel(v['createdAt'])]),
           open: () async {
             try {
-              final status = (await api.request(
+              final stack = await api.request(
                 'jobs/stacks/retrieve',
                 project: scope,
                 query: {'id': id},
-              ))['status'];
-              if (!mounted || scope != project) return;
+              );
+              final status = stack['status'];
+              final activeJobs = rows(status?['jobs'])
+                  .where(
+                    (job) =>
+                        job['id'] is String &&
+                        [
+                          'IN_QUEUE',
+                          'RUNNING',
+                          'SUSPENDED',
+                        ].contains(job['status']?['state']) &&
+                        (job['owner'] is! Json ||
+                            job['owner']['project'] == scope),
+                  )
+                  .toList();
+              if (!mounted || scope != project || stack['id'] != id) return;
               await _details(
                 context,
                 'Stack $id',
@@ -278,11 +423,72 @@ extension _Catalog on _HomeState {
                   'Jobs': rows(status?['jobs']).length,
                 },
                 actions: [
-                  for (final job in rows(status?['jobs']))
-                    _action(_specName(job), Icons.work_outline, () {
+                  if (scope != null && _administers(stack))
+                    _action(
+                      'Stack permissions',
+                      Icons.group_outlined,
+                      () async {
+                        Navigator.pop(context);
+                        if (scope == project) {
+                          await resourceAccess('jobs/stacks', stack, reload);
+                        }
+                      },
+                    ),
+                  if (stackController(stack, scope) != null)
+                    _action('Provider controls', Icons.tune, () async {
                       Navigator.pop(context);
-                      openRun(scope, title, job, connectionsFor(job));
+                      await Navigator.push<void>(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => ProviderForm(
+                            api: api,
+                            scope: scope,
+                            workspace: title,
+                            name: 'Stack $id',
+                            version: stack['type'] ?? 'Controller',
+                            products: const [],
+                            stack: stack,
+                            changeAccess: (target) async {
+                              if (mounted &&
+                                  project == scope &&
+                                  target['id'] == id) {
+                                await resourceAccess(
+                                  'jobs/stacks',
+                                  target,
+                                  reload,
+                                );
+                              }
+                            },
+                          ),
+                        ),
+                      );
+                      if (mounted && project == scope) reload();
                     }),
+                  if (activeJobs.isNotEmpty && !api.demo)
+                    _action(
+                      'Initialization progress',
+                      Icons.monitor_heart_outlined,
+                      () {
+                        Navigator.pop(context);
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) =>
+                                _StackProgress(api, scope, activeJobs),
+                          ),
+                        );
+                      },
+                    ),
+                  ...stackActions(stack, scope, reload),
+                  for (final job in rows(status?['jobs']))
+                    _action(
+                      '${jobName(job)} · ${job["status"]?["state"] ?? "Unknown"}',
+                      Icons.work_outline,
+                      () {
+                        Navigator.pop(context);
+                        openRun(scope, title, job, connectionsFor(job));
+                      },
+                    ),
                 ],
               );
             } catch (e) {
@@ -291,6 +497,13 @@ extension _Catalog on _HomeState {
           },
         );
       },
+      actions: (reload) => Wrap(
+        spacing: 8,
+        children: [
+          _action('New stack', Icons.add, () => infrastructure(false)),
+          _action('Refresh stacks', Icons.refresh, reload),
+        ],
+      ),
     );
   }
 }
@@ -301,7 +514,7 @@ extension _CatalogBrowse on _HomeState {
       final resolved = await api.request(
         'hpc/apps/retrieveGroups',
         project: scope,
-        query: {'id': '${group['metadata']['id']}'},
+        query: {...viewMemory.discovery, 'id': '${group['metadata']['id']}'},
       );
       if (!c.mounted) return;
       final apps = rows(resolved['status']?['applications']);
@@ -339,13 +552,71 @@ extension _CatalogBrowse on _HomeState {
     }
   }
 
+  Future<void> registryHelp(
+    BuildContext c,
+    Json item,
+    String? scope,
+    String? image,
+  ) async {
+    final product = item['specification']['product'];
+    try {
+      final support = await api.request(
+        'containerRepositories/retrieveProducts',
+        project: scope,
+      );
+      if (!c.mounted || project != scope) return;
+      final match = rows(support['productsByProvider']?[product['provider']])
+          .where(
+            (p) =>
+                p['product']?['name'] == product['id'] &&
+                p['product']?['category']?['name'] == product['category'],
+          )
+          .singleOrNull;
+      final registry = match?['support']?['containerRepositories'];
+      final host = registry?['server'];
+      final ref = image ?? '${item["specification"]["name"]}/your-image:latest';
+      if (registry?['enabled'] != true ||
+          host is! String ||
+          !RegExp(r'^[A-Za-z0-9][A-Za-z0-9.-]*(?::[0-9]{1,5})?$')
+              .hasMatch(host) ||
+          !RegExp(r'^[a-zA-Z0-9][a-zA-Z0-9_./:-]*$').hasMatch(ref)) {
+        throw Problem('This provider has no usable registry address.');
+      }
+      await _details(c, 'Connect Docker', {
+        'Workspace': title,
+        'Provider': product['provider'],
+        'Registry': host,
+        'Access': 'In Access, create a registry service token with pull or push permissions as needed. Enter it only at the Docker password prompt.',
+        'Sign in': 'docker login --username ucloud $host',
+        'Pull': 'docker pull $host/$ref',
+        if (_edits(item)) 'Push': 'docker push $host/$ref',
+      });
+    } catch (e) {
+      if (c.mounted) notice(c, message(e));
+    }
+  }
+
   void images(Json item, {String? repository}) {
     final scope = project;
     Navigator.push<void>(
       context,
       MaterialPageRoute(
         builder: (c) => Scaffold(
-          appBar: AppBar(title: Text(repository ?? _specName(item))),
+          appBar: AppBar(
+            title: Text(repository ?? _specName(item)),
+            actions: [
+              IconButton(
+                tooltip: 'Connect Docker',
+                onPressed: () => registryHelp(
+                  c,
+                  item,
+                  scope,
+                  repository == null ? null : '$repository:latest',
+                ),
+                icon: const Icon(Icons.terminal),
+              ),
+            ],
+          ),
           body: _Directory(
             'Container images',
             () => api.list(
@@ -364,13 +635,35 @@ extension _CatalogBrowse on _HomeState {
                     : _describe([v['tag'], '${v['sizeInBytes']} bytes']),
                 open: () => image
                     ? images(item, repository: v['repository'])
-                    : _details(c, _specName(v), {
-                        'Repository': v['repository'],
-                        'Tag': v['tag'],
-                        'Digest': v['digest'],
-                        'Media type': v['mediaType'],
-                        'Layers': rows(v['layers']).length,
-                      }),
+                    : _details(
+                        c,
+                        _specName(v),
+                        {
+                          'Repository': v['repository'],
+                          'Tag': v['tag'],
+                          'Digest': v['digest'],
+                          'Media type': v['mediaType'],
+                          'Layers': rows(v['layers']).length,
+                          for (final (i, layer) in rows(v['layers']).indexed)
+                            'Layer ${i + 1}': _describe([
+                              layer['digest'],
+                              layer['mediaType'],
+                              layer['sizeInBytes'],
+                            ]),
+                        },
+                        actions: [
+                          _action(
+                            'Connect Docker',
+                            Icons.terminal,
+                            () => registryHelp(
+                              c,
+                              item,
+                              scope,
+                              '${v["repository"]}:${v["tag"]}',
+                            ),
+                          ),
+                        ],
+                      ),
                 trailing: !image && _edits(item)
                     ? IconButton(
                         tooltip: 'Delete tag',

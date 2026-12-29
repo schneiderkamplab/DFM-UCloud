@@ -12,7 +12,8 @@ import 'package:ucloud_app/embedded_chat.dart';
 const _fund = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
 
 class _Renewal extends Preview {
-  bool staggered = false, ambiguous = false;
+  bool staggered = false, ambiguous = false, sharedGpu = false;
+  Json? extraPeriod;
   final reads = <String>[];
   final expiry = DateTime.utc(DateTime.now().year + 1, 5, 1);
   final categories = <Json>[
@@ -92,7 +93,15 @@ class _Renewal extends Preview {
                   'category': 'GPU',
                   'balanceRequested': 123,
                 },
-                if (ambiguous) {'grantGiver': 'other'},
+                if (ambiguous)
+                  {
+                    'grantGiver': 'other',
+                    if (sharedGpu) ...{
+                      'provider': 'alpha',
+                      'category': 'GPU',
+                      'balanceRequested': 600000,
+                    },
+                  },
               ],
               'form': {
                 'text': recipient == 'nlp' && status == 'APPROVED'
@@ -122,6 +131,7 @@ class _Renewal extends Preview {
                   {
                     'group': {
                       'allocations': [
+                        if (i == 0 && extraPeriod != null) extraPeriod!,
                         {
                           'startDate': 1,
                           'endDate':
@@ -141,7 +151,345 @@ class _Renewal extends Preview {
   }
 }
 
+class _RenewalHome extends Preview {
+  final fixture = _Renewal();
+  bool stale = false, wrongScope = false, legacyOnly = false;
+  bool v2 = true;
+  final reportRequests = <Json>[];
+  @override
+  Future<Json> request(
+    String path, {
+    String? project,
+    Json? body,
+    Map<String, String> query = const {},
+  }) async {
+    if (path == 'features/retrieveEnabled') {
+      return {
+        'items': [if (v2) 'usage-v2'],
+      };
+    }
+    if (project == 'nlp' && path.startsWith('accounting/v2/usage/')) {
+      final category = fixture.categories[1];
+      final group = <String, dynamic>{
+        'title': 'Compute report',
+        'key': 'gpu',
+        'accountingModel': 'CONSUMPTION',
+        'productType': 'COMPUTE',
+        'unitAndFrequency': {
+          'unit': category['accountingUnit'],
+          'frequency': 'PERIODIC_MINUTE',
+        },
+      };
+      if (path.endsWith('/retrieveOverview')) {
+        expect(v2, isTrue);
+        if (legacyOnly) throw Problem('V2 unavailable');
+        return {
+          'unitGroups': [group],
+        };
+      }
+      if (path.endsWith('/retrieve')) {
+        return {
+          'reports': [
+            {
+              'title': 'Legacy compute',
+              'accountingModel': 'CONSUMPTION',
+              'unitAndFrequency': group['unitAndFrequency'],
+              'productsCovered': [
+                {'name': 'GPU', 'provider': 'alpha'},
+              ],
+              'kpis': {
+                'activeQuotaAtStart': 1500000,
+                'activeQuotaAtEnd': 0,
+                'totalUsageAtStart': 60,
+                'totalUsageAtEnd': 180,
+              },
+              'subProjectHealth': {
+                'subProjectCount': 2,
+                'atRisk': 1,
+                'idle': 0,
+              },
+              'usageOverTime': {
+                'absolute': [
+                  {'timestamp': 1, 'usage': 90, 'utilizationPercent100': 25},
+                ],
+              },
+            },
+          ],
+        };
+      }
+      expect(path, 'accounting/v2/usage/detail');
+      reportRequests.add(body!);
+      return {
+        ...group,
+        'unitGroupKey': 'gpu',
+        'productsCovered': [
+          if (body['products'].isEmpty || wrongScope) fixture.categories.first,
+          category,
+        ],
+        'dailyActivity': [
+          {'timestamp': body['start'], 'usageChange': 0},
+        ],
+        'kpis': {
+          'periodUsage': 120,
+          'activeQuotaAtEnd': 1500000,
+          'activeUsageAtEnd': 700,
+          'maxUsableAtEnd': 1499300,
+          'nextMeaningfulExpiration': fixture.expiry.millisecondsSinceEpoch,
+          'nextQuotaDrop': {
+            'timestamp': fixture.expiry.millisecondsSinceEpoch,
+            'quotaBefore': 1500000,
+            'quotaAfter': 0,
+            'wouldExceed': true,
+          },
+        },
+      };
+    }
+    if (project == 'nlp' &&
+        {
+          'projects/v2/retrieve',
+          'grants/v2/retrieveGrantGivers',
+          'grants/v2/browse',
+          'accounting/v2/browseWallets',
+        }.contains(path)) {
+      final result = await fixture.request(
+        path,
+        project: project,
+        query: query,
+        body: body,
+      );
+      if (stale &&
+          reportRequests.isNotEmpty &&
+          path == 'accounting/v2/browseWallets') {
+        result['items'][1]['activeQuota'] = 123;
+      }
+      if (path == 'projects/v2/retrieve') {
+        return {
+          ...await super.request(path, project: project, query: query),
+          'status': result['status'],
+        };
+      }
+      return result;
+    }
+    if (body != null) fail('Unexpected write');
+    return super.request(path, project: project, query: query);
+  }
+}
+
 void main() {
+  testWidgets(
+    'Renewal lets a user narrow a staggered grant and choose a funder',
+    (t) async {
+      final api = _RenewalHome();
+      api.fixture
+        ..ambiguous = true
+        ..staggered = true;
+      await t.pumpWidget(MaterialApp(home: Home(api, () {})));
+      await t.pumpAndSettle();
+      final dynamic home = t.state(find.byType(Home));
+      home.goSpace('nlp', 'Orchard', 4);
+      await t.pumpAndSettle();
+      await t.tap(find.text('Prepare renewal'));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 400));
+      for (final name in ['Core', 'storage', 'inference']) {
+        expect(find.text('Renew alpha/$name through'), findsOneWidget);
+        await t.tap(find.text('Another fund').last);
+        await t.pump();
+        await t.pump(const Duration(milliseconds: 400));
+        await t.pump(const Duration(milliseconds: 400));
+      }
+      await t.tap(find.textContaining('alpha/GPU').last);
+      await t.pumpAndSettle();
+      await t.tap(find.text('Compare renewal with current usage'));
+      await t.pumpAndSettle();
+      expect(find.textContaining('alpha/Core'), findsNothing);
+      expect(find.textContaining('alpha/GPU'), findsWidgets);
+      expect(find.textContaining('alpha/storage'), findsWidgets);
+      expect(api.fixture.reads, isNot(contains('grants/v2/submitRevision')));
+    },
+  );
+  testWidgets(
+    'Direct renewal compares the prior application without sending it',
+    (t) async {
+      final api = _RenewalHome();
+      await t.pumpWidget(MaterialApp(home: Home(api, () {})));
+      await t.pumpAndSettle();
+      final dynamic home = t.state(find.byType(Home));
+      home.goSpace('nlp', 'Orchard', 4);
+      await t.pumpAndSettle();
+      await t.tap(find.text('Prepare renewal'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Compare renewal with current usage'));
+      await t.pumpAndSettle();
+      expect(find.textContaining('Previously requested'), findsWidgets);
+      expect(find.textContaining('Remaining ·'), findsWidgets);
+      expect(find.textContaining('excluded content'), findsNothing);
+      expect(api.fixture.reads, isNot(contains('grants/v2/submitRevision')));
+      await t.pumpWidget(const SizedBox());
+    },
+  );
+  test('Outlook respects parent caps, expiry and capacity and never turns absent observations into zero', () {
+    const day = Duration.millisecondsPerDay;
+    final k = <String, dynamic>{
+      'activeQuotaAtEnd': 100,
+      'activeUsageAtEnd': 30,
+      'quotaAtEnd': 130,
+      'retiredUsageAtEnd': 10,
+      'periodUsage': 20,
+      'maxUsableAtEnd': 40,
+      'nextMeaningfulExpiration': 4 * day,
+      'nextQuotaDrop': {
+        'timestamp': 4 * day,
+        'quotaBefore': 100,
+        'quotaAfter': 0,
+      },
+    };
+    Map<String, String> run([String model = 'CONSUMPTION']) => usageOutlook(
+      {'kpis': k, 'accountingModel': model},
+      0,
+      day * 2,
+      (v) => '$v',
+    );
+    expect(run()['Expired unused quota'], '20');
+    expect(run()['Usable balance'], '40');
+    expect(run()['Estimated unused at expiry'], '20.0');
+    expect(run('CAPACITY').containsKey('Estimated unused at expiry'), false);
+    k['activeUsageAtEnd'] = 110;
+    expect(run()['Above active quota'], '10');
+    k.remove('activeUsageAtEnd');
+    expect(run(), isEmpty);
+  });
+  for (final enabled in [false, true]) {
+    testWidgets(
+      'Legacy usage without a successful v2 report · enabled $enabled',
+      (t) async {
+        final api = _RenewalHome()
+          ..legacyOnly = true
+          ..v2 = enabled;
+        await t.pumpWidget(MaterialApp(home: Home(api, () {})));
+        await t.pumpAndSettle();
+        final dynamic home = t.state(find.byType(Home));
+        home.goSpace('nlp', 'Orchard', 4);
+        await t.pumpAndSettle();
+        for (final label in [
+          'Usage',
+          if (enabled) 'Legacy reports',
+          'Legacy compute',
+          'Usage and utilization',
+        ]) {
+          final target = find.text(label).first;
+          await t.ensureVisible(target);
+          await t.pumpAndSettle();
+          await t.tap(target);
+          await t.pumpAndSettle();
+        }
+        expect(find.textContaining('25% utilized'), findsOneWidget);
+        expect(find.textContaining('1 at risk'), findsOneWidget);
+        expect(api.reportRequests, isEmpty);
+        await t.pumpWidget(const SizedBox());
+      },
+    );
+  }
+  for (final mode in ['current', 'stale', 'wrong product', 'split']) {
+    testWidgets('Quota drop to scoped renewal · $mode', (t) async {
+      final api = _RenewalHome()
+        ..stale = mode == 'stale'
+        ..wrongScope = mode == 'wrong product';
+      api.fixture
+        ..ambiguous = mode == 'split'
+        ..sharedGpu = mode == 'split';
+      await t.pumpWidget(MaterialApp(home: Home(api, () {})));
+      await t.pumpAndSettle();
+      final dynamic state = t.state(find.byType(Home));
+      state.goSpace('nlp', 'Orchard', 4);
+      await t.pumpAndSettle();
+      Future<void> tap(String label) async {
+        final f = label == 'Usage'
+            ? find.text(label).first
+            : find.text(label).last;
+        expect(f, findsOneWidget, reason: label);
+        await t.ensureVisible(f);
+        await t.pump(const Duration(milliseconds: 400));
+        await t.tap(f);
+        // A pending funder choice keeps the dashboard progress bar active.
+        await t.pump();
+        await t.pump(const Duration(milliseconds: 400));
+        await t.pump(const Duration(milliseconds: 400));
+      }
+
+      await tap('Usage');
+      await tap('Compute report');
+      expect(
+        find.textContaining('Quota falls by 25 000 GPU-hours'),
+        findsOneWidget,
+      );
+      expect(find.text('11.67 GPU-hours'), findsOneWidget);
+      expect(find.text('2 GPU-hours'), findsOneWidget);
+      expect(find.text('Balance and outlook'), findsOneWidget);
+      expect(find.text('Renew alpha/GPU'), findsNothing);
+      await tap('Filter products');
+      await tap('Core');
+      await tap('Show selected (1)');
+      final selected = [
+        {'provider': 'alpha', 'name': 'GPU'},
+      ];
+      expect(api.reportRequests.last['products'], selected);
+      if (api.wrongScope) {
+        expect(find.text('Renew alpha/GPU'), findsNothing);
+        expect(api.reportRequests, hasLength(2));
+      } else {
+        await tap('Compare periods and forecast');
+        expect(api.reportRequests.last['products'], selected);
+        expect(api.reportRequests.last['end'], api.reportRequests[1]['start']);
+        await tap('Close');
+        await tap('Renew alpha/GPU');
+        if (api.stale) {
+          expect(find.text('Compare renewal with current usage'), findsNothing);
+          expect(
+            find.textContaining('allocation or expiry changed'),
+            findsWidgets,
+          );
+        } else {
+          if (mode == 'split') {
+            await tap('Split quota between funders');
+            final fields = find.descendant(
+              of: find.byType(AlertDialog),
+              matching: find.byType(TextField),
+            );
+            expect(fields, findsNWidgets(2));
+            await t.enterText(fields.first, '10000');
+            await t.enterText(fields.last, '14999');
+            await t.pump();
+            expect(
+              t
+                  .widget<FilledButton>(
+                    find.widgetWithText(FilledButton, 'Use split'),
+                  )
+                  .onPressed,
+              isNull,
+            );
+            await t.enterText(fields.last, '15000');
+            await t.pump();
+            await tap('Use split');
+          }
+          await tap('Compare renewal with current usage');
+          if (mode == 'split') {
+            for (final amount in ['10 000', '15 000']) {
+              expect(
+                find.textContaining('Proposed for funder · $amount'),
+                findsOneWidget,
+              );
+            }
+          }
+          expect(find.textContaining('alpha/GPU'), findsWidgets);
+          expect(find.textContaining('alpha/Core'), findsNothing);
+          expect(find.textContaining('Remaining ·'), findsWidgets);
+        }
+      }
+      expect(api.fixture.reads, isNot(contains('grants/v2/submitRevision')));
+      await t.pumpWidget(const SizedBox());
+    }, variant: TargetPlatformVariant.all(excluding: {TargetPlatform.fuchsia}));
+  }
   const path = String.fromEnvironment('GGUF_FIXTURE');
   for (final platform in [
     TargetPlatform.macOS,
@@ -298,6 +646,22 @@ void main() {
           isNotNull,
         );
         expect(api.reads, hasLength(earlierReads));
+        final end = api.expiry.millisecondsSinceEpoch;
+        for (final entry in [
+          (start: 1, reason: 'single active expiry'),
+          (start: end, reason: 'future allocation'),
+        ]) {
+          api.extraPeriod = {
+            'startDate': entry.start,
+            'endDate': end + 86400000,
+            'quota': 100,
+          };
+          final additional = await chat.invoke(AgentProjects.renew, {
+            'projectId': 'nlp',
+          });
+          expect(additional['error'], contains(entry.reason));
+        }
+        api.extraPeriod = null;
         api.staggered = true;
         expect(
           (await chat.invoke(AgentProjects.renew, {

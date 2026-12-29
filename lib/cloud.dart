@@ -15,9 +15,16 @@ import 'credential_store.dart';
 export 'credential_store.dart';
 
 part 'platform_tokens.dart';
+part 'trash_selection.dart';
+part 'share_departure.dart';
 part 'workspace_transfer.dart';
 
 typedef Json = Map<String, dynamic>;
+typedef ProviderChannel = ({
+  Stream<dynamic> events,
+  Future<void> Function(List<int>) send,
+  void Function() close,
+});
 List<Json> rows(dynamic value) => (value as List? ?? []).cast<Json>();
 
 class Problem implements Exception {
@@ -169,6 +176,13 @@ class Cloud {
       }
       throw Problem(reason);
     }
+    if (path == '/api/features/retrieveEnabled') {
+      final flags = jsonDecode(text);
+      if (flags is! List || flags.any((v) => v is! String)) {
+        throw Problem('Could not read the available features.');
+      }
+      return {'items': flags};
+    }
     return text.trim().isEmpty ? {} : jsonDecode(text) as Json;
   }
 
@@ -211,6 +225,12 @@ class Cloud {
     }
   }
 
+  bool needsAgreement = false, needsSecurity = false;
+  Future<void> checkAccount() async {
+    until = DateTime(2000);
+    await authorize();
+  }
+
   void _accept(String token) {
     final parts = token.split('.');
     if (parts.length != 3) throw ExpiredSession();
@@ -226,6 +246,11 @@ class Cloud {
     }
     final expires = DateTime.fromMillisecondsSinceEpoch(claims['exp'] * 1000);
     if (!expires.isAfter(DateTime.now())) throw ExpiredSession();
+    needsAgreement = claims['serviceLicenseAgreement'] == false;
+    needsSecurity =
+        claims['principalType'] == 'password' &&
+        claims['role'] == 'USER' &&
+        claims['twoFactorAuthentication'] == false;
     user = subject;
     until = expires.subtract(const Duration(seconds: 45));
     _access = token;
@@ -259,18 +284,42 @@ class Cloud {
   }
 
   // Delete is a separate operation so a failed write cannot enter read retry logic.
-  Future<void> removeResource(String type, String? project, String id) async {
+  Future<void> removeResource(String type, String? project, String id) =>
+      _deleteResource(type, project, id);
+  Future<void> deleteStack(
+    String? project,
+    String id, {
+    required bool deleteStateDrive,
+  }) => _deleteResource(
+    'jobs/stacks',
+    project,
+    id,
+    deleteStateDrive: deleteStateDrive,
+  );
+  Future<void> removeMetadata(String? scope, String id, String reason) =>
+      _deleteResource('files/metadata', scope, id, reason: reason);
+  Future<void> _deleteResource(
+    String type,
+    String? project,
+    String id, {
+    bool trashEntry = false,
+    String? reason,
+    bool deleteStateDrive = false,
+  }) async {
     if (!const {
-          'ssh',
-          'networkips',
-          'ingresses',
-          'licenses',
-          'private-networks',
-          'shares',
-          'files/collections',
-          'jobs/stacks',
-          'containerRepositories',
-        }.contains(type) ||
+              'ssh',
+              'networkips',
+              'ingresses',
+              'licenses',
+              'private-networks',
+              'private-network-ips',
+              'shares',
+              'files/collections',
+              'files/metadata',
+              'jobs/stacks',
+              'containerRepositories',
+            }.contains(type) &&
+            !(trashEntry && type == 'files' && trashRoot(id) != null) ||
         id.trim().isEmpty ||
         demo) {
       throw Problem('Cannot remove this resource.');
@@ -284,7 +333,12 @@ class Cloud {
       client is PlatformCloud ? null : project,
       {
         'items': [
-          {'id': id},
+          {
+            'id': id,
+            if (type == 'jobs/stacks') 'deleteStateDrive': deleteStateDrive,
+            if (type == 'files/metadata')
+              'changeLog': reason ?? 'Remove favorite',
+          },
         ],
       },
       {},
@@ -326,6 +380,243 @@ class Cloud {
     return data['responses']?.first ?? {};
   }
 
+  /// Keep provider download URLs and file contents out of persisted UI state.
+  Future<void> withTemporaryDownload(
+    String? project,
+    String path,
+    RequestClient client, {
+    required bool Function() active,
+    required void Function(int, int) progress,
+    required Future<void> Function(File) consume,
+  }) async {
+    if (closed || demo || !active()) throw Problem('File unavailable.');
+    final userAtStart = user;
+    final result = await bulk('files/download', project, {'id': path});
+    if (closed || user != userAtStart || !active()) throw ExpiredSession();
+    final file = await client.temporaryDownload(
+      Uri.parse(result['endpoint']),
+      progress,
+    );
+    try {
+      if (closed || user != userAtStart || !active()) throw ExpiredSession();
+      await consume(file);
+    } finally {
+      try {
+        await file.delete();
+        if (!appleTransport) await file.parent.delete();
+      } on FileSystemException {
+        // Temporary storage may already have been reclaimed.
+      }
+    }
+  }
+
+  Future<List<int>> fileBytes(
+    String? project,
+    String path, {
+    int limit = 1048576,
+  }) async {
+    if (closed || demo) throw Problem('File unavailable.');
+    final reply = await bulk('files/download', project, {'id': path});
+    if (closed) throw ExpiredSession();
+    final client = RequestClient();
+    try {
+      return await client
+          .download(Uri.parse(reply['endpoint']), limit)
+          .timeout(const Duration(seconds: 60));
+    } finally {
+      client.close();
+    }
+  }
+
+  Future<List<int>> providerBytes(
+    Uri provider,
+    Uri url, {
+    int limit = 131072,
+    String? imageTicket,
+  }) async {
+    if (closed ||
+        (imageTicket != null && url.path != '${provider.path}/images') ||
+        demo ||
+        url.scheme != 'https' ||
+        url.userInfo.isNotEmpty ||
+        url.host.isEmpty ||
+        url.authority != provider.authority ||
+        !url.path.startsWith('/api/inference/')) {
+      throw Problem('Provider file unavailable.');
+    }
+    final client = RequestClient();
+    try {
+      return await client
+          .download(url, limit, playgroundTicket: imageTicket)
+          .timeout(const Duration(seconds: 60));
+    } finally {
+      client.close();
+    }
+  }
+
+  Future<ProviderChannel> providerChannel(Json session) async {
+    if (demo || closed) throw Problem('Provider unavailable.');
+    final uri = Uri.parse(session['connectTo']);
+    final String ticket = session['sessionToken'];
+    if (!['https', 'wss'].contains(uri.scheme) ||
+        uri.host.isEmpty ||
+        uri.userInfo.isNotEmpty ||
+        !uri.path.endsWith('/inference/playground') ||
+        ticket.isEmpty) {
+      throw const FormatException();
+    }
+    return _ucxChannel(uri.replace(scheme: 'wss').toString(), ticket);
+  }
+
+  Future<ProviderChannel> applicationChannel(
+    String? project,
+    List<int> hello,
+  ) => _applicationChannel(project, hello, job: false);
+  Future<ProviderChannel> stackChannel(String? project, List<int> hello) =>
+      _applicationChannel(project, hello, job: true);
+  Future<ProviderChannel> syncChannel(List<int> hello) =>
+      _applicationChannel(null, hello, job: true);
+  Future<ProviderChannel> _applicationChannel(
+    String? project,
+    List<int> hello, {
+    required bool job,
+  }) async {
+    if (demo ||
+        closed ||
+        origin != 'https://cloud.sdu.dk' ||
+        (project ?? '').contains(RegExp(r'[\r\n]'))) {
+      throw Problem('Provider unavailable.');
+    }
+    final client = this;
+    if (client is! PlatformCloud) await authorize();
+    final credential = client is PlatformCloud
+        ? client._credential(project)
+        : _access;
+    if (closed || credential.isEmpty) throw ExpiredSession();
+    return _ucxChannel(
+      'wss://cloud.sdu.dk/api/hpc/apps/ucx/${job ? 'connectJob' : 'connect'}',
+      '$credential\n${client is PlatformCloud ? "" : project ?? ""}',
+      hello: hello,
+    );
+  }
+
+  Future<ProviderChannel> _ucxChannel(
+    String url,
+    String ticket, {
+    List<int>? hello,
+  }) async {
+    if (appleTransport) {
+      final events = StreamController<dynamic>();
+      late final AppleCall call;
+      Future<void> transmit(List<int> frame) async {
+        if (await call.send('playgroundFrame', {
+              'frame': base64Encode(frame),
+            }) !=
+            true) {
+          throw const FormatException();
+        }
+      }
+
+      call = AppleCall((event, value) {
+        if (!events.isClosed && event == 'formReady' && hello != null) {
+          unawaited(
+            transmit(hello).catchError((Object error) {
+              if (!events.isClosed) events.addError(const FormatException());
+            }),
+          );
+        }
+        if (!events.isClosed && event == 'data') events.add(value);
+        if (event == 'end') events.close();
+      });
+      try {
+        if (await call.send('playground', {'url': url, 'text': ticket}) !=
+            true) {
+          throw const FormatException();
+        }
+      } catch (_) {
+        call.close();
+        events.close();
+        rethrow;
+      }
+      return (
+        events: events.stream,
+        close: () {
+          call.close();
+          events.close();
+        },
+        send: transmit,
+      );
+    }
+    final socket = await WebSocket.connect(url)
+        .timeout(const Duration(seconds: 15));
+    socket.add(ticket);
+    if (hello != null) socket.add(hello);
+    return (
+      events: socket,
+      send: (frame) async {
+        socket.add(frame);
+      },
+      close: () {
+        socket.close();
+      },
+    );
+  }
+
+  Future<Json> accountInfo({required bool research, Json? changes}) async {
+    if (demo || this is PlatformCloud) {
+      throw Problem('Browser sign-in required.');
+    }
+    await authorize();
+    if (closed) throw ExpiredSession();
+    final route = research
+        ? (changes == null ? 'retrieveOptionalInfo' : 'optionalInfo')
+        : (changes == null ? 'userInfo' : 'updateUserInfo');
+    return _send(
+      '/auth/users/$route',
+      _access,
+      null,
+      changes,
+      {},
+    ).timeout(const Duration(seconds: 25));
+  }
+
+  Future<void> revokeBrowserSessions() async {
+    if (demo || this is PlatformCloud) {
+      throw Problem('Browser sign-in required.');
+    }
+    await authorize();
+    if (closed) throw ExpiredSession();
+    await _send(
+      '/auth/sessions',
+      _access,
+      null,
+      null,
+      {},
+      delete: true,
+    ).timeout(const Duration(seconds: 25));
+  }
+
+  Future<List<Json>> userSessions() async {
+    if (demo) return [];
+    if (this is PlatformCloud) throw Problem('Browser sign-in required.');
+    final sessions = <Json>[];
+    for (int page = 0; page < 100; page++) {
+      await authorize();
+      if (closed) throw ExpiredSession();
+      final response = await _send('/auth/sessions', _access, null, null, {
+        'itemsPerPage': '50',
+        'page': '$page',
+      }).timeout(const Duration(seconds: 25));
+      final items = rows(response['items']);
+      sessions.addAll(items);
+      if (items.isEmpty ||
+          sessions.length >= (response['total'] ?? sessions.length)) {
+        break;
+      }
+    }
+    return sessions;
+  }
+
   Future<JobFeed> notifications() async {
     await authorize();
     return _notifications(_access);
@@ -340,6 +631,37 @@ class Cloud {
       'bearer': bearer,
     }),
     handshake: true,
+  );
+  Future<JobFeed> searchFiles(
+    String? project,
+    String folder,
+    String query,
+    bool hidden,
+  ) async {
+    if (demo) throw Problem('Index unavailable');
+    await authorize();
+    return _searchFeed(project, folder, query, hidden, _access);
+  }
+
+  Future<JobFeed> _searchFeed(
+    String? project,
+    String folder,
+    String query,
+    bool hidden,
+    String bearer,
+  ) => openFeed(
+    "${origin.replaceFirst('http', 'ws')}/api/files",
+    jsonEncode({
+      'call': 'files.streamingSearch',
+      'streamId': '0',
+      'bearer': bearer,
+      'project': ?project,
+      'payload': {
+        'query': query,
+        'currentFolder': folder,
+        'flags': {'filterHiddenFiles': !hidden},
+      },
+    }),
   );
   Future<JobFeed> follow(String? project, String id) async {
     await authorize();
@@ -413,6 +735,9 @@ class Preview extends Cloud {
   }
   @override
   bool get demo => true;
+  @override
+  Future<JobFeed> notifications() async =>
+      (messages: const Stream.empty(), close: () {});
   final people = <Json>[
     {'username': 'alex', 'role': 'PI'},
     {'username': 'Nora Jensen', 'role': 'USER'},
@@ -458,6 +783,10 @@ class Preview extends Cloud {
   }) async {
     final item = body?['items']?.first;
     switch (path) {
+      case 'features/retrieveEnabled':
+        return {
+          'items': ['custom-applications', 'usage-v2', 'allocations-v2'],
+        };
       case 'grants/v2/browse':
         return {'items': <Json>[]};
       case 'grants/v2/retrieveGrantGivers':
@@ -479,6 +808,7 @@ class Preview extends Cloud {
                 'type': 'structured',
                 'structured': {
                   'personalProject': [question],
+                  'newProject': [question],
                   'existingProject': [question],
                   'revisionNumber': 1,
                 },

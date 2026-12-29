@@ -21,6 +21,8 @@ class Observations {
     if (_ranks.length > 16) _ranks.remove(_ranks.keys.first);
   }
 
+  List<Series> history(String? project, String job, int rank) =>
+      List.unmodifiable(_ranks[(project, job, rank)] ?? const <Series>[]);
   // Keep the sample series local. The model only receives summary statistics.
   TelemetrySeries? chart(String? project, String job, Json rank) {
     final history = _ranks[(project, job, rank['rank'])];
@@ -36,14 +38,19 @@ class Observations {
     ]);
   }
 
-  Json gpu(String? project, String job, DateTime now) {
+  Json gpu(String? project, String job, DateTime now, {num hours = 1}) {
+    if (!hours.isFinite || hours <= 0 || hours > 1) {
+      throw const FormatException();
+    }
+    final lookback = (hours * Duration.millisecondsPerHour).ceil();
+    final period = hours == 1 ? 'last hour' : 'last $hours hours';
     final reports = <Json>[];
     for (final e in _ranks.entries) {
       if (e.key.$1 != project || e.key.$2 != job) continue;
       final rows = e.value
           .where(
             (v) =>
-                v.first >= now.millisecondsSinceEpoch - 3600000 &&
+                v.first >= now.millisecondsSinceEpoch - lookback &&
                 v.first <= now.millisecondsSinceEpoch,
           )
           .toList();
@@ -80,7 +87,11 @@ class Observations {
     return {
       'jobId': job,
       'ranks': reports,
-      'coverage': 'Only sampled ranks in Job details during the last hour this login. Missing is unknown.',
+      if (reports.isEmpty)
+        'missingEvidence':
+            'No GPU samples for this job in the $period. Utilization is unknown. Open Telemetry in job details to collect samples.',
+      'coverage':
+          'Only sampled ranks in Job details during the $period this login. Missing is unknown.',
     };
   }
 

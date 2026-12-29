@@ -1,7 +1,7 @@
 part of 'main.dart';
 
 extension _HomeChat on _HomeState {
-  void openChat({SharingChoice? initialAccess}) {
+  void openChat({String? draft, SharingChoice? initialAccess}) {
     if (panelBusy) return;
     Navigator.push<void>(
       context,
@@ -17,6 +17,7 @@ extension _HomeChat on _HomeState {
           submitted,
           device: api.demo ? null : alerts,
           initialAccess: initialAccess,
+          draft: draft,
           workspaceChat: () {
             Navigator.pop(context);
             goSpace(project, title, 4);
@@ -53,6 +54,7 @@ class AssistantChat extends StatefulWidget {
   final void Function(String, int)? onWorkspace;
   final void Function(String?, String, String)? onClone;
   final VoidCallback? workspaceChat;
+  final String? draft;
   final SharingChoice? initialAccess;
   final DeviceAlerts? device;
   final Future<ChatProfile?> Function(String) loadProfile;
@@ -71,6 +73,7 @@ class AssistantChat extends StatefulWidget {
     this.device,
     this.workspaceChat,
     this.initialAccess,
+    this.draft,
     this.onWorkspace,
     this.onClone,
     super.key,
@@ -189,7 +192,7 @@ class _AssistantChatState extends State<AssistantChat> {
                 decoration: const InputDecoration(labelText: 'Chat name'),
                 validator: (v) => v == null || v.trim().isEmpty
                     ? 'Enter a name'
-                    : _EditorDraft._sensitive.hasMatch(v)
+                    : sensitiveSetting.hasMatch(v)
                     ? 'Choose a name without credentials'
                     : null,
                 onSaved: (v) => title = v!.trim(),
@@ -383,6 +386,149 @@ class _AssistantChatState extends State<AssistantChat> {
     restore();
   }
 
+  Future<void> reviewImport(String text, {bool newChat = false}) async {
+    if (busy || loading || widget.api.closed) return;
+    final source = widget.api, identity = source.user, scope = widget.current;
+    final destination = profile,
+        permissions = access,
+        previous = history.current;
+    final where = destination == null
+        ? 'No model configured'
+        : destination.builtin
+        ? 'On device'
+        : destination.base.host;
+    final shares = permissions == null
+        ? 'MCP off'
+        : [
+            'MCP · ${permissions.workspaces.values.join(", ")}',
+            [
+              'Read jobs',
+              if (permissions.details) 'details',
+              if (permissions.launches) 'launch',
+              if (permissions.stops) 'stop/cancel',
+              if (permissions.grants) 'applications',
+              if (permissions.runtime) 'runtime',
+              if (permissions.notifications) 'alerts',
+            ].join(' · '),
+            if (permissions.waived.isNotEmpty)
+              'Without confirmation · ${permissions.waived.join(", ")}',
+          ].join('\n');
+    if (sensitiveSetting.hasMatch(text)) {
+      notice(
+        context,
+        'Possible credentials detected. Select a smaller excerpt without private values.',
+      );
+      return;
+    }
+    final draft = await _input(
+      context,
+      'Review Assistant draft · $where',
+      'Draft · review before sending',
+      introduction: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (destination != null)
+            Text(
+              '${destination.model} · ${destination.builtin ? "On this device" : destination.base.toString()}',
+            ),
+          ExpansionTile(
+            tilePadding: EdgeInsets.zero,
+            title: Text(
+              permissions == null
+                  ? 'MCP off'
+                  : 'MCP · ${permissions.workspaces.length} workspaces',
+            ),
+            initiallyExpanded: permissions?.waived.isNotEmpty == true,
+            children: [Text(shares)],
+          ),
+          const Text('Only this excerpt moves. No automatic send.'),
+          const SizedBox(height: 12),
+        ],
+      ),
+      initial: text,
+      lines: 8,
+      action: 'Use draft',
+    );
+    if (!mounted ||
+        draft == null ||
+        busy ||
+        widget.api.closed ||
+        source != widget.api ||
+        source.user != identity ||
+        scope != widget.current ||
+        destination != profile ||
+        permissions != access ||
+        previous != history.current) {
+      return;
+    }
+    final combined = newChat || input.text.isEmpty
+        ? draft
+        : '${input.text}\n$draft';
+    if (sensitiveSetting.hasMatch(combined)) {
+      notice(context, 'Remove possible credentials before importing.');
+      return;
+    }
+    if (combined.length > 16000) {
+      notice(
+        context,
+        'The draft exceeds 16,000 characters. Choose a smaller excerpt.',
+      );
+      return;
+    }
+    if (newChat) selectChat(null);
+    input.value = TextEditingValue(
+      text: combined,
+      selection: TextSelection.collapsed(offset: combined.length),
+    );
+    composerFocus.requestFocus();
+    setState(() {});
+  }
+
+  Future<void> importText({bool drive = false}) async {
+    final chat = history.current,
+        source = widget.api,
+        identity = source.user,
+        workspace = widget.current;
+    bool valid() =>
+        mounted &&
+        chat == history.current &&
+        widget.api == source &&
+        !source.closed &&
+        source.user == identity &&
+        widget.current == workspace;
+    try {
+      List<int> bytes;
+      if (drive) {
+        final key = widget.current;
+        final store = StorageSources(
+          widget.api,
+          key == personalId ? null : key,
+          widget.spaces[key] ?? 'Workspace',
+          false,
+        );
+        final path = await _pickStorageFile(context, store);
+        if (!valid() || path == null) {
+          return;
+        }
+        final scope = store.scope(path);
+        bytes = await widget.api.fileBytes(
+          scope.isEmpty ? null : scope,
+          path,
+          limit: 64000,
+        );
+      } else {
+        final file = (await openFiles()).firstOrNull;
+        if (file == null) return;
+        if (await file.length() > 64000) throw const FormatException();
+        bytes = await file.readAsBytes();
+      }
+      final text = decodeDocument(bytes, limit: 64000);
+      if (valid()) await reviewImport(text);
+    } catch (_) {
+      if (mounted) notice(context, 'Select a UTF-8 text file up to 64 KB.');
+    }
+  }
+
   Future<void> restore() async {
     try {
       if (!widget.api.demo) {
@@ -396,6 +542,11 @@ class _AssistantChatState extends State<AssistantChat> {
     input.text = history.current.draft;
     setState(() => loading = false);
     if (widget.initialAccess case final choice?) grant(choice);
+    if (widget.draft case final draft?) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) reviewImport(draft, newChat: true);
+      });
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && scroll.hasClients) {
         scroll.jumpTo(scroll.position.maxScrollExtent);
@@ -651,7 +802,7 @@ class _AssistantChatState extends State<AssistantChat> {
           final text = jsonEncode(details);
           if (text.length <= 80000 &&
               chat.clean(text) == text &&
-              !_EditorDraft._sensitive.hasMatch(text)) {
+              !sensitiveSetting.hasMatch(text)) {
             data['preview'] = details;
           }
         }
@@ -827,6 +978,20 @@ class _AssistantChatState extends State<AssistantChat> {
                                   v.billing ?? 'Set by the supplied credential',
                                 ),
                             ],
+                            if (v == null && input.text.isNotEmpty)
+                              TextField(
+                                controller: input,
+                                focusNode: composerFocus,
+                                minLines: 2,
+                                maxLines: 5,
+                                decoration: const InputDecoration(
+                                  labelText: 'Unsent draft',
+                                  helperText:
+                                      'Choose a model to send this draft.',
+                                  helperMaxLines: 2,
+                                  border: OutlineInputBorder(),
+                                ),
+                              ),
                             if (v == null)
                               FilledButton(
                                 onPressed: settings,
@@ -976,6 +1141,19 @@ class _AssistantChatState extends State<AssistantChat> {
                         ),
                       Row(
                         children: [
+                          PopupMenuButton<bool>(
+                            tooltip: 'Insert text file',
+                            enabled: !busy,
+                            itemBuilder: (_) => const [
+                              PopupMenuItem(
+                                value: false,
+                                child: Text('This device'),
+                              ),
+                              PopupMenuItem(value: true, child: Text('Drives')),
+                            ],
+                            onSelected: (drive) => importText(drive: drive),
+                            icon: const Icon(Icons.attach_file),
+                          ),
                           ExamplePrompts(
                             p,
                             linked: inherited,

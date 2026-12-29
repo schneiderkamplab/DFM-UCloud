@@ -1,0 +1,51 @@
+{
+  "owner": {
+    "type": "user",
+    "username": "alex"
+  },
+  "paysFor": {
+    "name": "GPU",
+    "provider": "alpha",
+    "productType": "COMPUTE",
+    "accountingFrequency": "PERIODIC_MINUTE",
+    "accountingUnit": {
+      "name": "GPU",
+      "namePlural": "GPUs",
+      "floatingPoint": false,
+      "displayFrequencySuffix": true
+    },
+    "accountingModel": "CONSUMPTION",
+    "freeToUse": false
+  },
+  "quota": 1500000,
+  "activeQuota": 1500000,
+  "activeUsage": 700,
+  "totalUsage": 700,
+  "localUsage": 700,
+  "maxUsable": 1499300,
+  "totalAllocated": 0,
+  "allocationGroups": [
+    {
+      "parent": {
+        "projectId": "agency",
+        "projectTitle": "Agency",
+        "pi": "pat"
+      },
+      "group": {
+        "id": 1,
+        "usage": 700,
+        "activeUsage": 700,
+        "activeQuota": 1500000,
+        "allocations": [
+          {
+            "id": 15,
+            "quota": 1500000,
+            "activated": true,
+            "grantedIn": 17
+          }
+        ]
+      }
+    }
+  ],
+  "children": []
+}

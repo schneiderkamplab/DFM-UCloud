@@ -12,6 +12,7 @@ class _Events extends Cloud {
   _Events() : super('');
   final controller = StreamController<String>();
   bool starts = true;
+  int changes = 0;
   @override
   Future<JobFeed> notifications() async =>
       (messages: controller.stream, close: controller.close);
@@ -22,10 +23,30 @@ class _Events extends Cloud {
     Json? body,
     Map<String, String> query = const {},
   }) async {
+    if (path == 'mail/toggleEmailSettings') {
+      expect(body, {
+        'items': [
+          {
+            'settings': {
+              'jobStarted': true,
+              'jobStopped': true,
+              'unrelated': false,
+            },
+          },
+        ],
+      });
+      changes++;
+      starts = true;
+      return {};
+    }
     expect(path, 'mail/retrieveEmailSettings');
     expect(body, isNull);
     return {
-      'settings': {'jobStarted': starts, 'jobStopped': true},
+      'settings': {
+        'jobStarted': starts,
+        'jobStopped': true,
+        'unrelated': false,
+      },
     };
   }
 }
@@ -88,7 +109,21 @@ void main() {
       await t.pumpAndSettle();
       expect(find.text('Job started'), findsOneWidget);
       expect(find.text('Job ended or failed'), findsOneWidget);
-      expect(find.text('On'), findsOneWidget);
+      final start = find.widgetWithText(SwitchListTile, 'Job started');
+      final end = find.widgetWithText(SwitchListTile, 'Job ended or failed');
+      expect(t.widget<SwitchListTile>(start).value, isFalse);
+      expect(t.widget<SwitchListTile>(end).value, isTrue);
+      for (final choice in ['Cancel', 'Confirm']) {
+        await t.ensureVisible(start);
+        await t.pumpAndSettle();
+        await t.tap(start);
+        await t.pumpAndSettle();
+        expect(api.changes, 0);
+        await t.tap(find.text(choice));
+        await t.pumpAndSettle();
+      }
+      expect(api.changes, 1);
+      expect(t.widget<SwitchListTile>(start).value, isTrue);
       expect(alerts.enabled, false);
     },
   );

@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'fixture_controls.dart';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ucloud_app/allocation.dart';
@@ -9,6 +11,7 @@ import 'package:ucloud_app/main.dart';
 class _LaunchFixture extends Preview {
   Completer<Json>? delayed;
   int calls = 0;
+  bool providerForm = false;
   bool unknown = false;
   bool failNext = false;
   bool pagination = false, failedOnce = false;
@@ -19,7 +22,19 @@ class _LaunchFixture extends Preview {
     Json? body,
     Map<String, String> query = const {},
   }) async {
-    expect(project, 'lab');
+    if (project != 'lab') throw StateError('Unexpected fixture scope');
+    if (providerForm && path == 'hpc/apps/byNameAndVersion') {
+      return {
+        ...await super.request(path, project: project, query: query),
+        'invocation': {
+          'tool': {
+            'tool': {
+              'description': {'backend': 'UCX'},
+            },
+          },
+        },
+      };
+    }
     if (path == 'files/browse' && pagination && query['path'] == '/1') {
       expect(body, isNull);
       if (!failedOnce) {
@@ -73,14 +88,206 @@ class _LaunchFixture extends Preview {
   }
 }
 
-void main() {
-  Future<void> tap(WidgetTester t, String label) async {
-    final f = find.text(label).last;
-    await t.ensureVisible(f);
-    await t.pumpAndSettle();
-    await t.tap(f);
-    await t.pumpAndSettle();
+class _IpLaunch extends _LaunchFixture {
+  final creates = <Json>[];
+  @override
+  Future<Json> request(
+    String path, {
+    String? project,
+    Json? body,
+    Map<String, String> query = const {},
+  }) async {
+    if (project != 'lab') throw StateError('Unexpected fixture scope');
+    if (path == 'jobs/requestDynamicParameters') {
+      return {
+        'parametersByProvider': {
+          'ucloud': [
+            {'name': 'address', 'type': 'network_ip', 'title': 'Public IP'},
+          ],
+        },
+      };
+    }
+    if (path == 'networkips/retrieveProducts') {
+      return {
+        'productsByProvider': {
+          'ucloud': [
+            {
+              'product': {
+                'name': 'address',
+                'price': 1500000,
+                'category': {
+                  'name': 'ip',
+                  'provider': 'ucloud',
+                  'accountingFrequency': 'PERIODIC_DAY',
+                  'accountingUnit': {'name': 'Credits', 'floatingPoint': true},
+                },
+              },
+              'support': {
+                'enabled': true,
+                'firewall': {'enabled': true},
+              },
+            },
+          ],
+        },
+      };
+    }
+    if (path == 'networkips/browse') {
+      return {
+        'items': [
+          if (creates.isNotEmpty)
+            {
+              'id': '71',
+              'specification': creates.single,
+              'status': {
+                'state': 'READY',
+                'ipAddress': '192.0.2.1',
+                'boundTo': [],
+              },
+            },
+        ],
+      };
+    }
+    if (path == 'networkips') {
+      creates.add(body!['items'].single as Json);
+      return {
+        'responses': [
+          {'id': '71'},
+        ],
+      };
+    }
+    return super.request(path, project: project, body: body, query: query);
   }
+}
+
+Future<void> tap(WidgetTester t, String label) =>
+    t.tapControl(find.text(label).last);
+
+void registerIpLaunch() {
+  testWidgets(
+    'New IP survives cancelling launch review without resetting the job',
+    (t) async {
+      final api = _IpLaunch();
+      Finder field(String label) => find.byWidgetPredicate(
+        (w) => w is TextField && w.decoration?.labelText == label,
+        description: label,
+      );
+
+      await t.pumpWidget(
+        MaterialApp(
+          home: Launch(
+            api,
+            'lab',
+            'Example lab',
+            initialApp: 'terminal-ubuntu',
+          ),
+        ),
+      );
+      await t.pumpAndSettle();
+      await t.pump(const Duration(milliseconds: 450));
+      await t.waitForControl(field('Hours'));
+      Future<void> fill(String name, String value) async {
+        final input = field(name);
+        await t.waitForControl(input);
+        await t.ensureVisible(input);
+        await t.pumpAndSettle();
+        await t.tapControl(input);
+        await t.enterText(input, value);
+        await t.pump(const Duration(milliseconds: 350));
+        await t.pumpAndSettle();
+        expect(
+          t
+              .widget<EditableText>(
+                find.descendant(of: input, matching: find.byType(EditableText)),
+              )
+              .controller
+              .text,
+          value,
+        );
+      }
+
+      await fill('Hours', '7');
+      await tap(t, 'Compare machines');
+      await tap(t, 'ucloud / uc / uc-4');
+      await tap(t, 'Use machine');
+      await tap(t, 'Public IP');
+      await tap(t, 'Create resource');
+      await t.tapControl(find.byType(SimpleDialogOption));
+      await t.pumpAndSettle();
+      await tap(t, 'Review rules');
+      await t.waitForControl(find.textContaining('Add at least one port'));
+      expect(find.textContaining('Add at least one port'), findsOneWidget);
+      await tap(t, 'SSH · 22');
+      await t.waitForControl(find.text('TCP 22'));
+      expect(
+        t
+            .widget<ActionChip>(find.widgetWithText(ActionChip, 'SSH · 22'))
+            .onPressed,
+        isNull,
+      );
+      await t.tapControl(find.byTooltip('Remove TCP 22'));
+      await fill('First port', '8443');
+      await tap(t, 'Add rule');
+      await t.waitForControl(find.text('TCP 8443'));
+      await fill('First port', '8400');
+      await fill('Last (optional)', '8443');
+      await tap(t, 'Review rules');
+      await t.waitForControl(find.text('Overlapping TCP ranges.'));
+      expect(find.text('Overlapping TCP ranges.'), findsOneWidget);
+      await tap(t, 'UDP');
+      await fill('Last (optional)', '8450');
+      await tap(t, 'Add rule');
+      await t.waitForControl(find.text('UDP 8400-8450'));
+      expect(find.text('UDP 8400-8450'), findsOneWidget);
+      await t.ensureVisible(find.byTooltip('Remove UDP 8400-8450'));
+      await t.pumpAndSettle();
+      await t.tap(find.byTooltip('Remove UDP 8400-8450'));
+      await t.pumpAndSettle();
+      await tap(t, 'Review rules');
+      await t.waitForControl(find.textContaining('Open ports · TCP 8443'));
+      expect(find.textContaining('Open ports · TCP 8443'), findsOneWidget);
+      await t.waitForControl(find.textContaining('1.5 Credits per day'));
+      expect(find.textContaining('1.5 Credits per day'), findsOneWidget);
+      expect(api.creates, isEmpty);
+      await tap(t, 'Confirm');
+      await tap(t, '192.0.2.1');
+      await t.waitForControl(find.textContaining('Public IP #71'));
+      expect(find.textContaining('Public IP #71'), findsOneWidget);
+      await tap(t, 'Review launch');
+      await t.waitForControl(find.textContaining('Public IP #71'));
+      expect(find.textContaining('Public IP #71'), findsOneWidget);
+      await t.waitForControl(find.textContaining('7h 0m 0s'));
+      expect(find.textContaining('7h 0m 0s'), findsWidgets);
+      await tap(t, 'Cancel');
+      await t.waitForControl(find.textContaining('Public IP #71'));
+      expect(find.textContaining('Public IP #71'), findsOneWidget);
+      await t.waitForControl(find.text('71'));
+      expect(find.text('71'), findsOneWidget);
+      expect(api.creates, hasLength(1));
+      expect(api.creates.single['firewall'], {
+        'openPorts': [
+          {'start': 8443, 'end': 8443, 'protocol': 'TCP'},
+        ],
+      });
+      expect(api.jobs, isEmpty);
+      await t.pumpWidget(const SizedBox());
+    },
+  );
+}
+
+void main() {
+  registerIpLaunch();
+  testWidgets('A provider form cannot use standard submission', (t) async {
+    final api = _LaunchFixture()..providerForm = true;
+    await t.pumpWidget(
+      MaterialApp(
+        home: Launch(api, 'lab', 'Example lab', initialApp: 'terminal-ubuntu'),
+      ),
+    );
+    await t.pumpAndSettle();
+    expect(find.text('Provider-managed form'), findsOneWidget);
+    expect(find.text('Review launch'), findsNothing);
+    expect(api.calls, 0);
+  });
 
   testWidgets(
     'Folder browser retries, scopes pages and cancels without changing mounts',
@@ -229,6 +436,33 @@ void main() {
       );
     },
   );
+  testWidgets('A personal setting opens in a new editor without submitting', (
+    t,
+  ) async {
+    final api = _LaunchFixture();
+    Future<void> start() async {
+      await t.pumpWidget(const SizedBox());
+      await t.pumpWidget(MaterialApp(home: Launch(api, 'lab', 'Example lab')));
+      await t.pumpAndSettle();
+    }
+
+    await start();
+    await tap(t, 'Terminal Ubuntu · terminal-ubuntu');
+    await t.enterText(find.widgetWithText(TextFormField, 'Hours'), '7');
+    await tap(t, 'Save settings');
+    await t.enterText(
+      find.widgetWithText(TextFormField, 'Settings name'),
+      'Fixture template',
+    );
+    await tap(t, 'Review');
+    await tap(t, 'Confirm');
+    await start();
+    await tap(t, 'My saved settings');
+    await tap(t, 'Fixture template');
+    expect(find.text('7'), findsWidgets);
+    expect(api.calls, 0);
+    await t.pumpWidget(const SizedBox());
+  });
   for (final width in [320.0, 1180.0]) {
     testWidgets('Configure, edit review and preserve the draft at $width', (
       t,

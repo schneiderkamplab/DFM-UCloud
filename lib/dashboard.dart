@@ -371,6 +371,13 @@ extension _Global on _HomeState {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     const SizedBox(height: 12),
+                    if (!api.demo)
+                      ExpansionTile(
+                        title: const Text(
+                          'Invitations, applications and tasks',
+                        ),
+                        children: [dashboardInbox()],
+                      ),
                     panel(
                       Column(
                         children: [

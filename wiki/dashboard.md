@@ -16,6 +16,31 @@ Dashboard and Assistant work across projects. Choose a workspace, then use **Ove
 * **Access** opens SSH keys, API tokens, Connect devices and Agent access. Use the segmented control below the tabs to switch views. Each choice is remembered while signed in. SSH keys compares registered public keys with local identities by public key. API tokens separates **Issued by UCloud** in the selected workspace from **On this device** for sign-in tokens. Revocation changes server access. Removing a local copy does not revoke it. Agent access has Connection, Permissions and Activity views. Opening a page grants nothing.
 * **Settings** opens Account, Appearance, Notifications, Assistant and About. Notifications groups Inbox, Rules and Preferences. Assistant separates Provider, Models and Configuration. Set the endpoint under Provider, then select a model under Models. Configuration contains authentication for remote models and the context window for local downloads. About shows the installed version, releases, source and licenses.
 
+## Two recovery paths in 3.1.0
+
+* **Drives → Transfers → Verify destination** compares the first pending upload with a temporary download after an interruption. If both copies match, the pending item disappears. If they differ, the entry stays available for review. Verification needs temporary disk space equal to the file size.
+* **Jobs → Configure → Public IP → Create resource** offers firewall rules when the provider supports them. Use SSH, HTTPS or HTTP for a common TCP port, or choose TCP or UDP and a first port. Leave the last port blank for a single port. Review the rules and capacity or rate before confirming. Cancelling job launch keeps the address allocated. Review it under **Resources → Networking → IP addresses**.
+
+## Recover an interactive form or a chat attachment
+
+After reconnecting an interactive launch form, open **Before the disconnect → Review**. Compare the current value with your previous entry before restoring each field. The app keeps eligible edits while this form is open. If the provider changed a field, enter its value again. Check Jobs before retrying an action with an uncertain result.
+
+In **Resources → AI → Workspace chat**, attach a document from **Drives**. Review the source and destination, then confirm conversion if needed. The provider receives the document before you send the message. Check the extracted text. The app requests removal of the temporary source after conversion. Your original stays in Drives.
+
+If an upload was interrupted, reopen Workspace chat on the same device, account, workspace and provider. Use **Review unfinished uploads** to confirm removal. If a message may already have reached the provider, check the conversation before sending again.
+
+## Quick find
+
+Enter a page, workspace or recent target. On a keyboard use ↑ and ↓ to select the highlighted match and Enter to open it. Changing the query selects the first new result. A changed account or workspace invalidates the selection.
+
+## Moving files between workspaces
+
+Select one or more items in Drives. Choose **Copy to folder** or **Move to folder**, then **Choose folder**. Use **Browse folders in** to pick another workspace without leaving the source. Review both workspaces and paths. When a file name is taken, keep both, skip it or replace a writable file after checking the destination. Restoring from Trash also offers a different destination when the old folder is gone.
+
+For a folder on another provider choose **Transfer to provider**. Pick a destination drive and folder. The original stays in place. If the destination already contains that name, skip it or choose another folder. After confirmation, open **Background tasks** from the receipt. An accepted request can still be in progress. If a batch stops, check the uncertain item before retrying. Later items are listed as **Not attempted**.
+
+In a text file, use ⌘F on Mac or Ctrl+F on Windows and Linux. Use the up and down arrows next to the search field for previous and next matches. F3 advances and Shift+F3 goes back. Use ⌘S or Ctrl+S to review a save and add Shift to save a copy.
+
 ## Folder sizes
 
 In **Drives → Files → All drives**, use **Sort** to order drives by name, modification date or total size in either direction. The app checks up to four visible drive roots at once. Choose **Drive size** for exact bytes. Sorting inside folders is independent.

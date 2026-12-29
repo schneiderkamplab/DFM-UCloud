@@ -82,6 +82,13 @@ void main() {
           'dark',
         );
         await tap(find.text('Automatic'));
+        await tap(find.text('Violet'));
+        await tap(find.text('1 234,56'));
+        final prefs = await SharedPreferences.getInstance();
+        expect(prefs.getString('appearance.accent'), 'Violet');
+        expect(prefs.getString('appearance.decimal'), ',');
+        await tap(find.text('Ocean'));
+        await tap(find.text('1 234.56'));
         await sidebar('Access');
         expect(find.text('Workspaces'), findsOneWidget);
         await sidebar('Settings');

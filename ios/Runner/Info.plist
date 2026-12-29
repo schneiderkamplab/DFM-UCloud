@@ -9,7 +9,9 @@
 	<key>CFBundleDisplayName</key>
 	<string>UCloud</string>
 	<key>NSCameraUsageDescription</key>
-	<string>Scan workspace or encrypted SSH transfer QR codes from your other device.</string>
+	<string>Scan transfer codes or take a photo to review before attaching it to workspace chat.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Select a photo to review before attaching it to workspace chat.</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>

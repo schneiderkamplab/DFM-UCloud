@@ -522,6 +522,11 @@ void main() {
     t.testTextInput.enterText('  c');
     await t.pump();
     expect(output.toString(), endsWith('\x02c'));
+    await t.ensureVisible(find.text('Enter'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Enter'));
+    await t.pump();
+    expect(output.toString(), endsWith('\x02c\r'));
     await t.pumpWidget(
       MaterialApp(home: Scaffold(body: TmuxMenu(null, output.write))),
     );

@@ -104,12 +104,29 @@ class _ConfigurationState extends State<Configuration> {
     );
   }
 
+  void updateBinding(VoidCallback action) => setState(action);
   Widget field(Json def, Json item) {
     final title = JobOptions.label(def), type = def['type'];
     final decoration = InputDecoration(
       labelText: title,
       suffixText: def['unitName'],
     );
+    if (type == 'modules') return moduleControl(def, item);
+    if (type == 'workflow') return workflowControl(def, item);
+    if (JobOptions.bindings.containsKey(type)) {
+      final id = item[type == 'peer' ? 'jobId' : 'id'];
+      return ListTile(
+        contentPadding: EdgeInsets.zero,
+        title: Text(title),
+        subtitle: Text(
+          id == null || id == ''
+              ? 'Choose compatible resource'
+              : _describe([id, item['hostname'], item['ips']?.join(', ')]),
+        ),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: () => chooseBinding(item, type, title),
+      );
+    }
     if (item['type'] == 'file') {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -179,6 +196,14 @@ class _ConfigurationState extends State<Configuration> {
   );
   @override
   Widget build(BuildContext context) {
+    for (final def in [
+      ...data.common,
+      ...rows(data.byProvider[widget.product['category']?['provider']]),
+    ]) {
+      if (def['type'] == 'workflow' && def['optional'] != true) {
+        data.values.putIfAbsent(def['name'], () => JobOptions.initial(def));
+      }
+    }
     final fields = data.fields(widget.product);
     final optional = <String, Json>{};
     final controls = <Widget>[];
@@ -215,7 +240,12 @@ class _ConfigurationState extends State<Configuration> {
                 ),
             ],
           ),
-          def['optional'] == true ? () => data.values.remove(name) : null,
+          def['optional'] == true
+              ? () {
+                  if (def['type'] == 'workflow') clearWorkflow(item);
+                  data.values.remove(name);
+                }
+              : null,
         ),
       );
     }
@@ -223,6 +253,7 @@ class _ConfigurationState extends State<Configuration> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         heading('Application settings'),
+        if (data.creationNotice.isNotEmpty) SettingNotice(data.creationNotice),
         if (data.warning.isNotEmpty) Text(data.warning),
         if (controls.isEmpty) const Text('No application settings selected.'),
         ...controls,
@@ -358,7 +389,9 @@ class _VisibleQueueState extends State<VisibleQueue> {
                   tooltip: 'Refresh queue',
                   onPressed: waiting
                       ? null
-                      : () => setState(() => pending = load()),
+                      : () => setState(() {
+                          pending = load();
+                        }),
                   icon: const Icon(Icons.refresh),
                 ),
             ],

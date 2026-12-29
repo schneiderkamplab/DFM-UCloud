@@ -70,6 +70,68 @@ extension _FolderSizes on _DrivesState {
     if (active && ticket == scanId) finishRoots();
   }
 
+  Future<void> driveMap() async {
+    if (!active || path.isNotEmpty) return;
+    final names = {
+      for (final d in listed)
+        entryPath(d): '${d['specification']?['title'] ?? d['id']}',
+    };
+    final tiles = <StorageTile>[
+      for (final d in listed)
+        if (bytesFor(d) case final n?)
+          (path: entryPath(d), bytes: n, directory: true),
+    ]..sort((a, b) => b.bytes.compareTo(a.bytes));
+    final missing = names.keys
+        .where((id) => !tiles.any((v) => v.path == id))
+        .toList();
+    void drill(String id) {
+      Navigator.pop(context);
+      if (active &&
+          path.isEmpty &&
+          visibleDrives.containsKey(id.substring(1))) {
+        breakdown(id);
+      }
+    }
+
+    await _details(
+      context,
+      'Compare drive sizes',
+      {
+        'Workspace': home.title,
+        'Known sizes': '${tiles.length} of ${names.length}',
+        'Total of reported sizes': tiles.isEmpty
+            ? 'Unknown'
+            : _driveSize(tiles.fold<int>(0, (n, t) => n + t.bytes)),
+        'Coverage': 'Shared content may appear more than once. Workspace quotas include storage outside this view.',
+        for (final a in home.balances.where((v) => v.type == 'STORAGE'))
+          '${a.provider} · ${a.name}': a.free
+              ? 'Free'
+              : a.unknown
+              ? 'Quota unavailable'
+              : '${Allocation.format(a.usage!)} / ${Allocation.format(a.quota!)} ${a.unit} used · ${Allocation.format(a.quota! - a.usage!)} remaining',
+      },
+      actions: [
+        StorageMap(tiles, drill, _driveSize, names: names),
+        for (final tile in tiles)
+          ListTile(
+            title: Text(names[tile.path]!),
+            subtitle: Text(_driveSize(tile.bytes)),
+            onTap: () => drill(tile.path),
+          ),
+        if (missing.isNotEmpty && scanning.isEmpty && !loadingRoots)
+          _action(
+            'Calculate missing sizes (${missing.length})',
+            Icons.calculate,
+            () async {
+              Navigator.pop(context);
+              await calculateSizes(missing);
+              if (active && path.isEmpty) await driveMap();
+            },
+          ),
+      ],
+    );
+  }
+
   int? bytesFor(Json item) {
     if (path.isEmpty) {
       final total = item['status']?['sizeIncludingChildrenInBytes'];

@@ -226,6 +226,18 @@ class _LaunchReview extends StatelessWidget {
             if (openedFile.isNotEmpty) ...[
               Text('Open file · $openedFile'),
               Text(storage.label(openedFile), style: small),
+              if (ArchiveTarget.fromSpec({
+                    'application': metadata,
+                    'openedFile': openedFile,
+                    'parameters': values,
+                  })
+                  case final target?) ...[
+                Text(
+                  '${target.expected} · ${target.destination}',
+                  style: strong,
+                ),
+                _launchNote(target.destinationNote, warning: target.extracting),
+              ],
             ],
           ], action: edit('job')),
           _launchCard('Folders and app settings', [

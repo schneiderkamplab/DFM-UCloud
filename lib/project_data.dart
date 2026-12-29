@@ -144,7 +144,12 @@ class ProjectData {
         if (!(await jobs(id, 'RUNNING')).any((j) => j['id'] == job)) {
           throw const FormatException();
         }
-        return history.gpu(scope, job, DateTime.now());
+        return history.gpu(
+          scope,
+          job,
+          DateTime.now(),
+          hours: args['hours'] ?? 1,
+        );
       case 'balances':
         final view = await read(id, 'ucloud_allocations');
         final values = view.wallets.map(Allocation.from).toList();

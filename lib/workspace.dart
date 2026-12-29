@@ -1,8 +1,8 @@
 part of 'main.dart';
 
 const _sections = <int, List<String>>{
-  1: ['Active', 'Past', 'Applications', 'Stacks'],
-  2: ['Members', 'Groups', 'Subprojects', 'Settings'],
+  1: ['Active', 'Past', 'Applications', 'Stacks', 'Virtual machines'],
+  2: ['Members', 'Groups', 'Subprojects', 'Project settings'],
   4: [
     'Allocations',
     'Usage',
@@ -10,6 +10,7 @@ const _sections = <int, List<String>>{
     'Licenses',
     'AI',
     'Grant applications',
+    'Products & pricing',
   ],
   5: ['Files', 'Favorites', 'Shared', 'Synchronization', 'Trash'],
 };
@@ -18,6 +19,7 @@ extension _WorkspaceNavigation on _HomeState {
   int get section => viewMemory.sections[tab] ?? 0;
   void selectSection(int index) {
     if (busy || starting || section == index) return;
+    rememberPage();
     final previous = globalJobs;
     updateHome(() {
       if (tab == 1) submittedId = null;
@@ -57,9 +59,16 @@ extension _WorkspaceNavigation on _HomeState {
         ],
       ),
       'Allocations' => list(allocationPage(q, admin)),
-      'Usage' => usageReports(),
-      'Applications' => catalog(),
+      'Usage' => _FeatureView(api, project, 'usage-v2', usageReports),
+      'Products & pricing' => productsCatalog(),
+      'Applications' => _FeatureView(
+        api,
+        project,
+        'custom-applications',
+        catalog,
+      ),
       'Stacks' => stacks(),
+      'Virtual machines' => virtualMachines(),
       'AI' => workspaceAi(),
       'Networking' || 'Licenses' => resourceList(name),
       'Grant applications' => grantList(),
@@ -114,16 +123,20 @@ class _Directory extends StatefulWidget {
   final String label;
   final _LoadRows load;
   final _BuildRow row;
+  final ValueChanged<String>? onFilter;
   final String Function(Json) search;
   final Widget Function(VoidCallback)? actions;
   final String? empty;
+  final Widget? Function(Object)? recovery;
   const _Directory(
     this.label,
     this.load,
     this.search,
     this.row, {
     this.actions,
+    this.onFilter,
     this.empty,
+    this.recovery,
     super.key,
   });
   @override
@@ -134,7 +147,11 @@ class _DirectoryState extends State<_Directory> {
   String query = '';
   late Future<List<Json>> data = Future.sync(widget.load);
   void reload() {
-    if (mounted) setState(() => data = Future.sync(widget.load));
+    if (mounted) {
+      setState(() {
+        data = Future.sync(widget.load);
+      });
+    }
   }
 
   @override
@@ -158,13 +175,16 @@ class _DirectoryState extends State<_Directory> {
               if (widget.actions != null) widget.actions!(reload),
               if (loaded && snapshot.hasError) ...[
                 SettingNotice(message(snapshot.error!)),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: OutlinedButton.icon(
-                    onPressed: reload,
-                    icon: const Icon(Icons.refresh),
-                    label: const Text('Retry'),
-                  ),
+                Wrap(
+                  spacing: 8,
+                  children: [
+                    ?widget.recovery?.call(snapshot.error!),
+                    OutlinedButton.icon(
+                      onPressed: reload,
+                      icon: const Icon(Icons.refresh),
+                      label: const Text('Retry'),
+                    ),
+                  ],
                 ),
               ] else if (!loaded)
                 const LinearProgressIndicator()
@@ -173,8 +193,10 @@ class _DirectoryState extends State<_Directory> {
                   Padding(
                     padding: const EdgeInsets.only(bottom: 10),
                     child: TextField(
-                      onChanged: (v) =>
-                          setState(() => query = v.trim().toLowerCase()),
+                      onChanged: (v) {
+                        setState(() => query = v.trim().toLowerCase());
+                        widget.onFilter?.call(query);
+                      },
                       decoration: InputDecoration(
                         prefixIcon: const Icon(Icons.search),
                         hintText: 'Find ${widget.label.toLowerCase()}',
@@ -282,7 +304,9 @@ Future<String?> _input(
   String label, {
   String initial = '',
   String action = 'Continue',
+  Widget? introduction,
   int lines = 1,
+  bool allowEmpty = false,
 }) async {
   var value = initial;
   return showDialog<String>(
@@ -293,15 +317,22 @@ Future<String?> _input(
         scrollable: true,
         content: SizedBox(
           width: 420,
-          child: TextFormField(
-            initialValue: initial,
-            autofocus: true,
-            maxLines: lines,
-            decoration: InputDecoration(
-              labelText: label,
-              border: const OutlineInputBorder(),
-            ),
-            onChanged: (v) => update(() => value = v),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              ?introduction,
+              TextFormField(
+                initialValue: initial,
+                autofocus: true,
+                maxLines: lines,
+                decoration: InputDecoration(
+                  labelText: label,
+                  border: const OutlineInputBorder(),
+                ),
+                onChanged: (v) => update(() => value = v),
+              ),
+            ],
           ),
         ),
         actions: [
@@ -310,7 +341,7 @@ Future<String?> _input(
             child: const Text('Cancel'),
           ),
           FilledButton(
-            onPressed: value.trim().isEmpty
+            onPressed: !allowEmpty && value.trim().isEmpty
                 ? null
                 : () => Navigator.pop(c, value.trim()),
             child: Text(action),
@@ -327,6 +358,8 @@ extension _WorkspaceReview on _HomeState {
     String detail,
     Future<void> Function() send, {
     String? scopeLabel,
+    bool showSuccess = true,
+    Widget? options,
   }) async {
     final scope = project, account = api.user;
     if (busy || !mounted || api.closed) return false;
@@ -341,6 +374,7 @@ extension _WorkspaceReview on _HomeState {
             Text(scopeLabel ?? title, style: strong),
             const SizedBox(height: 10),
             Text(detail),
+            ?options,
           ],
         ),
         actions: [
@@ -366,7 +400,7 @@ extension _WorkspaceReview on _HomeState {
     updateHome(() => busy = true);
     try {
       await send();
-      if (mounted) notice(context, '$action · Request accepted');
+      if (mounted && showSuccess) notice(context, '$action · Request accepted');
       return true;
     } catch (e) {
       if (mounted) {
@@ -391,7 +425,7 @@ Widget _actions(List<String> labels, void Function(String) action) =>
           PopupMenuItem(value: label, child: Text(label)),
       ],
     );
-Widget _action(String name, IconData icon, VoidCallback onTap) => Align(
+Widget _action(String name, IconData icon, VoidCallback? onTap) => Align(
   alignment: Alignment.centerLeft,
   child: Padding(
     padding: const EdgeInsets.only(bottom: 10),

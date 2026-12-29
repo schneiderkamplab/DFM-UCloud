@@ -15,7 +15,11 @@ class _GrantGiver {
     this.fields,
     this.revision,
   );
-  factory _GrantGiver.from(Json source, bool personal) {
+  factory _GrantGiver.from(
+    Json source,
+    bool personal, {
+    bool newProject = false,
+  }) {
     final template = source['templates']?['structured'];
     if (template is! Json || template['revisionNumber'] is! int) {
       throw const FormatException();
@@ -35,7 +39,13 @@ class _GrantGiver {
       _giverLabel(source),
       source['description'] ?? '',
       categories,
-      rows(template[personal ? 'personalProject' : 'existingProject']),
+      rows(
+        template[newProject
+            ? 'newProject'
+            : personal
+            ? 'personalProject'
+            : 'existingProject'],
+      ),
       template['revisionNumber'],
     );
   }

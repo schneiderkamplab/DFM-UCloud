@@ -1,0 +1,58 @@
+name: Desktop fixture checks
+on:
+  workflow_dispatch:
+  # Permit the initial verification without putting an unreviewed workflow on main.
+  push:
+    branches: ['review/3.1-desktop-fixtures']
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    name: Native fixtures on ${{ matrix.target }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            target: linux
+          - os: windows-2022
+            target: windows
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev libwebkit2gtk-4.1-dev libsecret-1-dev gnome-keyring tmux python3-asyncssh dbus-x11 xvfb xauth librsvg2-bin imagemagick
+          bash tool/icons.sh
+      - if: runner.os == 'Windows'
+        run: choco install unzip --yes --no-progress
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.5'
+          channel: stable
+      - run: flutter pub get
+      - run: flutter build ${{ matrix.target }} --debug --no-pub
+      - name: Synthetic workspace, permissions, transfer and model checks
+        run: flutter test --no-pub test/assistant_matrix_test.dart test/chat_test.dart test/dashboard_test.dart test/provider_recovery_test.dart test/provider_upload_test.dart test/task_review_test.dart test/allocations_test.dart test/drive_sizes_test.dart test/download_file_test.dart test/file_review_test.dart test/trash_selection_test.dart test/embedded_terminal_test.dart test/platform_tokens_test.dart test/interactive_test.dart test/paired_journey_test.dart test/launch_editor_test.dart test/resource_quote_test.dart test/alerts_telemetry_test.dart test/workspace_300_test.dart test/provider_form_test.dart test/provider_transcript_test.dart test/grant_renewal_test.dart test/service_selection_test.dart test/past_jobs_test.dart
+      - name: Loopback SSH and tmux
+        if: runner.os == 'Linux'
+        run: PATH=/usr/bin:$PATH flutter test --no-pub tool/ssh_fixture_test.dart -r expanded
+      - name: Linux storage, launch review and AI
+        if: runner.os == 'Linux'
+        run: |
+          xvfb-run -a dbus-run-session -- bash -ec '
+            printf %s fixture | gnome-keyring-daemon --unlock --components=secrets >/dev/null
+            flutter test --no-pub -d linux --dart-define=UCLOUD_DISPOSABLE_DEVICE=true integration_test/platform_test.dart -r expanded
+            flutter test --no-pub -d linux integration_test/review_310_test.dart -r expanded
+          '
+      - name: Windows storage and offline dashboard
+        if: runner.os == 'Windows'
+        run: flutter test --no-pub -d windows --dart-define=UCLOUD_DISPOSABLE_DEVICE=true integration_test/platform_test.dart -r expanded
+      - name: Windows launch review and AI
+        if: runner.os == 'Windows'
+        run: flutter test --no-pub -d windows integration_test/review_310_test.dart -r expanded

@@ -646,8 +646,9 @@ class _AssistantPreferencesState extends State<_AssistantPreferences> {
               warning: true,
             ),
             OutlinedButton(
-              onPressed: () =>
-                  setState(() => profile = ChatProfile.load(home.api.user)),
+              onPressed: () => setState(() {
+                profile = ChatProfile.load(home.api.user);
+              }),
               child: const Text('Retry'),
             ),
           ]);
@@ -661,7 +662,9 @@ class _AssistantPreferencesState extends State<_AssistantPreferences> {
           onBusy: (v) => home.panelBusy = v,
           onSaved: (value) {
             home.panelBusy = false;
-            setState(() => profile = Future.value(value));
+            setState(() {
+              profile = Future.value(value);
+            });
             notice(
               context,
               value == null

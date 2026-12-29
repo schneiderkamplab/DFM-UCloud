@@ -15,9 +15,10 @@ class _TokensState extends State<_Tokens> {
   int index = 0, revision = 0;
   bool pending = false;
   String label = '';
+  DateTime? specific;
   TokenLifetime lifetime = TokenLifetime.thirtyDays;
   Future<void> create() async {
-    final expiry = lifetime.expiration(DateTime.now());
+    final expiry = lifetime.expiration(DateTime.now(), specificDate: specific);
     WorkspaceToken? result;
     setState(() => pending = true);
     final accepted = await home.reviewed(
@@ -102,7 +103,12 @@ class _TokensState extends State<_Tokens> {
                           'Permissions':
                               (spec?['requestedPermissions'] as List?)
                                   ?.map(
-                                    (e) => e is Map ? e['name'] ?? e['id'] : e,
+                                    (e) => e is Map
+                                        ? _describe([
+                                            e['name'] ?? e['id'],
+                                            e['action'],
+                                          ])
+                                        : e,
                                   )
                                   .join(', '),
                         }),
@@ -139,6 +145,12 @@ class _TokensState extends State<_Tokens> {
                           label: const Text('Refresh'),
                         ),
                         if (home.api.canProvision)
+                          OutlinedButton.icon(
+                            onPressed: () => home.serviceAccess(reload),
+                            icon: const Icon(Icons.tune),
+                            label: const Text('Service token'),
+                          ),
+                        if (home.api.canProvision)
                           FilledButton.icon(
                             icon: const Icon(Icons.add),
                             label: const Text('Create token'),
@@ -174,9 +186,7 @@ class _TokensState extends State<_Tokens> {
                               labelText: 'Lifetime',
                             ),
                             items: [
-                              for (final v in TokenLifetime.values.where(
-                                (v) => v != TokenLifetime.specific,
-                              ))
+                              for (final v in TokenLifetime.values)
                                 DropdownMenuItem(
                                   value: v,
                                   child: Text(v.label),
@@ -186,11 +196,46 @@ class _TokensState extends State<_Tokens> {
                                 ? null
                                 : (v) => setState(() => lifetime = v!),
                           ),
+                          if (lifetime == TokenLifetime.specific)
+                            OutlinedButton(
+                              onPressed: pending
+                                  ? null
+                                  : () async {
+                                      final tomorrow = DateUtils.addDaysToDate(
+                                        DateTime.now(),
+                                        1,
+                                      );
+                                      final date = await showDatePicker(
+                                        context: context,
+                                        initialDate:
+                                            specific != null &&
+                                                specific!.isAfter(tomorrow)
+                                            ? specific
+                                            : tomorrow,
+                                        firstDate: tomorrow,
+                                        lastDate: DateTime(9999, 12, 31),
+                                      );
+                                      if (mounted && date != null) {
+                                        setState(() => specific = date);
+                                      }
+                                    },
+                              child: Text(
+                                specific == null
+                                    ? 'Choose expiration'
+                                    : 'Expires ${_dateLabel(specific!.millisecondsSinceEpoch)}',
+                              ),
+                            ),
                           const Text(
                             'The transfer code is available only once. Anyone with the code can use this workspace.',
                           ),
                           FilledButton(
-                            onPressed: pending || label.isEmpty ? null : create,
+                            onPressed:
+                                pending ||
+                                    label.isEmpty ||
+                                    lifetime == TokenLifetime.specific &&
+                                        specific == null
+                                ? null
+                                : create,
                             child: const Text('Review token'),
                           ),
                         ]),

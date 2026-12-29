@@ -72,6 +72,66 @@ void main() {
   );
 
   testWidgets(
+    'Eight GPUs retain focus across partial updates and return to summary',
+    (t) async {
+      await t.binding.setSurfaceSize(const Size(320, 680));
+      addTearDown(() => t.binding.setSurfaceSize(null));
+      List<double> sample(double time, int n) => [
+        time,
+        1,
+        1,
+        0,
+        0,
+        0,
+        0,
+        for (int i = 1; i <= n; i++) ...[(90 + i).toDouble(), 1073741824.0 * i],
+      ];
+      final samples = [sample(1000, 8), sample(2000, 8)];
+      Future<void> render() async {
+        await t.pumpWidget(
+          MaterialApp(
+            theme: ThemeData.dark(),
+            home: MediaQuery(
+              data: MediaQueryData(textScaler: TextScaler.linear(1.65)),
+              child: Scaffold(
+                body: SingleChildScrollView(child: TelemetryCharts(samples)),
+              ),
+            ),
+          ),
+        );
+        await t.pumpAndSettle();
+      }
+
+      Future<void> tap(String label) async {
+        final item = find.text(label);
+        await t.ensureVisible(item);
+        await t.pumpAndSettle();
+        await t.tap(item);
+        await t.pumpAndSettle();
+      }
+
+      await render();
+      expect(find.text('91–98%'), findsOneWidget);
+      expect(find.text('36.00 GiB'), findsOneWidget);
+      await tap('Expand per GPU');
+      await tap('GPU 8');
+      expect(find.text('98%'), findsOneWidget);
+      expect(find.text('8.00 GiB'), findsOneWidget);
+      samples.add(sample(3000, 7));
+      await render();
+      expect(find.text('7/8 reporting'), findsOneWidget);
+      expect(find.textContaining('GPU 8 selected'), findsOneWidget);
+      expect(find.text('—'), findsAtLeastNWidgets(2));
+      samples.add(sample(4000, 8));
+      await render();
+      expect(find.text('98%'), findsOneWidget);
+      await tap('Collapse to summary');
+      expect(find.text('91–98%'), findsOneWidget);
+      expect(find.text('36.00 GiB'), findsOneWidget);
+    },
+    variant: TargetPlatformVariant.all(excluding: {TargetPlatform.fuchsia}),
+  );
+  testWidgets(
     'Select metric groups across GPUs and keep selections through updates',
     (t) async {
       final samples = <List<double>>[

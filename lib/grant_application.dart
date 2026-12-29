@@ -16,19 +16,28 @@ Future<List<_GrantGiver>> _grantOptions(
   Cloud api,
   String? project, {
   bool agent = false,
+  String? newProject,
 }) async {
   if (agent) await _checkGrantRole(api, project);
   final result = await api.request(
     'grants/v2/retrieveGrantGivers',
     project: project,
-    body: project == null
+    body: newProject != null
+        ? {'type': 'NewProject', 'title': newProject}
+        : project == null
         ? {'type': 'PersonalWorkspace'}
         : {'type': 'ExistingProject', 'id': project},
   );
 
   if (result['grantGivers'] is! List) throw const FormatException();
   return rows(result['grantGivers'])
-      .map((v) => _GrantGiver.from(v, project == null))
+      .map(
+        (v) => _GrantGiver.from(
+          v,
+          project == null,
+          newProject: newProject != null,
+        ),
+      )
       .where((g) => g.categories.isNotEmpty)
       .toList();
 }
@@ -37,7 +46,8 @@ class GrantApplication extends StatefulWidget {
   final Cloud api;
   final JobRequest? proposal;
   final ValueChanged<Json>? onPreview;
-  final String? project;
+  final Json? revision, renewal;
+  final String? project, newProject;
   final String title;
   final bool Function() current;
   const GrantApplication(
@@ -46,6 +56,9 @@ class GrantApplication extends StatefulWidget {
     this.title,
     this.current, {
     this.proposal,
+    this.newProject,
+    this.revision,
+    this.renewal,
     this.onPreview,
     super.key,
   });
@@ -181,6 +194,7 @@ class _GrantApplicationState extends State<GrantApplication>
   }
 
   String? error, receipt;
+  Json? submittedDocument;
   bool get allowed =>
       widget.current() && widget.api.user == account && !widget.api.closed;
   String date(DateTime d) =>
@@ -203,6 +217,7 @@ class _GrantApplicationState extends State<GrantApplication>
         widget.api,
         widget.project,
         agent: widget.proposal != null,
+        newProject: widget.newProject,
       );
       if (!mounted) return;
       final proposal = widget.proposal;
@@ -218,10 +233,44 @@ class _GrantApplicationState extends State<GrantApplication>
         }
         end = _periodEnd(start, months!);
       }
+      final basis = widget.renewal;
+      if (basis != null) {
+        for (final group
+            in basis['groups'] == null ? [basis] : rows(basis['groups'])) {
+          final g = options.singleWhere(
+            (g) =>
+                g.id == group['giver']['giverId'] &&
+                g.revision == group['giver']['revision'],
+          );
+          g.apply({
+            'answers': <String, dynamic>{},
+            'amounts': group['amounts'],
+          });
+        }
+        months = basis['months'];
+        start = DateTime.parse(basis['start']).toUtc();
+        end = _periodEnd(start, months!);
+      }
+      if (widget.revision != null) {
+        await checkRevision();
+        if (!mounted) return;
+        importRevision(options);
+      }
       givers = options;
       if (proposal == null) {
         setState(() => busy = false);
-        await offer(widget.api, widget.project, widget.title, 'Grant');
+        await offer(
+          widget.api,
+          widget.project,
+          widget.title,
+          basis != null
+              ? 'Renewal'
+              : widget.revision != null
+              ? 'Revision ${widget.revision!["id"]} · ${widget.revision!["currentRevision"]["revisionNumber"]}'
+              : widget.newProject == null
+              ? 'Grant'
+              : 'New project ${widget.newProject}',
+        );
       }
     } catch (e) {
       error = e is Problem
@@ -247,7 +296,9 @@ class _GrantApplicationState extends State<GrantApplication>
   Future<void> changePeriod() async {
     final selected = await showDateRangePicker(
       context: context,
-      firstDate: DateTime(now.year, now.month),
+      firstDate: start.isBefore(DateTime.utc(now.year, now.month))
+          ? DateTime(start.year, start.month, start.day)
+          : DateTime(now.year, now.month),
       lastDate: DateTime(9999, 12, 31),
       initialDateRange: DateTimeRange(start: start, end: end),
       helpText: 'Allocation period (UTC)',
@@ -319,20 +370,37 @@ class _GrantApplicationState extends State<GrantApplication>
       }
     }
     final project = widget.project;
+    final original = widget.revision;
+    final doc = original?['currentRevision']?['document'];
+    final comment = original == null
+        ? 'Submitted the application'
+        : await _input(
+            context,
+            'Describe changes',
+            'Revision comment',
+            lines: 3,
+            action: 'Review',
+          );
+    if (comment == null || !mounted) return;
     final body = <String, dynamic>{
-      'comment': 'Submitted the application',
+      'applicationId': ?original?['id'],
+      'comment': comment,
       'revision': {
-        'recipient': project == null
+        if (doc != null) ...(doc as Json),
+        'recipient': widget.newProject != null
+            ? {'type': 'newProject', 'title': widget.newProject}
+            : project == null
             ? {'type': 'personalWorkspace', 'username': account}
             : {'type': 'existingProject', 'id': project},
-        'referenceIds': null,
-        'revisionComment': null,
-        'parentProjectId': chosen.first.id,
+        'referenceIds': doc?['referenceIds'],
+        'revisionComment': original == null ? null : comment,
+        'parentProjectId': doc?['parentProjectId'] ?? chosen.first.id,
         'allocationPeriod': period,
         'allocationRequests': requests,
         'form': {
+          if (doc != null) ...(doc['form'] as Json),
           'type': 'structured',
-          'text': '',
+          'text': doc?['form']?['text'] ?? '',
           'subAllocator': false,
           'answerForms': [for (final g in chosen) g.form],
         },
@@ -349,6 +417,8 @@ class _GrantApplicationState extends State<GrantApplication>
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text('${widget.title} · $account', style: strong),
+                    if (original != null)
+                      Text('Revise #${original["id"]} · $comment'),
                     if (project != null) Text(project, style: small),
                     Text('${date(start)} – ${date(end)} (UTC)'),
                     for (final g in chosen) ...[
@@ -413,6 +483,17 @@ class _GrantApplicationState extends State<GrantApplication>
           return;
         }
       }
+      if (original != null) {
+        try {
+          await checkRevision();
+        } catch (_) {
+          error = 'Could not verify the current revision. Nothing sent. Reopen this application.';
+          return;
+        }
+        if (!mounted || !allowed || ModalRoute.of(context)?.isCurrent != true) {
+          return;
+        }
+      }
       widget.proposal?.state = 'submitting';
       final result = await widget.api.request(
         'grants/v2/submitRevision',
@@ -426,6 +507,7 @@ class _GrantApplicationState extends State<GrantApplication>
         if (mounted) Navigator.pop(context, id);
         return;
       }
+      submittedDocument = jsonDecode(jsonEncode(body['revision'])) as Json;
       if (store != null) await persist(null);
       receipt = widget.api.demo
           ? 'Demo complete · No application sent'
@@ -628,7 +710,13 @@ class _GrantApplicationState extends State<GrantApplication>
       if (!didPop && !busy && widget.proposal == null) leaveEditor();
     },
     child: Scaffold(
-      appBar: AppBar(title: const Text('Apply for resources')),
+      appBar: AppBar(
+        title: Text(
+          widget.revision == null
+              ? 'Apply for resources'
+              : 'Revise application #${widget.revision!["id"]}',
+        ),
+      ),
       body: SafeArea(
         child: Align(
           alignment: Alignment.topCenter,
@@ -650,6 +738,23 @@ class _GrantApplicationState extends State<GrantApplication>
                               receipt!,
                               warning: receipt!.contains('unconfirmed'),
                             ),
+                            if (submittedDocument case final Json document)
+                              ExpansionTile(
+                                title: Text(
+                                  widget.api.demo
+                                      ? 'Simulated application'
+                                      : 'Submitted application',
+                                ),
+                                children: [
+                                  for (final entry in grantDocumentFields(
+                                    document,
+                                  ).entries)
+                                    ListTile(
+                                      title: Text(entry.key),
+                                      subtitle: SelectableText(entry.value),
+                                    ),
+                                ],
+                              ),
                             if (!widget.api.demo)
                               OutlinedButton.icon(
                                 onPressed: () async {
@@ -690,6 +795,8 @@ class _GrantApplicationState extends State<GrantApplication>
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [
+                                  if (widget.renewal != null)
+                                    renewalSummary(widget.renewal!),
                                   if (widget.proposal != null)
                                     SettingNotice(
                                       assistantDraft

@@ -14,6 +14,7 @@ typedef WebTarget = ({int rank, String? target});
 
 class JobConnections {
   final web = <WebTarget>{};
+  final desktops = <WebTarget>{};
   final Map<String, String> ports = {};
   final Map<String, Set<String>> addresses = {};
   SshTarget? target;
@@ -27,6 +28,12 @@ class JobConnections {
       final count = replicas is int ? replicas.clamp(1, 10000) : 1;
       for (var i = 0; i < count; i++) {
         web.add((rank: i, target: null));
+      }
+    }
+    if (invocation?['vnc'] != null || invocation?['applicationType'] == 'VNC') {
+      final count = job['specification']?['replicas'] ?? 1;
+      for (var i = 0; i < (count as int).clamp(1, 10000); i++) {
+        desktops.add((rank: i, target: null));
       }
     }
     for (final kind in ['web', 'vnc']) {
@@ -96,6 +103,9 @@ class JobConnections {
           if ((target['type'] == null || target['type'] == 'WEB') &&
               (label == null || valid)) {
             web.add((rank: rank, target: label as String?));
+          }
+          if (target['type'] == 'VNC' && (label == null || valid)) {
+            desktops.add((rank: rank, target: label as String?));
           }
           if (port == null) continue;
           final name = valid

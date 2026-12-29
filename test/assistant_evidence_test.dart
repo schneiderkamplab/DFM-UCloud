@@ -273,6 +273,21 @@ void main() {
       ]);
       final rank = (await inspect('gpu', {'jobId': '23'}))['ranks'].single;
       expect(rank['samples'], 2);
+      final recent = await inspect('gpu', {'jobId': '23', 'hours': 0.005});
+      expect(recent['ranks'].single['samples'], 1);
+      expect(
+        (await inspect('gpu', {
+          'jobId': '23',
+          'hours': 1,
+        }))['ranks'].single['samples'],
+        2,
+      );
+      for (final bad in [2, -1, 0, '1', null]) {
+        expect(
+          (await inspect('gpu', {'jobId': '23', 'hours': bad}))['error'],
+          isNotNull,
+        );
+      }
       final devices = rank['devices'];
       expect(devices, hasLength(8));
       expect(devices[0]['computePercent']['max'], 0);

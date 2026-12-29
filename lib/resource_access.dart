@@ -10,6 +10,7 @@ extension _ResourceAccess on _HomeState {
     VoidCallback reload,
   ) async {
     final scope = project, id = item['id'];
+    final stack = type == 'jobs/stacks';
     if (scope == null || !_administers(item) || id is! String) return;
     try {
       final p = await api.request(
@@ -52,8 +53,8 @@ extension _ResourceAccess on _HomeState {
                           : permissions.join(', '),
                     ),
                     trailing: _actions([
-                      'Read only',
-                      'Read and write',
+                      if (!stack) 'Read only',
+                      stack ? 'Use stack' : 'Read and write',
                       if (permissions.isNotEmpty) 'Remove access',
                     ], (op) => Navigator.pop(c, (group, op))),
                   );
@@ -73,13 +74,43 @@ extension _ResourceAccess on _HomeState {
         action,
         '${_specName(group)} · ${_specName(item)} · ${_provider(item)}',
         () async {
+          final currentProject = await api.request(
+            'projects/v2/retrieve',
+            project: scope,
+            query: {'id': scope, 'includeGroups': 'true'},
+          );
+          final currentGroup = rows(currentProject['status']?['groups'])
+              .where(
+                (v) =>
+                    v['id'] == group['id'] &&
+                    v['specification']?['project'] == scope,
+              )
+              .singleOrNull;
+          if (!mounted ||
+              project != scope ||
+              currentProject['id'] != scope ||
+              currentGroup == null ||
+              _specName(currentGroup) != _specName(group)) {
+            throw Problem(
+              'The selected project group changed. Review access again.',
+            );
+          }
           final fresh = await api.request(
             '$type/retrieve',
             project: scope,
-            query: {'id': id, 'includeOthers': 'true'},
+            query: {'id': id, if (!stack) 'includeOthers': 'true'},
           );
-          if (!_administers(fresh) ||
-              fresh['owner']?['project'] != scope ||
+          if (!mounted ||
+              project != scope ||
+              api.closed ||
+              !_administers(fresh) ||
+              (!stack || fresh['owner'] != null) &&
+                  fresh['owner']?['project'] != scope ||
+              stack &&
+                  (fresh['type'] != item['type'] ||
+                      _stackDependencies(fresh) != _stackDependencies(item) ||
+                      rows(fresh['status']?['jobs'])
+                          .any((job) => job['owner']?['project'] != scope)) ||
               fresh['id'] != id ||
               jsonEncode(fresh['permissions']?['others'] ?? []) !=
                   jsonEncode(access)) {
@@ -90,7 +121,12 @@ extension _ResourceAccess on _HomeState {
           await api.bulk('$type/updateAcl', scope, {
             'id': id,
             'deleted': [
-              if (access.any((e) => e['entity']?['group'] == group['id']))
+              if (access.any(
+                (e) =>
+                    e['entity']?['type'] == 'project_group' &&
+                    e['entity']?['projectId'] == scope &&
+                    e['entity']?['group'] == group['id'],
+              ))
                 entity,
             ],
             'added': [
@@ -99,7 +135,7 @@ extension _ResourceAccess on _HomeState {
                   'entity': entity,
                   'permissions': [
                     'READ',
-                    if (action == 'Read and write') 'EDIT',
+                    if (stack || action == 'Read and write') 'EDIT',
                   ],
                 },
             ],

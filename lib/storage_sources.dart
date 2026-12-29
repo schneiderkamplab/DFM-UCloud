@@ -54,7 +54,7 @@ class StorageSources {
     String key, {
     required bool favorites,
     required bool files,
-    required String providerName,
+    required String? providerName,
   }) async {
     if (agent) throw Problem('Use the job workspace for agent requests.');
     final project = key.isEmpty ? null : key;
@@ -69,7 +69,7 @@ class StorageSources {
       for (final d in list) {
         if (d['id'] is! String ||
             d['specification']?['title'] is! String ||
-            provider(d) != providerName) {
+            (providerName != null && provider(d) != providerName)) {
           continue;
         }
         drives[d['id']] = d;
@@ -92,7 +92,9 @@ class StorageSources {
       }
       final id = path.split('/')[1];
       final d = listings[key]?[id];
-      if (d == null || provider(d) != providerName) continue;
+      if (d == null || providerName != null && provider(d) != providerName) {
+        continue;
+      }
       try {
         final file = await api.request(
           'files/retrieve',
@@ -195,15 +197,24 @@ Future<void> _uploadInput(
   Cloud api,
   String? project,
   String path,
-  XFile? file,
-) async {
+  XFile? file, {
+  bool replace = false,
+  _ChunkCursor? cursor,
+  bool Function()? paused,
+  void Function(int, int)? progress,
+}) async {
   final total = file == null ? 0 : await file.length();
-  final strategy = await api.bulk('files/upload', project, {
-    'id': path,
-    'type': 'FILE',
-    'conflictPolicy': 'REJECT',
-    'supportedProtocols': ['CHUNKED'],
-  });
+  if (cursor != null && cursor.total != total) {
+    throw Problem('File size changed. Choose the original source again.');
+  }
+  final strategy =
+      cursor?.strategy ??
+      await api.bulk('files/upload', project, {
+        'id': path,
+        'type': 'FILE',
+        'conflictPolicy': replace ? 'REPLACE' : 'REJECT',
+        'supportedProtocols': ['CHUNKED'],
+      });
   final uri = Uri.tryParse(strategy['endpoint'] ?? '');
   if (api.demo ||
       strategy['protocol'] != 'CHUNKED' ||
@@ -216,8 +227,12 @@ Future<void> _uploadInput(
   }
   final client = RequestClient();
   try {
-    int offset = 0;
+    int offset = cursor?.offset ?? 0;
+    cursor?.strategy = strategy;
     do {
+      if (paused?.call() == true) {
+        throw Problem('Paused. Open Transfers to continue.');
+      }
       if (api.closed) throw Problem('Signed out.');
       final end = math.min(offset + 1024 * 1024, total);
       final bytes = file == null || total == 0
@@ -226,6 +241,10 @@ Future<void> _uploadInput(
       if (bytes.length != end - offset) {
         throw Problem('File changed during upload.');
       }
+      if (paused?.call() == true) {
+        throw Problem('Paused. Open Transfers to continue.');
+      }
+      cursor?.unconfirmed = true;
       final status = await client
           .upload(uri, {
             'Chunked-Upload-Token': strategy['token'],
@@ -240,6 +259,9 @@ Future<void> _uploadInput(
         );
       }
       offset = end;
+      cursor?.offset = end;
+      cursor?.unconfirmed = false;
+      progress?.call(offset, total);
     } while (offset < total);
   } finally {
     client.close();

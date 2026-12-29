@@ -1,7 +1,184 @@
 part of 'main.dart';
 
 extension _LaunchEditor on _LaunchState {
+  Future<void> connectProviders() async {
+    if (busy || sending || widget.proposal != null) return;
+    final source = widget.api, scope = widget.project;
+    bool active() =>
+        mounted &&
+        !source.closed &&
+        source == widget.api &&
+        scope == widget.project;
+    await _showConnections(context, source, scope, widget.title, active);
+    if (!active()) return;
+    updateEditor(() => busy = true);
+    try {
+      final fresh = await usableMachines();
+      if (!active()) return;
+      refreshSelection(fresh);
+      await loadBalances();
+    } catch (_) {
+      if (mounted) {
+        notice(context, 'Could not refresh machines. The draft is still here.');
+      }
+    } finally {
+      if (mounted) updateEditor(() => busy = false);
+    }
+  }
+
+  Json? refreshSelection(List<Json> fresh) {
+    final previous = product;
+    final match = previous == null
+        ? null
+        : fresh
+              .where((p) => machineKey(p) == machineKey(previous))
+              .singleOrNull;
+    updateEditor(() {
+      products = fresh;
+      if (previous != null && match == null) {
+        options.changeMachine(previous, null);
+        error = 'Selected machine is no longer available. Review dependent resources.';
+      }
+      product = match;
+      if (fresh.isEmpty) {
+        error = 'No usable compute products in this workspace.';
+      } else if (error == 'No usable compute products in this workspace.') {
+        error = '';
+      }
+    });
+    return match;
+  }
+
+  Future<void> importParameters(bool fromDrive) async {
+    if (busy || widget.proposal != null || cloning || app != null) return;
+    updateEditor(() => busy = true);
+    try {
+      final List<int> bytes;
+      if (fromDrive) {
+        final source = StorageSources(
+          widget.api,
+          widget.project,
+          widget.title,
+          false,
+        );
+        final path = await _pickStorageFile(context, source);
+        if (path == null || !mounted) return;
+        final key = source.scope(path);
+        bytes = await _readDocument(widget.api, key.isEmpty ? null : key, path);
+      } else {
+        final file = (await openFiles()).firstOrNull;
+        if (file == null || !mounted) return;
+        if (await file.length() > 1048576) {
+          throw Problem('JobParameters.json exceeds 1 MiB.');
+        }
+        bytes = await file.readAsBytes();
+      }
+      final imported = ParameterImport.parse(
+        decodeDocument(bytes, limit: 1048576),
+      );
+      final application = (await catalogMatches(
+        widget.api,
+        widget.project,
+        imported.reference,
+      )).single;
+      final definitions = JobOptions();
+      await definitions.load(widget.api, widget.project, application);
+      await loadProducts();
+      if (!mounted) return;
+      final machine = imported.machine;
+      final target = products
+          .where(
+            (v) =>
+                machine != null &&
+                machineKey(v) ==
+                    (machine['provider'], machine['category'], machine['id']),
+          )
+          .firstOrNull;
+      final fields = definitions.fields(
+        target ??
+            {
+              'category': {'provider': null},
+            },
+      );
+      final choices = imported.alternatives(fields);
+      final mapping = choices.isEmpty
+          ? <String, String>{}
+          : await mapInputs(choices);
+      if (mapping == null || !mounted) return;
+      final d = imported.prepare(fields, mapping: mapping);
+      final spec = d.spec, time = spec['timeAllocation'];
+      final warnings = [
+        if (target == null) 'Select a new machine.',
+        for (final key in d.parameters.keys) '✓ $key',
+        for (final path in d.resources)
+          '${path["path"]} · ${path["readOnly"] == true ? "Read only" : "Read & write"}',
+        if (definitions.warning.isNotEmpty) definitions.warning,
+        if (d.omitted.isNotEmpty)
+          'Reconnect or replace omitted inputs and resources: ${d.omitted.join(", ")}.',
+      ].join('\n');
+      if (!await confirm(
+            context,
+            'Import job settings',
+            '${widget.title} · ${imported.reference}\n${d.name}\n${d.parameters.length} inputs · ${d.resources.length} folders\n$warnings\nReview paths and permissions before submitting.',
+          ) ||
+          !mounted) {
+        return;
+      }
+      updateEditor(() {
+        app = application;
+        options = definitions
+          ..values.addAll(d.parameters)
+          ..resources.addAll(d.resources);
+        product = target;
+        name = d.name;
+        host = d.hostname ?? '';
+        ssh = d.sshEnabled;
+        openedFile = spec['openedFile'] ?? '';
+        hours = '${time?["hours"] ?? 1}';
+        minutes = '${time?["minutes"] ?? 0}';
+        seconds = '${time?["seconds"] ?? 0}';
+        replicas = '${spec["replicas"] ?? 1}';
+        error = warnings;
+      });
+    } catch (e) {
+      if (mounted) {
+        updateEditor(
+          () => error = e is Problem ? message(e) : 'Unable to read JobParameters.json. Check the version and file contents.',
+        );
+      }
+    } finally {
+      if (mounted) updateEditor(() => busy = false);
+    }
+  }
+
   List<Widget> discovery() => [
+    if (widget.proposal == null)
+      Align(
+        alignment: Alignment.centerLeft,
+        child: OutlinedButton.icon(
+          onPressed: busy ? null : () => presets(false),
+          icon: const Icon(Icons.bookmarks_outlined),
+          label: const Text("My saved settings"),
+        ),
+      ),
+    if (widget.proposal == null)
+      ExpansionTile(
+        title: const Text('Import JobParameters.json'),
+        leading: const Icon(Icons.file_open_outlined),
+        children: [
+          Wrap(
+            spacing: 8,
+            children: [
+              for (final drive in [true, false])
+                OutlinedButton.icon(
+                  onPressed: busy ? null : () => importParameters(drive),
+                  icon: Icon(drive ? Icons.cloud_outlined : Icons.devices),
+                  label: Text(drive ? 'Drives' : 'This device'),
+                ),
+            ],
+          ),
+        ],
+      ),
     _launchCard('Find an application', [
       TextFormField(
         initialValue: query,
@@ -85,6 +262,15 @@ extension _LaunchEditor on _LaunchState {
           : TextButton(onPressed: changeApp, child: const Text('Change app')),
     ),
     _launchCard('Resources', key: sections['resources'], [
+      if (widget.proposal == null)
+        Align(
+          alignment: Alignment.centerLeft,
+          child: OutlinedButton.icon(
+            onPressed: busy || sending ? null : connectProviders,
+            icon: const Icon(Icons.cloud_outlined),
+            label: const Text('Provider connections'),
+          ),
+        ),
       MachinePicker(
         key: ObjectKey(products),
         api: widget.api,

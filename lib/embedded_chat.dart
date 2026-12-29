@@ -129,20 +129,42 @@ class EmbeddedChat {
           ),
     ];
     final definitions = tools.isEmpty ? null : tools;
+    // LFM's Python-call grammar grows exponentially for wide objects.
+    // Its JSON grammar uses the same schemas. Select it only on a render
+    // failure, before inference, without replaying any action.
+    var jsonTools = false;
+    List<Json> input(List<Json> messages) =>
+        jsonTools ? lfmJsonToolPrompt(messages) : messages;
     final fit = await fitContext(rows(payload['messages']), _capacity, (
       messages,
     ) async {
       if (_closed) throw Problem('Generation cancelled.');
-      final rendered = await engine.chatTemplate(
-        history(messages),
-        tools: definitions,
-      );
+      render() =>
+          engine.chatTemplate(history(input(messages)), tools: definitions);
+      late final LlamaChatTemplateResult rendered;
+      try {
+        rendered = await render();
+      } on LlamaException catch (error) {
+        if (jsonTools ||
+            definitions == null ||
+            !error.toString().contains(
+              'LFM2 auto Python-call grammar exceeds',
+            )) {
+          rethrow;
+        }
+        jsonTools = true;
+        rendered = await render();
+      }
       return rendered.tokenCount ??
           (await engine.tokenize(rendered.prompt, addSpecial: false)).length;
     }, reduced: _reduced);
     if (_closed) throw Problem('Generation cancelled.');
     onUsage?.call(fit.usage);
-    return (messages: fit.messages, tools: definitions, usage: fit.usage);
+    return (
+      messages: input(fit.messages),
+      tools: definitions,
+      usage: fit.usage,
+    );
   }
 
   Future<Json> request(Json payload) async {
@@ -216,6 +238,21 @@ Json embeddedCompletion(
     },
   ],
 };
+
+/// llamadart strips this control line before rendering the LFM system prompt.
+List<Json> lfmJsonToolPrompt(List<Json> messages) {
+  const marker = 'force json schema.\n';
+  if (messages.isNotEmpty && messages.first['role'] == 'system') {
+    return [
+      {...messages.first, 'content': '$marker${messages.first['content']}'},
+      ...messages.skip(1),
+    ];
+  }
+  return [
+    {'role': 'system', 'content': marker},
+    ...messages,
+  ];
+}
 
 // LFM uses Python-style calls. Map MCP schemas into typed parameters for
 // the template only. MCP retains the authoritative schema and validates calls.

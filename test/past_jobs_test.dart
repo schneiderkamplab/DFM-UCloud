@@ -85,6 +85,73 @@ void main() {
     await tap(t, 'Past');
   }
 
+  test('Archive destinations reject ambiguous paths and unknown formats', () {
+    for (final format in archiveFormats.entries) {
+      final spec = <String, dynamic>{
+        'application': {'name': 'archiver'},
+        'openedFile': '/1/scripts/input',
+        'parameters': {
+          'format': {'type': 'text', 'value': format.key},
+        },
+      };
+      expect(
+        ArchiveTarget.fromSpec(spec)?.destination,
+        '/1/scripts/input${format.value}',
+      );
+      expect(
+        ArchiveTarget.fromSpec({
+          ...spec,
+          'parameters': {'format': 'unknown'},
+        }),
+        isNull,
+      );
+      for (final path in ['/1', '/1/../input', '/1//input']) {
+        expect(ArchiveTarget.fromSpec({...spec, 'openedFile': path}), isNull);
+      }
+    }
+  });
+  for (final extract in [true, false]) {
+    testWidgets(
+      'Finished archive job opens the parent folder · extraction $extract',
+      (t) async {
+        final api = History();
+
+        api.past['specification'].addAll({
+          'application': {
+            'name': extract ? 'unarchiver' : 'archiver',
+            'version': '1',
+          },
+          'openedFile': extract ? '/1/scripts/raw.zip' : '/1/scripts/raw',
+          'parameters': {
+            if (!extract) 'format': {'type': 'text', 'value': 'ZIP'},
+          },
+        });
+
+        await open(t, api);
+
+        final settings = find.descendant(
+          of: find.byKey(const ValueKey<(String?, String)>((null, '51'))),
+          matching: find.text('Settings'),
+        );
+        await t.ensureVisible(settings);
+        await t.tap(settings);
+        await t.pumpAndSettle();
+        final title = extract ? 'Extraction finished' : 'Compression finished';
+        expect(
+          find.textContaining(
+            extract
+                ? 'Extract into · /1/scripts'
+                : 'Expected archive · /1/scripts/raw.zip',
+          ),
+          findsOneWidget,
+        );
+        await tap(t, title);
+        expect(find.text('start.sh'), findsOneWidget);
+        expect(api.submitted, isNull);
+        await t.pumpWidget(const SizedBox());
+      },
+    );
+  }
   testWidgets(
     'All workspaces keeps duplicate job IDs scoped when inspecting settings',
     (t) async {

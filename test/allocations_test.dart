@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -13,6 +15,8 @@ class _Fixture extends Preview {
   bool empty = false;
   bool timeout = false;
   bool multiple = false;
+  Json? existing;
+  bool applying = false;
   @override
   Future<Json> request(
     String path, {
@@ -20,6 +24,15 @@ class _Fixture extends Preview {
     Json? body,
     Map<String, String> query = const {},
   }) async {
+    if (path == 'grants/v2/browse' && existing != null) {
+      return {
+        'items': [existing!],
+      };
+    }
+    if (path == 'grants/v2/retrieve') {
+      expect(query['id'], existing!['id']);
+      return existing!;
+    }
     if (path == 'accounting/v2/browseWallets') {
       if (fail) throw Problem('Offline');
       return {
@@ -45,12 +58,19 @@ class _Fixture extends Preview {
         ],
       };
     }
+    if (path == 'grants/v2/deleteComment') {
+      expect(project, isNull);
+      sends.add(body!);
+      return {};
+    }
     if (path.startsWith('grants/')) {
       scopes.add(project);
       if (path == 'grants/v2/retrieveGrantGivers') {
         expect(
           body,
-          project == null
+          applying
+              ? {'type': 'NewProject', 'title': 'Fieldwork'}
+              : project == null
               ? {'type': 'PersonalWorkspace'}
               : {'type': 'ExistingProject', 'id': project},
         );
@@ -90,6 +110,50 @@ class _Fixture extends Preview {
 }
 
 void main() {
+  test(
+    'Transfer capacity uses the lower usable balance in recognized byte units',
+    () {
+      int? capacity(
+        String unit, {
+        int used = 6,
+        String type = 'STORAGE',
+        int? limit,
+      }) => Allocation.from({
+        'paysFor': {
+          'productType': type,
+          'accountingUnit': {'name': unit},
+        },
+        'activeQuota': 10,
+        'activeUsage': used,
+        'maxUsable': ?limit,
+      }).availableBytes;
+      expect(capacity('GB'), 4000000000);
+      expect(capacity('GiB', limit: 2), 2147483648);
+      expect(capacity('GB', limit: 7), 4000000000);
+      expect(capacity('B', used: 11), 0);
+      expect(capacity('GB-days'), isNull);
+      expect(capacity('GB', type: 'COMPUTE'), isNull);
+    },
+  );
+
+  test(
+    'upstream received wallet keeps small usage and exact available balance',
+    () {
+      final wallet = jsonDecode(
+        File('test/fixtures/received_wallet.json').readAsStringSync(),
+      ) as Json;
+      final expiry = DateTime.now()
+          .add(const Duration(days: 3))
+          .millisecondsSinceEpoch;
+      wallet['allocationGroups'][0]['group']['allocations'][0]['endDate'] =
+          expiry;
+      final allocation = Allocation.from(wallet);
+      expect(allocation.description, '11.67 / 25 000 GPU-hours');
+      expect(Allocation.format(allocation.maxUsable), '24 988.33');
+      expect(allocation.nextExpiry?.millisecondsSinceEpoch, expiry);
+    },
+  );
+
   Future<void> tap(WidgetTester t, String label) async {
     final match = find.text(label).first;
     await t.ensureVisible(match);
@@ -106,6 +170,216 @@ void main() {
     await t.pumpAndSettle();
   }
 
+  for (final mode in ['cancel', 'changed author', 'confirmed']) {
+    testWidgets('Remove only my reviewed grant comment · $mode', (t) async {
+      final api = _Fixture();
+      final mine = {
+        'id': '71',
+        'username': 'alex',
+        'comment': 'Fixture comment',
+      };
+      api.existing = {
+        'id': '17',
+        'createdBy': api.user,
+        'status': {
+          'overallState': 'APPROVED',
+          'comments': [
+            {'id': '70', 'username': 'another', 'comment': 'Another message'},
+            mine,
+          ],
+        },
+        'currentRevision': {
+          'revisionNumber': 3,
+          'document': {
+            'recipient': {'type': 'personalWorkspace', 'username': api.user},
+            'allocationRequests': [],
+          },
+        },
+      };
+      await start(t, api);
+      await tap(t, 'Grant applications');
+      await tap(t, 'Application #17');
+      await tap(t, 'Remove my comment');
+      expect(find.textContaining('Fixture comment'), findsOneWidget);
+      expect(find.textContaining('Another message'), findsNothing);
+      if (mode == 'changed author') {
+        api.existing!['status'] = {
+          'overallState': 'APPROVED',
+          'comments': [
+            {...mine, 'username': 'another'},
+          ],
+        };
+      }
+      await tap(t, mode == 'cancel' ? 'Cancel' : 'Remove comment');
+      expect(api.sends, [
+        if (mode == 'confirmed') {'applicationId': '17', 'commentId': '71'},
+      ]);
+      await t.pumpWidget(const SizedBox());
+    });
+  }
+  test(
+    'Questions with repeated names preserve all answers and cannot hide status',
+    () {
+      final fields = grantDocumentFields({
+        'form': {
+          'answerForms': [
+            for (final id in ['North', 'South'])
+              {
+                'allocatorId': id,
+                'answerFields': [
+                  for (final index in [1, 2])
+                    {
+                      'field': {'title': 'Status'},
+                      'answer': '$id $index',
+                    },
+                ],
+              },
+          ],
+        },
+      });
+      expect(fields.values, ['North 1', 'North 2', 'South 1', 'South 2']);
+      expect(fields.containsKey('Status'), false);
+    },
+  );
+  for (final applying in [false, true]) {
+    for (final stale in [false, true]) {
+      testWidgets(
+        'Editing a returned application checks revision before resubmission · stale $stale · new project $applying',
+        (t) async {
+          final api = _Fixture()..applying = applying;
+          final period = {
+            'start': DateTime.utc(2035, 1).millisecondsSinceEpoch,
+            'end': DateTime.utc(2035, 3).millisecondsSinceEpoch - 1,
+          };
+          final original = <String, dynamic>{
+            'id': 'demo',
+            'createdBy': api.user,
+            'status': <String, dynamic>{'overallState': 'IN_PROGRESS'},
+            'currentRevision': {
+              'revisionNumber': 3,
+              'document': {
+                'recipient': applying
+                    ? {'type': 'newProject', 'title': 'Fieldwork'}
+                    : {'type': 'personalWorkspace', 'username': api.user},
+                'allocationPeriod': period,
+                'referenceIds': ['external'],
+                'form': {
+                  'type': 'structured',
+                  'answerForms': [
+                    {
+                      'allocatorId': 'demo-fund',
+                      'templateRevisionNumber': 1,
+                      'answerFields': [
+                        {
+                          'field': {'name': 'purpose'},
+                          'answer': 'Synthetic research',
+                        },
+                      ],
+                    },
+                  ],
+                },
+                'allocationRequests': [
+                  {
+                    'provider': 'ucloud',
+                    'category': 'CPU',
+                    'balanceRequested': 120,
+                    'grantGiver': 'demo-fund',
+                    'period': period,
+                  },
+                ],
+              },
+            },
+          };
+          api.existing = original;
+          if (applying) {
+            original['status']['revisions'] = [
+              {
+                'revisionNumber': 0,
+                'document': {
+                  'form': {'text': 'Earlier text'},
+                },
+              },
+              {
+                'revisionNumber': 2,
+                'document': {
+                  'form': {'text': 'Changed text'},
+                },
+              },
+            ];
+            await start(t, api);
+            await tap(t, 'Grant applications');
+            await tap(t, 'Application #demo');
+            await tap(t, 'Revision 2');
+            expect(
+              find.textContaining('Before · Earlier text'),
+              findsOneWidget,
+            );
+            expect(find.textContaining('After · Changed text'), findsOneWidget);
+            await tap(t, 'Edit application');
+          } else {
+            await t.pumpWidget(
+              MaterialApp(
+                home: GrantApplication(
+                  api,
+                  null,
+                  'My workspace',
+                  () => true,
+                  revision: original,
+                ),
+              ),
+            );
+            await t.pumpAndSettle();
+          }
+          expect(find.text('Synthetic research'), findsOneWidget);
+          await t.enterText(
+            find.byKey(const ValueKey(('answer', 'demo-fund', 0))),
+            'Updated research',
+          );
+          await tap(t, 'Review application');
+          await t.enterText(
+            find.widgetWithText(TextFormField, 'Revision comment'),
+            'Updated purpose',
+          );
+          await tap(t, 'Review');
+          expect(api.sends, isEmpty);
+          if (stale) {
+            api.existing = {
+              ...original,
+              'currentRevision': {
+                ...(original['currentRevision'] as Json),
+                'revisionNumber': 4,
+              },
+            };
+          }
+          await tap(t, 'Simulate submission');
+          if (stale) {
+            expect(api.sends, isEmpty);
+            expect(find.textContaining('Nothing sent'), findsOneWidget);
+          } else {
+            final body = api.sends.single;
+            expect(
+              body['revision']['recipient'],
+              original['currentRevision']['document']['recipient'],
+            );
+            await tap(t, 'Simulated application');
+            expect(find.text('Updated research'), findsOneWidget);
+            expect(body['applicationId'], 'demo');
+            expect(body['revision']['referenceIds'], ['external']);
+            expect(
+              body['revision']['allocationRequests'].single['balanceRequested'],
+              120,
+            );
+            expect(
+              body['revision']['form']['answerForms']
+                  .single['answerFields']
+                  .single['answer'],
+              'Updated research',
+            );
+          }
+        },
+      );
+    }
+  }
   testWidgets('Allocations and Overview share balances, scope and filters', (
     t,
   ) async {

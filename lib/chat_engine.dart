@@ -222,6 +222,7 @@ class ChatEngine {
       }
 
       final verified = <String>[];
+      final rejectedScopes = <String>{};
       final directory = embedded && (router?.allowed.length ?? 0) > 5
           ? 'Use ucloud_projects for names and IDs before targeting a named workspace. '
           : router == null
@@ -437,6 +438,26 @@ class ChatEngine {
                       ? null
                       : (id, view) => views[id] = view,
                 );
+          if (data['error'] == 'Invalid tool or arguments' &&
+              (a.name == AgentProjects.allJobs ||
+                  a.name == AgentProjects.counts) &&
+              router!.aggregateScope(a.args) == null) {
+            // Never turn a rejected selection into a broader read. Only the
+            // model can issue a corrected call, subject to normal MCP checks.
+            final args = a.args;
+            final ids = args['projectIds'];
+            final fingerprint = jsonEncode([a.name, args['projectId'], ids]);
+            if (!rejectedScopes.add(fingerprint)) {
+              throw Problem(
+                'The model repeated an invalid workspace selection. Check the shared workspaces and specify the project or ask for all shared workspaces. Remaining actions stopped.',
+              );
+            }
+            data = {
+              'error':
+                  'Invalid workspace selection. No jobs read for this call.',
+              'hint': 'For a subset, call ucloud_projects and pass projectIds with unique exact IDs. Never use [] or projectId. Only if the user requested ALL shared workspaces, omit projectIds entirely.',
+            };
+          }
           if (a.name == AgentProjects.renew) {
             check();
             return finish(await _renew(data, text));

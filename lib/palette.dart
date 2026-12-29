@@ -3,6 +3,36 @@ part of 'main.dart';
 // Keep the app palette and Flutter controls on the same appearance.
 final _appearance = ValueNotifier(ThemeMode.system);
 const _appearanceKey = 'appearance.mode';
+const _accents = <String, (Color, Color)>{
+  'Ocean': (Color(0xff1762c6), Color(0xff93c4ff)),
+  'Pine': (Color(0xff006857), Color(0xff7be5c2)),
+  'Violet': (Color(0xff6643b1), Color(0xffc7b2ff)),
+  'Berry': (Color(0xff9f265f), Color(0xffffaccb)),
+  'Slate': (Color(0xff445775), Color(0xffa4c9f3)),
+};
+final _accent = ValueNotifier('Ocean');
+final _decimal = ValueNotifier('.');
+final _displaySettings = Listenable.merge([_appearance, _accent, _decimal]);
+Future<void> _displayChoice(
+  BuildContext context,
+  String key,
+  ValueNotifier<String> choice,
+  String value,
+) async {
+  choice.value = value;
+  if (key == 'decimal') Allocation.decimal = value;
+  try {
+    final prefs = await SharedPreferences.getInstance();
+    if (choice.value != value ||
+        await prefs.setString('appearance.$key', value)) {
+      return;
+    }
+  } catch (_) {}
+  if (context.mounted) {
+    notice(context, 'This change applies to the current session only.');
+  }
+}
+
 const _choices = {
   ThemeMode.system: ('Automatic', Icons.brightness_auto_outlined),
   ThemeMode.light: ('Always light', Icons.light_mode_outlined),
@@ -11,9 +41,12 @@ const _choices = {
 
 Future<void> _restoreAppearance() async {
   try {
-    final name = (await SharedPreferences.getInstance()).getString(
-      _appearanceKey,
-    );
+    final preferences = await SharedPreferences.getInstance();
+    final selected = preferences.getString('appearance.accent');
+    _accent.value = _accents.containsKey(selected) ? selected! : 'Ocean';
+    _decimal.value = Allocation.decimal =
+        preferences.getString('appearance.decimal') == ',' ? ',' : '.';
+    final name = preferences.getString(_appearanceKey);
     _appearance.value =
         ThemeMode.values.where((m) => m.name == name).firstOrNull ??
         ThemeMode.system;
@@ -78,7 +111,7 @@ Color get navy =>
 Color get muted =>
     darkAppearance ? const Color(0xffbecbe1) : const Color(0xff53667d);
 Color get blue =>
-    darkAppearance ? const Color(0xff93c4ff) : const Color(0xff1762c6);
+    darkAppearance ? _accents[_accent.value]!.$2 : _accents[_accent.value]!.$1;
 Color get amber =>
     darkAppearance ? const Color(0xffffca83) : const Color(0xff995300);
 Color get sea =>

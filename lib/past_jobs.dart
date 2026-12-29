@@ -177,6 +177,8 @@ class _PastJobsState extends State<_PastJobs> {
               _PastSettings(
                 widget.api,
                 entry.scope,
+                entry.label,
+                state,
                 id,
                 () => review(entry),
                 InkWell(
@@ -350,12 +352,14 @@ class _PastJobsState extends State<_PastJobs> {
 class _PastSettings extends StatefulWidget {
   final Cloud api;
   final String? project;
-  final String id;
+  final String id, workspace, outcome;
   final VoidCallback review;
   final Widget summary;
   const _PastSettings(
     this.api,
     this.project,
+    this.workspace,
+    this.outcome,
     this.id,
     this.review,
     this.summary,
@@ -467,6 +471,18 @@ class _PastSettingsState extends State<_PastSettings> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Divider(color: line, height: 1),
+                if (ArchiveTarget.fromSpec({
+                      ...spec,
+                      'parameters': draft.parameters,
+                    })
+                    case final target?)
+                  target.card(
+                    context,
+                    widget.api,
+                    widget.project,
+                    widget.workspace,
+                    widget.outcome,
+                  ),
                 for (final entry in settings.entries)
                   Padding(
                     padding: const EdgeInsets.symmetric(vertical: 4),

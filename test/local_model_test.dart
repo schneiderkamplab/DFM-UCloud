@@ -10,6 +10,20 @@ import 'package:ucloud_app/cloud.dart';
 import 'package:ucloud_app/project_data.dart';
 
 void main() {
+  test('LFM grammar fallback preserves history and changes only the rendered system instruction', () {
+    final input = <Json>[
+      {'role': 'system', 'content': 'Review first.'},
+      {'role': 'user', 'content': 'My request'},
+    ];
+    final fallback = lfmJsonToolPrompt(input);
+    expect(fallback.first['content'], 'force json schema.\nReview first.');
+    expect(input.first['content'], 'Review first.');
+    expect(fallback.last, input.last);
+    final noSystem = lfmJsonToolPrompt(input.skip(1).toList());
+    expect(noSystem.first['role'], 'system');
+    expect(noSystem.last, input.last);
+  });
+
   test(
     'Compatible loopback endpoint never forwards credentials across redirects',
     () async {

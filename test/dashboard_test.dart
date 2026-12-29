@@ -18,6 +18,14 @@ class BoardFixture extends Preview {
   }) async {
     if (body != null) throw StateError('Unexpected write');
     reads++;
+    if (path == 'providers/integration/browse') {
+      if (fail) throw Problem('Unavailable');
+      return {
+        'items': [
+          {'connected': false},
+        ],
+      };
+    }
     if (fail && project == 'nlp' && path == 'jobs/browse') {
       throw Problem('Read denied');
     }
@@ -28,6 +36,36 @@ class BoardFixture extends Preview {
       data['items'].first['activeQuota'] = 100;
     }
     return data;
+  }
+}
+
+class _SelectionFixture extends BoardFixture {
+  final submitted = <(String?, String)>[];
+  bool ambiguous = false;
+  @override
+  Future<Json> request(
+    String path, {
+    String? project,
+    Json? body,
+    Map<String, String> query = const {},
+  }) async {
+    if (path == 'jobs/terminate') {
+      final id = body!['items'].single['id'] as String;
+      submitted.add((project, id));
+      return {
+        'responses': ambiguous ? [] : [null],
+      };
+    }
+    if (path == 'jobs/retrieve') {
+      final id = query['id']!;
+      return Preview.job(
+        id,
+        id == '23' ? 'Corpus analysis' : 'Data preparation',
+        'Ubuntu',
+        id == '23' ? 'RUNNING' : 'IN_QUEUE',
+      );
+    }
+    return super.request(path, project: project, body: body, query: query);
   }
 }
 
@@ -96,6 +134,30 @@ void main() {
       expect(find.text('Active job list incomplete'), findsOneWidget);
       expect(find.text('Partial update'), findsOneWidget);
       expect(find.text('760 hours left'), findsOneWidget);
+      await t.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'Refreshing dashboard counts recovers an unavailable provider count',
+    (t) async {
+      final api = BoardFixture();
+      await start(t, api);
+      api.fail = true;
+      final dynamic home = t.state(find.byType(Home));
+      showDialog<void>(
+        context: t.element(find.byType(Home)),
+        builder: (_) => AlertDialog(content: home.dashboardInbox()),
+      );
+      await t.pumpAndSettle();
+      expect(
+        find.text('Providers to connect · Count unavailable'),
+        findsOneWidget,
+      );
+      api.fail = false;
+      await t.tap(find.byTooltip('Refresh counts'));
+      await t.pumpAndSettle();
+      expect(find.text('Providers to connect · 1'), findsOneWidget);
       await t.pumpWidget(const SizedBox());
     },
   );
@@ -278,6 +340,39 @@ void main() {
       await t.pumpWidget(const SizedBox());
     },
   );
+
+  for (final outcome in ['decline', 'lost receipt', 'second declined']) {
+    testWidgets('Selected jobs stop on $outcome', (t) async {
+      final api = _SelectionFixture()..ambiguous = outcome == 'lost receipt';
+      await start(t, api);
+      final dynamic home = t.state(find.byType(Home));
+      home.goSpace('nlp', 'Language lab', 1);
+      await t.pumpAndSettle();
+      await tap(t, 'Select jobs');
+      for (final name in ['Corpus analysis', 'Data preparation']) {
+        await t.tap(find.widgetWithText(CheckboxListTile, name));
+        await t.pumpAndSettle();
+      }
+      await tap(t, 'Review (2)');
+      expect(find.text('Job 23'), findsOneWidget);
+      expect(api.submitted, isEmpty);
+      if (outcome == 'decline') {
+        await tap(t, 'Keep running');
+      } else {
+        await tap(t, 'Stop job');
+        if (api.ambiguous) {
+          expect(find.textContaining('Stop outcome unknown'), findsOneWidget);
+          await tap(t, 'Close');
+        } else {
+          expect(find.text('Job 42'), findsOneWidget);
+          await tap(t, 'Keep queued');
+        }
+      }
+      expect(find.text('Job requests'), findsOneWidget);
+      expect(api.submitted, [if (outcome != 'decline') ('nlp', '23')]);
+      await t.pumpWidget(const SizedBox());
+    });
+  }
 
   testWidgets(
     'Jobs switches workspace and opens all active jobs without stale filters',

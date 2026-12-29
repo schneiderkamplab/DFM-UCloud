@@ -1,6 +1,12 @@
+import CommonCrypto
 import CryptoKit
 import NIOSSH
 import Foundation
+
+private let applicationChannels: Set<String> = [
+    "wss://cloud.sdu.dk/api/hpc/apps/ucx/connect",
+    "wss://cloud.sdu.dk/api/hpc/apps/ucx/connectJob"
+]
 
 // URLSession exposes the HTTP upgrade request on Darwin.
 func matchesUpgrade(_ actual: URL?, expected: URL) -> Bool {
@@ -63,7 +69,10 @@ public final class Transport {
         session.invalidateAndCancel()
     }
 
+    private var interactive = Set<Int>()
+
     private func close(_ id: Int) {
+        interactive.remove(id)
         inference.removeValue(forKey: id)?.cancel()
         receivers[id] = nil
         sessions.removeValue(forKey: id)?.close()
@@ -150,15 +159,46 @@ public final class Transport {
                 sessions[id] = ssh
                 ssh.start(host: host, port: port)
             } catch { reply("key"); return }
+        case "desktopResponse":
+            guard let a = args["key"] as? String, let key = Data(base64Encoded: a), key.count == 8,
+                  let b = args["challenge"] as? String, let input = Data(base64Encoded: b), input.count == 16 else { reply(nil); return }
+            // RFB 3.8 section 7.2.2, only for legacy provider VNC authentication over WSS.
+            var result = [UInt8](repeating: 0, count: 16)
+            var written = 0
+            let status = key.withUnsafeBytes { k in
+                input.withUnsafeBytes { bytes in
+                    CCCrypt(CCOperation(kCCEncrypt), CCAlgorithm(kCCAlgorithmDES), CCOptions(kCCOptionECBMode),
+                            k.baseAddress, 8, nil, bytes.baseAddress, 16, &result, 16, &written)
+                }
+            }
+            guard status == kCCSuccess, written == 16 else { reply(nil); return }
+            reply(Data(result).base64EncodedString())
+            return
+        case "interactive":
+            guard let text = args["url"] as? String, let url = URL(string: text),
+                  url.scheme == "wss", url.host != nil, url.user == nil, url.password == nil,
+                  tasks[id] == nil else { reply(nil); return }
+            interactive.insert(id)
+            startFeed(id, url, "")
+        case "interactiveFrame":
+            guard interactive.contains(id), pending[id] == nil,
+                  let ws = tasks[id] as? URLSessionWebSocketTask else { reply(nil); return }
+            if let text = args["text"] as? String {
+                transmit(text, id, ws)
+            } else if let frame = args["frame"] as? String, let data = Data(base64Encoded: frame) {
+                ws.send(.data(data)) { [weak self] error in
+                    if error != nil { DispatchQueue.main.async { self?.finish(id) } }
+                }
+            } else { reply(nil); return }
         case "playground":
             guard let text = args["url"] as? String, let url = URL(string: text),
                   url.scheme == "wss", url.host != nil, url.user == nil, url.password == nil,
-                  url.path.hasSuffix("/inference/playground"), tasks[id] == nil,
+                  (url.path.hasSuffix("/inference/playground") || applicationChannels.contains(text)), tasks[id] == nil,
                   let message = args["text"] as? String else { reply(nil); return }
             startFeed(id, url, message)
         case "playgroundFrame":
             guard let ws = tasks[id] as? URLSessionWebSocketTask,
-                  ws.originalRequest?.url?.path.hasSuffix("/inference/playground") == true,
+                  (ws.originalRequest?.url?.path.hasSuffix("/inference/playground") == true || applicationChannels.contains(ws.originalRequest?.url?.absoluteString ?? "")),
                   pending[id] == nil, let encoded = args["frame"] as? String,
                   let data = Data(base64Encoded: encoded) else { reply(nil); return }
             ws.send(.data(data)) { [weak self] error in
@@ -168,10 +208,47 @@ public final class Transport {
             guard let ws = tasks[id] as? URLSessionWebSocketTask,
                   ws.originalRequest?.url?.path == "/api/tasks", pending[id] == nil else { reply(nil); return }
             transmit("READY", id, ws)
-        case "http", "follow", "model", "upload":
+        case "http", "follow", "model", "upload", "download", "downloadFile":
             guard let text = args["url"] as? String, let url = URL(string: text),
                   url.user == nil, url.password == nil, tasks[id] == nil else { reply(nil); return }
-            if method == "upload" {
+            if method == "downloadFile" {
+                guard url.scheme == "https", url.host != nil, args["body"] == nil,
+                      args["headers"] == nil, args["ticket"] == nil else { reply(nil); return }
+                let task = session.downloadTask(with: url) { [weak self] file, response, error in
+                    guard self?.tasks.removeValue(forKey: id) != nil, error == nil, let file,
+                          let http = response as? HTTPURLResponse, http.url == url,
+                          http.statusCode == 200 else { reply(nil); return }
+                    let destination = FileManager.default.temporaryDirectory
+                        .appendingPathComponent("ucloud-" + UUID().uuidString)
+                    do {
+                        try FileManager.default.moveItem(at: file, to: destination)
+                        reply(destination.path)
+                    } catch { reply(nil) }
+                }
+                tasks[id] = task
+                task.resume()
+                return
+            }
+            if method == "download" {
+                guard url.scheme == "https", url.host != nil, args["body"] == nil, args["headers"] == nil,
+                      let limit = args["limit"] as? Int, (1...8388608).contains(limit) else { reply(nil); return }
+                var request = URLRequest(url: url)
+                if let ticket = args["ticket"] as? String {
+                    guard url.path.hasSuffix("/inference/playground/images"),
+                          ticket.rangeOfCharacter(from: .newlines) == nil else { reply(nil); return }
+                    request.setValue("Bearer \(ticket)", forHTTPHeaderField: "Authorization")
+                }
+                let task = session.downloadTask(with: request) { [weak self] file, response, error in
+                    guard self?.tasks.removeValue(forKey: id) != nil, error == nil, let file,
+                          let http = response as? HTTPURLResponse, http.url == url, http.statusCode == 200,
+                          let size = try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize, size <= limit,
+                          let bytes = try? Data(contentsOf: file) else { reply(nil); return }
+                    reply([200, bytes.base64EncodedString()])
+                }
+                tasks[id] = task
+                task.resume()
+                return
+            } else if method == "upload" {
                 guard url.scheme == "https", url.host != nil, args["body"] == nil,
                       let headers = args["headers"] as? [String:String],
                       Set(headers.keys) == Set(["Chunked-Upload-Token", "Chunked-Upload-Offset", "Chunked-Upload-Total-Size", "UCloud-Username"]),
@@ -209,6 +286,8 @@ public final class Transport {
                 } else if let body = args["body"] as? String {
                     request.httpMethod = method == "http" && args["delete"] as? Bool == true ? "DELETE" : "POST"
                     request.httpBody = Data(body.utf8)
+                } else if method == "http", args["delete"] as? Bool == true, url.host == "cloud.sdu.dk" {
+                    request.httpMethod = "DELETE"
                 }
                 let task = session.dataTask(with: request) { [weak self] bytes, response, error in
                     guard self?.tasks.removeValue(forKey: id) != nil, error == nil,
@@ -220,7 +299,7 @@ public final class Transport {
                 task.resume()
                 return
             }
-            guard ["wss://cloud.sdu.dk/api/jobs", "wss://cloud.sdu.dk/api/tasks"].contains(text),
+            guard ["wss://cloud.sdu.dk/api/jobs", "wss://cloud.sdu.dk/api/files", "wss://cloud.sdu.dk/api/tasks"].contains(text),
                   let message = args["text"] as? String else { reply(nil); return }
             startFeed(id, url, message)
         default: reply(nil); return
@@ -240,7 +319,13 @@ public final class Transport {
         guard let id = tasks.first(where: { $0.value === ws })?.key,
               let (url, message) = pending.removeValue(forKey: id) else { return }
         guard matchesUpgrade(ws.currentRequest?.url, expected: url) else { finish(id); return }
-        transmit(message, id, ws)
+        if interactive.contains(id) { send(id, "connected", nil) }
+        else {
+            transmit(message, id, ws)
+            if applicationChannels.contains(url.absoluteString) {
+                send(id, "formReady", nil)
+            }
+        }
         pings[id] = Timer.scheduledTimer(withTimeInterval: 20, repeats: true) { [weak self] _ in
             guard let self, self.tasks[id] === ws else { return }
             guard self.awaitingPong.insert(id).inserted else { self.finish(id); return }

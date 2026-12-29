@@ -162,7 +162,11 @@ extension _Preferences on _HomeState {
                 'Sign in to configure notifications for your workspaces.',
               ),
             ])
-          : alerts.settings(accountSpaces, notificationsPage),
+          : alerts.settings(
+              accountSpaces,
+              notificationsPage,
+              open: routeNotification,
+            ),
     3 => _AssistantPreferences(this),
     _ => const _AboutPanel(),
   };
@@ -238,6 +242,14 @@ extension _Preferences on _HomeState {
         label: const Text('Sign out'),
       ),
     ),
+    SettingsSection('Activity and connections', [
+      for (final name in accountPages)
+        ListTile(
+          title: Text(name),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => accountPage(name),
+        ),
+    ]),
   ]);
 }
 
@@ -252,110 +264,151 @@ Widget _settingList(List<Widget> children) => Align(
 class _AppearancePanel extends StatelessWidget {
   const _AppearancePanel();
   @override
-  Widget build(BuildContext context) => ValueListenableBuilder(
-    valueListenable: _appearance,
-    builder: (context, current, _) => _settingList([
-      SettingsSection('Theme', [
-        LayoutBuilder(
-          builder: (context, c) {
-            final width = c.maxWidth < 410 ? c.maxWidth : (c.maxWidth - 24) / 3;
-            return Wrap(
-              spacing: 12,
-              runSpacing: 10,
-              children: [
-                for (final mode in _choices.keys)
-                  SizedBox(
-                    width: width,
-                    child: OutlinedButton(
-                      style: OutlinedButton.styleFrom(
-                        padding: const EdgeInsets.all(10),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: _displaySettings,
+    builder: (context, _) {
+      final current = _appearance.value;
+      return _settingList([
+        SettingsSection('Theme', [
+          LayoutBuilder(
+            builder: (context, c) {
+              final width = c.maxWidth < 410
+                  ? c.maxWidth
+                  : (c.maxWidth - 24) / 3;
+              return Wrap(
+                spacing: 12,
+                runSpacing: 10,
+                children: [
+                  for (final mode in _choices.keys)
+                    SizedBox(
+                      width: width,
+                      child: OutlinedButton(
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.all(10),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          side: BorderSide(
+                            color: current == mode
+                                ? blue
+                                : Theme.of(context).dividerColor,
+                            width: current == mode ? 2 : 1,
+                          ),
                         ),
-                        side: BorderSide(
-                          color: current == mode
-                              ? blue
-                              : Theme.of(context).dividerColor,
-                          width: current == mode ? 2 : 1,
-                        ),
-                      ),
-                      onPressed: () => _changeAppearance(context, mode),
-                      child: Column(
-                        children: [
-                          ClipRRect(
-                            borderRadius: BorderRadius.circular(6),
-                            child: Row(
-                              children: [
-                                for (final dark in [
-                                  mode == ThemeMode.dark,
-                                  mode != ThemeMode.light,
-                                ])
-                                  Expanded(
-                                    child: Container(
-                                      height: 54,
-                                      color: dark
-                                          ? const Color(0xff202936)
-                                          : const Color(0xffedf2fa),
-                                      padding: const EdgeInsets.all(9),
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          Container(
-                                            width: 25,
-                                            height: 6,
-                                            color: dark
-                                                ? Colors.lightBlueAccent
-                                                : Colors.blue,
-                                          ),
-                                          for (int i = 0; i < 2; i++)
-                                            Padding(
-                                              padding: const EdgeInsets.only(
-                                                top: 6,
-                                              ),
-                                              child: Container(
-                                                height: 5,
-                                                color: dark
-                                                    ? Colors.white38
-                                                    : Colors.black26,
-                                              ),
+                        onPressed: () => _changeAppearance(context, mode),
+                        child: Column(
+                          children: [
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(6),
+                              child: Row(
+                                children: [
+                                  for (final dark in [
+                                    mode == ThemeMode.dark,
+                                    mode != ThemeMode.light,
+                                  ])
+                                    Expanded(
+                                      child: Container(
+                                        height: 54,
+                                        color: dark
+                                            ? const Color(0xff202936)
+                                            : const Color(0xffedf2fa),
+                                        padding: const EdgeInsets.all(9),
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Container(
+                                              width: 25,
+                                              height: 6,
+                                              color: dark
+                                                  ? Colors.lightBlueAccent
+                                                  : Colors.blue,
                                             ),
-                                        ],
+                                            for (int i = 0; i < 2; i++)
+                                              Padding(
+                                                padding: const EdgeInsets.only(
+                                                  top: 6,
+                                                ),
+                                                child: Container(
+                                                  height: 5,
+                                                  color: dark
+                                                      ? Colors.white38
+                                                      : Colors.black26,
+                                                ),
+                                              ),
+                                          ],
+                                        ),
                                       ),
                                     ),
-                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            Wrap(
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              spacing: 4,
+                              children: [
+                                Icon(
+                                  current == mode
+                                      ? Icons.radio_button_checked
+                                      : Icons.radio_button_off,
+                                  size: 16,
+                                ),
+                                Text(_choices[mode]!.$1),
                               ],
                             ),
-                          ),
-                          const SizedBox(height: 8),
-                          Wrap(
-                            crossAxisAlignment: WrapCrossAlignment.center,
-                            spacing: 4,
-                            children: [
-                              Icon(
-                                current == mode
-                                    ? Icons.radio_button_checked
-                                    : Icons.radio_button_off,
-                                size: 16,
-                              ),
-                              Text(_choices[mode]!.$1),
-                            ],
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
-                  ),
-              ],
-            );
-          },
-        ),
-        if (current == ThemeMode.system)
-          const Padding(
-            padding: EdgeInsets.only(top: 12),
-            child: Text('Follows the system appearance.'),
+                ],
+              );
+            },
           ),
-      ]),
-    ]),
+          if (current == ThemeMode.system)
+            const Padding(
+              padding: EdgeInsets.only(top: 12),
+              child: Text('Follows the system appearance.'),
+            ),
+        ]),
+        SettingsSection('Accent color', [
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final e in _accents.entries)
+                ChoiceChip(
+                  label: Text(e.key),
+                  avatar: CircleAvatar(
+                    backgroundColor: darkAppearance ? e.value.$2 : e.value.$1,
+                  ),
+                  selected: _accent.value == e.key,
+                  onSelected: (_) =>
+                      _displayChoice(context, 'accent', _accent, e.key),
+                ),
+            ],
+          ),
+        ]),
+        SettingsSection('Decimal separator', [
+          Wrap(
+            spacing: 8,
+            children: [
+              for (final v in ['.', ','])
+                ChoiceChip(
+                  label: Text('1 234${v}56'),
+                  selected: _decimal.value == v,
+                  onSelected: (_) =>
+                      _displayChoice(context, 'decimal', _decimal, v),
+                ),
+            ],
+          ),
+          Text(
+            'Balances, resource prices and file sizes on this device. Exported values stay unchanged.',
+            style: small,
+          ),
+        ]),
+      ]);
+    },
   );
 }
 

@@ -1,9 +1,39 @@
+import 'package:flutter/gestures.dart' show PointerScrollEvent;
+
 import 'ucx.dart';
+import 'upload_receipts.dart';
+import 'initialization.dart';
+import 'interactive.dart';
+import 'job_inputs.dart';
+
+import 'package:collection/collection.dart' show DeepCollectionEquality;
+
+import 'package:yaml/yaml.dart' show loadYaml, YamlException;
+
+import 'report_export.dart';
+import 'remote_frame.dart';
+
+import 'dart:ui' as ui;
+
+import 'ssh/keyboard.dart' show ShellTerminal;
+import 'ssh/viewport.dart' show TerminalViewport, KeyBar;
+
+import 'package:desktop_drop/desktop_drop.dart'
+    show DropTarget, DropItemDirectory;
+import 'package:image_picker/image_picker.dart' show ImagePicker, ImageSource;
+import 'package:pasteboard/pasteboard.dart' show Pasteboard;
+import 'package:mime/mime.dart' show lookupMimeType;
+import 'package:share_plus/share_plus.dart' show SharePlus, ShareParams;
+
+import 'storage_map.dart';
+import 'invitation.dart';
+import 'provider_inputs.dart';
 
 import 'package:package_info_plus/package_info_plus.dart';
 
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
-import 'package:file_selector/file_selector.dart' show openFiles, XFile;
+import 'package:file_selector/file_selector.dart'
+    show openFiles, XFile, getDirectoryPath, getSaveLocation;
 
 import 'assistant_reply.dart';
 import 'sections.dart';
@@ -28,6 +58,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'availability.dart';
 import 'draft.dart';
+import 'workspace_links.dart';
+import 'document_merge.dart';
+import 'application_source.dart';
+import 'parameter_import.dart';
 import 'connections.dart';
 import 'ssh_target.dart';
 import 'telemetry_series.dart';
@@ -45,7 +79,8 @@ import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
-import 'package:flutter/foundation.dart' show defaultTargetPlatform, mapEquals;
+import 'package:flutter/foundation.dart'
+    show defaultTargetPlatform, mapEquals, listEquals;
 
 import 'cloud.dart';
 import 'agent.dart';
@@ -56,8 +91,15 @@ part 'token_login.dart';
 part 'access_start.dart';
 part 'token_entry.dart';
 part 'job.dart';
+part 'archive_target.dart';
 part 'launch.dart';
+part 'provider_form.dart';
+part 'provider_edits.dart';
+part 'provider_sections.dart';
+part 'provider_table.dart';
+part 'provider_controls.dart';
 part 'launch_editor.dart';
+part 'launch_presets.dart';
 part 'launch_review.dart';
 part 'machine_picker.dart';
 part 'job_access.dart';
@@ -69,30 +111,80 @@ part 'overview.dart';
 part 'members.dart';
 part 'allocations.dart';
 part 'grant_application.dart';
+part 'grant_revision.dart';
+part 'grant_history.dart';
 part 'grant_form.dart';
 part 'grant_assistant.dart';
 part 'grant_renewal.dart';
+part 'quota_split.dart';
 part 'telemetry.dart';
 part 'stop_job.dart';
+part 'job_selection.dart';
 part 'runtime.dart';
 part 'runtime_editor.dart';
 part 'dashboard.dart';
 part 'palette.dart';
 part 'navigation.dart';
+part 'quick_find.dart';
+part 'find_actions.dart';
+part 'account_setup.dart';
 part 'preferences.dart';
+part 'account_activity.dart';
+part 'provider_connections.dart';
+part 'notification_targets.dart';
+part 'job_preferences.dart';
 part 'access_pages.dart';
 part 'workspace.dart';
+part 'feature_view.dart';
 part 'drives.dart';
+part 'drive_transfers.dart';
+part 'local_files.dart';
+part 'file_exchange.dart';
+part 'provider_terminal.dart';
+part 'job_components.dart';
+part 'network_options.dart';
+part 'remote_desktop.dart';
+part 'tree_search.dart';
+part 'document_editor.dart';
+part 'tabular_preview.dart';
 part 'drive_sizes.dart';
 part 'drive_services.dart';
+part 'drive_metadata.dart';
+part 'file_transfer.dart';
+part 'file_review.dart';
+part 'resource_quote.dart';
+part 'firewall_editor.dart';
+part 'sync_monitor.dart';
+part 'model_comparison.dart';
+part 'provider_draft.dart';
 part 'resources.dart';
+part 'usage_detail.dart';
+part 'usage_scope.dart';
+part 'usage_legacy.dart';
+part 'usage_compare.dart';
 part 'resource_access.dart';
 part 'project.dart';
 part 'catalog.dart';
+part 'catalog_management.dart';
+part 'private_apps.dart';
+part 'virtual_machines.dart';
+part 'stack_actions.dart';
+part 'stack_progress.dart';
+part 'invitation_links.dart';
+part 'profile_choices.dart';
+part 'profile.dart';
+part 'avatar.dart';
+part 'avatar_preview.dart';
 part 'workspace_ai.dart';
 part 'playground.dart';
+part 'provider_composer.dart';
+part 'provider_uploads.dart';
+part 'provider_transcript.dart';
 part 'workspace_tools.dart';
+part 'service_access.dart';
+part 'service_selection.dart';
 part 'configuration.dart';
+part 'binding_picker.dart';
 part 'folder_browser.dart';
 part 'storage_sources.dart';
 part 'advanced_settings.dart';
@@ -117,12 +209,23 @@ Future<void> main() async {
 void notice(BuildContext c, String text) => ScaffoldMessenger.of(c)
   ..hideCurrentSnackBar()
   ..showSnackBar(SnackBar(content: Text(text)));
-Future<bool> confirm(BuildContext c, String title, String description) async =>
+Future<bool> confirm(
+  BuildContext c,
+  String title,
+  String description, {
+  Widget? options,
+}) async =>
     await showDialog<bool>(
       context: c,
       builder: (c) => AlertDialog(
         title: Text(title),
-        content: SingleChildScrollView(child: Text(description)),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [Text(description), ?options],
+          ),
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(c, false),
@@ -173,9 +276,9 @@ Widget panel(Widget child) => Container(
 class UCloud extends StatelessWidget {
   const UCloud({super.key});
   @override
-  Widget build(BuildContext context) => ValueListenableBuilder(
-    valueListenable: _appearance,
-    builder: (context, mode, _) {
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: _displaySettings,
+    builder: (context, _) {
       final brightness = _brightness(MediaQuery.platformBrightnessOf(context));
       return MaterialApp(
         title: 'UCloud',
@@ -245,7 +348,7 @@ class UCloud extends StatelessWidget {
             fillColor: surfaceCard,
           ),
         ),
-        home: const Entry(),
+        home: Entry(),
       );
     },
   );
@@ -471,6 +574,16 @@ class _EntryState extends State<Entry> {
     Theme.brightnessOf(context);
     if (cloud != null) {
       final sessionOwner = cloud;
+      if (cloud!.needsAgreement || cloud!.needsSecurity) {
+        return AccountSetup(
+          cloud!,
+          () {
+            if (mounted && cloud == sessionOwner) setState(() {});
+          },
+          signOut,
+          key: ObjectKey(cloud),
+        );
+      }
       return Home(
         cloud!,
         signOut,
@@ -583,7 +696,37 @@ class _EntryState extends State<Entry> {
   }
 
   Widget _institution() => _accessPanel([
-    const Text('Use your institutional account at cloud.sdu.dk.'),
+    Row(
+      children: [
+        const Expanded(
+          child: Text('Use your institutional account at cloud.sdu.dk.'),
+        ),
+        IconButton(
+          tooltip: 'Registration and verification help',
+          icon: const Icon(Icons.help_outline),
+          onPressed: () => _details(
+            context,
+            'Registration and verification',
+            {
+              'New account': 'Choose Sign in to UCloud and complete registration in the sign-in window. Your institution supplies the registration session.',
+              'Verify email': 'Open the verification link in your inbox. After UCloud confirms the address, return here and sign in again.',
+              'Link expired': 'Restart sign-in and request a new email on the registration page. Do not paste a verification link into this app.',
+            },
+            actions: [
+              _action('UCloud documentation', Icons.open_in_new, () async {
+                try {
+                  await openWeb('https://docs.cloud.sdu.dk/');
+                } catch (_) {
+                  if (mounted) {
+                    notice(context, 'Open docs.cloud.sdu.dk in your browser.');
+                  }
+                }
+              }),
+            ],
+          ),
+        ),
+      ],
+    ),
     CheckboxListTile(
       contentPadding: EdgeInsets.zero,
       controlAffinity: ListTileControlAffinity.leading,
@@ -633,6 +776,8 @@ class Home extends StatefulWidget {
 }
 
 class _HomeState extends State<Home> {
+  final priorPages = <_PageLocation>[], laterPages = <_PageLocation>[];
+  bool traversing = false;
   _Hub? hub;
   int accessTab = 0, settingsTab = 0;
   int modelPage = 0;
@@ -643,7 +788,8 @@ class _HomeState extends State<Home> {
   String? selectedFingerprint;
 
   Cloud get api => widget.api;
-  late final alerts = DeviceAlerts(api);
+  late final alerts = DeviceAlerts(api)
+    ..alerts.onTask = (task) => recordTask(api, task);
   String? project;
   String title = 'My workspace';
   List<Json> projects = [], jobs = [];
@@ -671,6 +817,7 @@ class _HomeState extends State<Home> {
   void restoreView() {
     final v = viewMemory;
     localSearch.text = v.search[tab] ?? '';
+    jobSelection = _initialSelection;
     jobFilter = v.jobs;
     memberFilter = v.members;
     balanceFilter = v.balance;
@@ -1037,14 +1184,17 @@ class _HomeState extends State<Home> {
 
   void resetSearch() {
     jobFilter = null;
+    jobSelection = _initialSelection;
     memberFilter = _MemberFilter.all;
     balanceFilter = _BalanceFilter.all;
     providerFilter = null;
     localSearch.clear();
   }
 
+  final fileClipboard = _FileClipboard();
   bool allJobs = false;
   bool get globalJobs => allJobs && tab == 1 && section <= 1;
+  _JobSelection jobSelection = _initialSelection;
   String? jobFilter;
   int historyRefresh = 0;
   int sectionRevision = 0;
@@ -1062,6 +1212,8 @@ class _HomeState extends State<Home> {
 
   bool split = false, paneFits = false;
   String? selectedJob, selectedScope;
+  Widget dashboardInbox() =>
+      _InboxLinks(this, key: ValueKey((api, project, board.checked)));
   String? submittedId;
   void showSubmission(String? scope, String label, String id) {
     if (!mounted) return;
@@ -1117,6 +1269,7 @@ class _HomeState extends State<Home> {
       space?.connection(active) ?? connectionsFor(active),
       label,
       key: ValueKey((scope, selectedJob)),
+      ask: (draft) => openChat(draft: draft),
       onSubmitted: (id) => showSubmission(scope, label, id),
       paneClose: (changed) {
         setState(() => selectedJob = null);
@@ -1131,6 +1284,8 @@ class _HomeState extends State<Home> {
   final board = _Board();
   final localSearch = TextEditingController();
   final localFocus = FocusNode();
+  void routeNotification(Json item) => unawaited(openNotification(item));
+
   void updateHome(VoidCallback update) => setState(update);
   Future<void> openRun(
     String? scope,
@@ -1155,6 +1310,7 @@ class _HomeState extends State<Home> {
           job,
           info,
           label,
+          ask: (draft) => openChat(draft: draft),
           onSubmitted: (id) => submitted = id,
         ),
       ),
@@ -1175,6 +1331,12 @@ class _HomeState extends State<Home> {
 
   void goSpace(String? id, String label, int dest) {
     if (busy || starting || panelBusy) return;
+    if (project != id) {
+      priorPages.clear();
+      laterPages.clear();
+    } else if (tab != dest) {
+      rememberPage();
+    }
     hub = null;
     final changed = project != id || tab == 3 || allJobs;
     allJobs = false;
@@ -1199,6 +1361,7 @@ class _HomeState extends State<Home> {
       goSpace(project, title, dest);
       return;
     }
+    rememberPage();
     setState(() {
       rememberView();
       allJobs = false;
@@ -1246,9 +1409,11 @@ class _HomeState extends State<Home> {
     String? application,
     String? folder,
     String? file,
+    bool openWith = false,
+    String? archiveFormat,
   }) async {
     if (busy) return;
-    final pick = tab == 3 || globalJobs;
+    final pick = !openWith && (tab == 3 || globalJobs);
     final destination = pick ? await chooseDestination() : null;
     if (!mounted || (pick && destination == null)) return;
     final selected = destination == null ? project : destination.id;
@@ -1261,6 +1426,8 @@ class _HomeState extends State<Home> {
           selected,
           name,
           initialApp: application,
+          openWith: openWith,
+          archiveFormat: archiveFormat,
           initialFolder: folder,
           initialFile: file,
         ),
@@ -1386,14 +1553,24 @@ class _HomeState extends State<Home> {
                         children: [
                           Icon(Icons.cloud_rounded, size: 29, color: blue),
                           SizedBox(width: 8),
-                          Text(
-                            'UCloud',
-                            style: TextStyle(
-                              color: ink,
-                              fontSize: 21,
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: -.6,
+                          Expanded(
+                            child: Text(
+                              'UCloud',
+                              style: TextStyle(
+                                color: ink,
+                                fontSize: 21,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: -.6,
+                              ),
                             ),
+                          ),
+                          IconButton(
+                            tooltip: 'Quick find',
+                            icon: const Icon(Icons.search),
+                            onPressed: () {
+                              closeMenu();
+                              quickFind();
+                            },
                           ),
                         ],
                       ),
@@ -1446,6 +1623,21 @@ class _HomeState extends State<Home> {
           bindings: hub != null
               ? {const SingleActivator(LogicalKeyboardKey.escape): closeHub}
               : {
+                  const SingleActivator(
+                    LogicalKeyboardKey.arrowLeft,
+                    alt: true,
+                  ): () =>
+                      traverse(false),
+                  const SingleActivator(
+                    LogicalKeyboardKey.arrowRight,
+                    alt: true,
+                  ): () =>
+                      traverse(true),
+                  SingleActivator(
+                    LogicalKeyboardKey.keyK,
+                    meta: shortcut,
+                    control: !shortcut,
+                  ): quickFind,
                   if (sideBySide && selectedJob != null)
                     const SingleActivator(LogicalKeyboardKey.escape): () =>
                         setState(() => selectedJob = null),

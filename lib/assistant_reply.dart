@@ -5,7 +5,8 @@ import 'chat_engine.dart';
 
 /// Render model output as untrusted text. Never fetch images or launch links.
 class AssistantReply extends StatelessWidget {
-  const AssistantReply(this.text, {super.key});
+  const AssistantReply(this.text, {super.key, this.document = false});
+  final bool document;
 
   final String text;
 
@@ -15,7 +16,7 @@ class AssistantReply extends StatelessWidget {
     final styles = MarkdownStyleSheet.fromTheme(theme);
     return SelectionArea(
       child: MarkdownBody(
-        data: assistantText(text),
+        data: document ? text : assistantText(text),
         styleSheet: styles.copyWith(
           code: styles.code?.copyWith(fontSize: 13),
           codeblockDecoration: BoxDecoration(

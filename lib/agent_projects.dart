@@ -117,6 +117,24 @@ class AgentProjects {
 
   // Session-only metadata. Do not retain arguments, replies, or user text.
   final activity = <({DateTime time, String tool, String workspace})>[];
+  // An omitted filter means all approved projects. An explicit empty or
+  // malformed filter must never expand to that default.
+  List<String>? aggregateScope(ObjectMap args) {
+    if (args.containsKey('projectId')) return null;
+    if (!args.containsKey('projectIds')) {
+      return allowed.isEmpty ? null : allowed.keys.toList();
+    }
+    final ids = args['projectIds'];
+    if (ids is! List ||
+        ids.isEmpty ||
+        ids.length > allowed.length ||
+        ids.toSet().length != ids.length ||
+        !ids.every(allowed.containsKey)) {
+      return null;
+    }
+    return ids.cast<String>();
+  }
+
   Future<ObjectMap?> handle(
     ObjectMap msg,
     String? session,
@@ -200,22 +218,16 @@ class AgentProjects {
           (state != null && !const ['RUNNING', 'IN_QUEUE'].contains(state))) {
         return invalid();
       }
-      final subset = args.containsKey("projectIds")
-          ? args["projectIds"]
-          : allowed.keys.toList();
+      final subset = aggregateScope(args);
       if (explicit ||
           args.keys.any((k) => k != 'projectIds') ||
-          subset is! List ||
-          subset.isEmpty ||
-          subset.length > allowed.length ||
-          subset.toSet().length != subset.length ||
-          !subset.every(allowed.containsKey)) {
+          subset == null) {
         return invalid();
       }
       final results = <ObjectMap>[];
       final totals = <String, int?>{};
       var complete = true;
-      for (final scope in subset.cast<String>()) {
+      for (final scope in subset) {
         if (!active() || !known(session)) return deny('Inactive session.');
         final label = {'projectId': scope, 'workspace': allowed[scope]};
         try {
@@ -317,6 +329,7 @@ class AgentProjects {
         bool live() => active() && known(session);
         if (tool == inspect) {
           if (inspectData == null) return invalid();
+          final window = args.containsKey('hours') ? args['hours'] : 1;
           if (![
                 'past',
                 'notices',
@@ -327,7 +340,7 @@ class AgentProjects {
               args.keys.any(
                 (k) => !{
                   'section',
-                  if (args['section'] == 'gpu') 'jobId',
+                  if (args['section'] == 'gpu') ...['jobId', 'hours'],
                   if (args['section'] == 'prices') ...[
                     'hours',
                     'nodes',
@@ -338,10 +351,15 @@ class AgentProjects {
                   ],
                 }.contains(k),
               ) ||
-              args['section'] == 'gpu' && !AgentJobs.text(args['jobId']) ||
+              args['section'] == 'gpu' &&
+                  (!AgentJobs.text(args['jobId']) ||
+                      window is! num ||
+                      !window.isFinite ||
+                      window <= 0 ||
+                      window > 1) ||
               args['section'] == 'prices' && !validQuote(args)) {
             return deny(
-              'Use projectId and section. For past, notices or balances omit other fields. For gpu use jobId as a string. For prices use positive hours or a string jobId and until with UTC offset.',
+              'Use projectId and section. For past, notices or balances omit other fields. For gpu use jobId as a string and optionally hours greater than zero and at most one. For prices use positive hours or a string jobId and until with UTC offset.',
             );
           }
           final result = await inspectData!(target, args);

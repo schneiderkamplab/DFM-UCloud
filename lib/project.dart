@@ -1,6 +1,43 @@
 part of 'main.dart';
 
 extension _ProjectTools on _HomeState {
+  Future<void> afterDeparture(String scope) async {
+    final account = api;
+    generation++;
+    revoke();
+    if (account is PlatformCloud) {
+      account.remove(scope);
+      if (account.connected.isEmpty) {
+        widget.logout();
+        return;
+      }
+    }
+    final next = account.initialProject;
+    final label = next == null
+        ? 'My workspace'
+        : account.tokenProjects!.first['specification']['title'] as String;
+    board.spaces.remove(scope);
+    board.expanded.removeWhere((key) => key.$1 == scope);
+    if (board.selection?.id == scope) board.scope = null;
+    board.checked = null;
+    if (fileClipboard.project == scope) fileClipboard.paths.clear();
+    projects = projects.where((p) => p['id'] != scope).toList();
+    goSpace(next, label, 0);
+    _views.remove(scope);
+    if (account is PlatformCloud && account.remembered) {
+      try {
+        await account.saveTokens();
+      } catch (_) {
+        if (mounted) {
+          notice(
+            context,
+            'Project left. Could not update saved access. Review your saved tokens.',
+          );
+        }
+      }
+    }
+  }
+
   Widget projectContent(String name) {
     final scope = project!;
     Future<Json> projectDetails() async {
@@ -84,6 +121,11 @@ extension _ProjectTools on _HomeState {
                     reload,
                   ),
                 ),
+              ),
+              actions: (_) => _action(
+                'Invitation links',
+                Icons.link,
+                () => manageLinks(scope, projectDetails),
               ),
             );
     }
@@ -206,6 +248,42 @@ extension _ProjectTools on _HomeState {
             state?['archived'] == true ? 'Archived' : 'Active',
           ),
           SettingDetail('Project ID', scope),
+          if (state?['myRole'] == 'PI')
+            const Text('Transfer project leadership before leaving.')
+          else if (['ADMIN', 'USER'].contains(state?['myRole']) &&
+              api.user.isNotEmpty)
+            OutlinedButton.icon(
+              icon: const Icon(Icons.logout),
+              label: const Text('Leave project'),
+              onPressed: () async {
+                if (project != scope) return;
+                final member = api.user;
+                final done = await reviewed(
+                  'Leave project',
+                  '$member will lose access to this project’s files and compute resources. Files stay in the project and administrators can recover them. ${api is PlatformCloud ? "The project token will be removed from this device. Leaving your last connected workspace signs you out." : "You’ll return to My workspace."}',
+                  () async {
+                    final live = await projectDetails();
+                    if (!mounted ||
+                        api.closed ||
+                        project != scope ||
+                        api.user != member ||
+                        live['id'] != scope ||
+                        live['status']?['myRole'] != state['myRole'] ||
+                        live['specification']?['title'] !=
+                            p['specification']?['title']) {
+                      throw Problem(
+                        'Membership or project changed. Refresh first.',
+                      );
+                    }
+                    await api.bulk('projects/v2/deleteMember', scope, {
+                      'username': member,
+                    });
+                  },
+                  showSuccess: false,
+                );
+                if (mounted && done) await afterDeparture(scope);
+              },
+            ),
           if (p['specification']?['parent'] != null)
             SettingDetail('Parent', p['specification']['parent']),
           if (limit is int)

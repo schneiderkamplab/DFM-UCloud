@@ -1,9 +1,42 @@
 ---
 type: Verification
 title: Assistant scenarios and local alerts
-description: Synthetic MCP tests, results with local models, and remaining gaps for 2.1.4.
+description: Synthetic MCP tests, results with local models, and remaining gaps through local 3.1.0.
 ---
 # Assistant scenarios and local alerts
+
+## Scripted 3.1.0 review · 2026-12-29
+
+[Assistant matrix](../test/assistant_matrix_test.dart) exercises the real chat and MCP routing with a scripted model and one or eighteen approved workspaces. In both runs the aggregate covered every workspace, the queue result kept unknown position and reason empty, GPU data reported missing observations, and a confirmed alert updated only the selected in-memory rule book. The job launch, extension and clone each stopped at one cancelled review. The renewal used the fixture history, preserved the exact quantity and opened one synthetic local draft. There were no remote writes. The model double selects the calls, so these checks measure routing and review behavior. The separate model results below describe tool selection quality.
+
+## Invalid workspace selection · 2026-12-29
+
+The lightweight LFM fixture ran 21 prompts across 16 scenarios in 193 seconds on the macOS host. Two prompts produced errors. The model repeatedly passed an empty project list for the first briefing. It truncated the return to all projects after a follow-up. It also chose the machine catalog for a utilization question and attempted to list alerts in an unknown scope instead of creating the requested rule. Successful execution of the harness does not imply successful completion of these tasks.
+
+The [chat checks](../test/chat_test.dart) now distinguish an omitted filter from a rejected filter. The model receives instructions to obtain exact IDs for subsets. The app ends the turn on an identical rejected selection. An invalid list cannot automatically expand into a read of every workspace. With two approved projects the synthetic model corrected its first selection and read only the second. Its repeated failure case read nothing.
+
+The targeted LFM rerun on cases 1, 3 and 6 took 91 seconds. The first repeated invalid selection stopped after two rejected requests. In case 3 the model obtained verified partial counts, queried the workspace directory and retried every ID instead of only the failed workspace. In case 6 it guessed a name fragment as the personal ID and then misinterpreted the access denial. These are model failures. Keep the explicit selection check and measure retry scope separately from final count accuracy.
+
+## 3.1.0 follow-up · 2026-12-29
+
+On macOS the default embedded Gemma 4 E2B Q4_K_M ran 21 prompts in 16 synthetic scenarios in 138 seconds. All prompts returned. Completion is distinct from answer quality.
+
+* The first GPU trial failed because the model included an explicit one-hour lookback. The read tool now accepts a positive lookback up to one hour. [Evidence tests](../test/assistant_evidence_test.dart) check shorter intervals, rejects and zero versus missing readings. The benchmark now uses the app’s actual observation summary with synthetic data. The isolated retry and the full replay both reported unknown utilization without samples.
+* The model counted jobs, retried the unavailable workspace alone, described the missing queue reason and created and listed the requested local alert. It reported the remaining balance without inventing a renewal forecast.
+* It did not complete the deadline quote, asked for more GPU requirements, asked for a known workspace ID, and did not use the available maintenance lookup. Several planning requests ended with clarification or no plan. The runner omits real launch and submission capabilities. The unscoped renewal question yielded a clarification rather than a draft. Do not equate these responses with the deterministic launch and renewal tests.
+* Earlier LFM results below have not been upgraded based on the Gemma replay.
+
+## Local 3.1.0 on macOS, 2026-12-29
+
+The [optional scenario runner](../tool/assistant_scenarios_test.dart) now passes the same embedded flag as the app for GGUF inference. All data was synthetic. It prints per-scenario exceptions and can finish successfully despite bad answers. Judge each trace separately.
+
+With the LFM2.5 Thinking fixture, generating the Python-call grammar for a wide MCP schema initially exceeded llamadart’s limit. On that rendering error the app selects the built-in LFM JSON grammar for the same definitions before any inference. No call is replayed. The [18-workspace grant fixture](../tool/grant_context_test.dart) subsequently fit all four prompts in each test, peaking at 3,534 input tokens for the 4,096 context and 6,013 for both 8,192 and automatic. This exercises the tokenizer and scripted calls, not draft quality.
+
+* **Scenario 1 failed.** LFM passed an empty project ID filter three times, then truncated. The router correctly refused the empty list rather than silently widening access.
+* **Scenario 7 failed.** LFM queried hardware availability instead of sampled GPU usage, then truncated. The fixture has no GPU samples.
+* **Scenario 16 failed.** LFM chose the wrong workspace and claimed the named project was unavailable. No real alert was created. Do not rely on this model for unattended changes.
+
+With the checksum-verified default Gemma 4 E2B Q4_K_M model, the same grant prompts peaked at 3,033 input tokens for the 4,096 context and 5,398 for 8,192 and automatic. In the separate conversation run the model counted two running jobs, one owned by the user, and one queued job correctly. It also created and listed the requested storage alert in the in-memory DFM fixture. GPU evidence remains partial. It chose the inspection tool and the right workspace but reported a retrieval error and did not establish the absence of samples. It named no idle GPU. These focused results do not establish full model quality or native mobile behavior.
 
 ## Embedded picker comparison on macOS, 2026-12-28
 

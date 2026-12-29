@@ -26,7 +26,7 @@ class _EditorDraft {
       return;
     }
     final encoded = jsonEncode(data);
-    if (_sensitive.hasMatch(encoded)) {
+    if (sensitiveSetting.hasMatch(encoded)) {
       throw Problem('Remove credentials before saving this draft.');
     }
     final raw = jsonEncode({
@@ -39,11 +39,6 @@ class _EditorDraft {
       await ChatProfile.storage.write(key: key, value: raw);
     }
   }
-
-  static final _sensitive = RegExp(
-    r'uc[0-9a-f]{1,16}-[0-9a-f]{64}|uci-\d+-[\w-]+|Bearer\s+\S+|sk-[\w-]{12,}|-----BEGIN [^-]*PRIVATE KEY-----|password|passphrase|api[_ -]?key|secret|token[" =:]',
-    caseSensitive: false,
-  );
 }
 
 mixin _DraftEditor<T extends StatefulWidget> on State<T> {

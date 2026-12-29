@@ -153,6 +153,17 @@ Future<Json> _grantHistory(
               },
       ],
       if (approvedOnly) ...{
+        'priorRequests': [
+          for (final r in rows(doc['allocationRequests']))
+            if (r['provider'] is String &&
+                r['category'] is String &&
+                r['balanceRequested'] is num)
+              {
+                'key': '${r["provider"]}/${r["category"]}',
+                'raw': r['balanceRequested'],
+                'giver': r['grantGiver'],
+              },
+        ],
         'giverIds': rows(doc['allocationRequests'])
             .map((r) => r['grantGiver'])
             .whereType<String>()

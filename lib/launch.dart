@@ -2,7 +2,8 @@ part of 'main.dart';
 
 class Launch extends StatefulWidget {
   final String? sourceId, initialApp, initialFolder, initialFile;
-  final bool rerun;
+  final bool rerun, openWith;
+  final String? archiveFormat;
   final Cloud api;
   final String? project;
   final String title;
@@ -14,6 +15,8 @@ class Launch extends StatefulWidget {
     this.title, {
     this.sourceId,
     this.initialApp,
+    this.openWith = false,
+    this.archiveFormat,
     this.initialFolder,
     this.initialFile,
     this.rerun = false,
@@ -80,6 +83,26 @@ class _LaunchState extends State<Launch> with _DraftEditor<Launch> {
     if (path == null) return;
     if (widget.initialFile != null) {
       openedFile = path;
+      if (widget.openWith) {
+        final parent = path.lastIndexOf('/') > 0
+            ? path.substring(0, path.lastIndexOf('/'))
+            : path;
+        if (!mountsAllowed) {
+          error =
+              'This application does not allow access to the parent folder.';
+          return;
+        }
+        options.resources.add({
+          'type': 'file',
+          'path': parent,
+          'readOnly': false,
+        });
+        if (widget.archiveFormat != null &&
+            app?['metadata']?['name'] == 'archiver') {
+          options.applyInputs({'format': widget.archiveFormat}, null);
+        }
+        hours = '3';
+      }
     } else if (mountsAllowed) {
       options.resources.add({'type': 'file', 'path': path, 'readOnly': false});
     } else {
@@ -173,6 +196,69 @@ class _LaunchState extends State<Launch> with _DraftEditor<Launch> {
     widget.title,
     widget.proposal != null,
   );
+  bool get providerForm =>
+      app?['invocation']?['tool']?['tool']?['description']?['backend'] == 'UCX';
+  Widget providerFormNotice() {
+    final meta = app!['metadata'];
+    return _launchCard('Provider-managed form', [
+      Text('${meta["name"]} · ${meta["version"]}', style: strong),
+      const SettingNotice(
+        'This app requires interactive provider controls that the standard job editor cannot validate. No job was submitted.',
+      ),
+      if (widget.proposal == null)
+        FilledButton.icon(
+          icon: const Icon(Icons.dynamic_form_outlined),
+          label: const Text('Open interactive form'),
+          onPressed: () => Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (_) => ProviderForm(
+                api: widget.api,
+                scope: widget.project,
+                workspace: widget.title,
+                name: meta['name'],
+                version: meta['version'],
+                products: products,
+              ),
+            ),
+          ),
+        ),
+      if (widget.proposal == null && !widget.api.demo)
+        OutlinedButton.icon(
+          icon: const Icon(Icons.open_in_browser),
+          label: const Text('Open provider form in UCloud'),
+          onPressed: () async {
+            if (!await confirm(
+                  context,
+                  'Continue in your browser?',
+                  'Check the signed-in account and workspace (${widget.title}) before using the provider form. Local inputs will stay here.',
+                ) ||
+                !mounted ||
+                widget.api.closed) {
+              return;
+            }
+            final url = Uri.parse(widget.api.origin).replace(
+              path: '/app/jobs/create',
+              queryParameters: {
+                'app': meta['name'],
+                'version': ?meta['version'],
+              },
+            );
+            try {
+              await openWeb(url.toString());
+            } catch (e) {
+              if (mounted) notice(context, message(e));
+            }
+          },
+        ),
+      if (!cloning && widget.proposal == null)
+        OutlinedButton(
+          onPressed: changeApp,
+          child: const Text('Change application'),
+        ),
+    ]);
+  }
+
   bool get mountsAllowed {
     final inv = app?['invocation'];
     final backend = inv?['tool']?['tool']?['description']?['backend'];
@@ -211,6 +297,9 @@ class _LaunchState extends State<Launch> with _DraftEditor<Launch> {
         throw Problem(
           'Cannot load the requested app or machine. Close this request and check the app ID, version and workspace.',
         );
+      }
+      if (providerForm) {
+        throw Problem('A provider form requires manual review in UCloud.');
       }
       final ref = args['product'];
       if (ref != null) {
@@ -313,12 +402,14 @@ class _LaunchState extends State<Launch> with _DraftEditor<Launch> {
     }
   }
 
+  Future<List<Json>> usableMachines() => widget.api.list(
+    'products/v2/browse',
+    project: widget.project,
+    query: {'filterProductType': 'COMPUTE', 'filterUsable': 'true'},
+  );
+
   Future<void> loadProducts() async {
-    products = await widget.api.list(
-      'products/v2/browse',
-      project: widget.project,
-      query: {'filterProductType': 'COMPUTE', 'filterUsable': 'true'},
-    );
+    products = await usableMachines();
     product = cloning ? products.where(draft!.matches).firstOrNull : null;
     if (products.isEmpty) {
       error = 'No usable compute products in this workspace.';
@@ -393,7 +484,9 @@ class _LaunchState extends State<Launch> with _DraftEditor<Launch> {
   }
 
   Future<void> submit() async {
-    if (busy || product == null || invalid || !checkAccess()) return;
+    if (busy || product == null || invalid || providerForm || !checkAccess()) {
+      return;
+    }
     final nodes = int.tryParse(replicas);
     if (nodes == null || nodes < 1 || runtimeSeconds == null) return;
     final h = int.parse(hours),
@@ -461,6 +554,36 @@ class _LaunchState extends State<Launch> with _DraftEditor<Launch> {
     if (!mounted) return;
     setState(() => error = '');
     final m = app!['metadata'], p = product!, category = p['category'];
+    final archive = ArchiveTarget.fromSpec({
+      'application': m,
+      'openedFile': openedFile,
+      'parameters': values,
+    });
+    final reviewAccount = widget.api.user;
+    bool archiveActive() =>
+        mounted && allowed && widget.api.user == reviewAccount;
+    if (archive != null) {
+      if (automatic && archive.extracting) {
+        setState(
+          () => error = 'Review the extraction destination before launching.',
+        );
+        return;
+      }
+      setState(() => busy = true);
+      try {
+        await archive.checkDestination(
+          widget.api,
+          widget.project,
+          archiveActive,
+        );
+      } catch (e) {
+        if (mounted) setState(() => error = 'No job submitted. ${message(e)}');
+        return;
+      } finally {
+        if (mounted) setState(() => busy = false);
+      }
+      if (!archiveActive() || !mounted) return;
+    }
     final label = name.trim().isEmpty
         ? m['name']
         : name == draft?.name
@@ -492,6 +615,7 @@ class _LaunchState extends State<Launch> with _DraftEditor<Launch> {
                 omitted: draft?.omitted ?? const [],
                 warning: [
                   options.warning,
+                  options.creationNotice,
                   if (missing.isNotEmpty)
                     'Unverified paths · ${missing.join(", ")}',
                 ].where((v) => v.isNotEmpty).join('\n'),
@@ -517,12 +641,72 @@ class _LaunchState extends State<Launch> with _DraftEditor<Launch> {
     }
     if (!mounted || !checkAccess()) return;
     if (!await validateStorage(files) || !mounted) return;
-    widget.proposal?.state = 'submitting';
-    sending = true;
     setState(() {
       busy = true;
       error = '';
     });
+    try {
+      if (!widget.api.demo && m['version'] != null) {
+        final latest = await widget.api.request(
+          'hpc/apps/byNameAndVersion',
+          project: widget.project,
+          query: {'appName': m['name'], 'appVersion': m['version']},
+        );
+        final inv = latest['invocation'];
+        if (latest['metadata']?['name'] != m['name'] ||
+            latest['metadata']?['version'] != m['version'] ||
+            inv?['tool']?['tool']?['description']?['backend'] == 'UCX' ||
+            (app?['invocation']?['parameters'] != null &&
+                !const DeepCollectionEquality().equals(
+                  inv?['parameters'],
+                  app?['invocation']?['parameters'],
+                ))) {
+          throw Problem(
+            'Application controls changed. Reopen this application before launching.',
+          );
+        }
+      }
+      if (!mounted || !checkAccess()) return;
+      if (!widget.api.demo) {
+        final fresh = await usableMachines();
+        if (!mounted || !checkAccess()) return;
+        final match = refreshSelection(fresh);
+        if (match == null) {
+          throw Problem(
+            'This machine is no longer available. Choose another machine.',
+          );
+        }
+        if (!sameLaunchTerms(p, match)) {
+          await loadBalances();
+          throw Problem(
+            'Machine specifications or pricing changed. Review the updated estimate.',
+          );
+        }
+      }
+      await _validateBindings(widget.api, widget.project, options, p, values);
+      if (archive != null) {
+        await archive.checkDestination(
+          widget.api,
+          widget.project,
+          archiveActive,
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          busy = false;
+          error = 'No job submitted. ${message(e)}';
+        });
+      }
+      return;
+    }
+    if (!mounted || !checkAccess()) return;
+    if (widget.api.closed) {
+      setState(() => busy = false);
+      return;
+    }
+    widget.proposal?.state = 'submitting';
+    sending = true;
     try {
       final item = <String, dynamic>{
         'application': {'name': m['name'], 'version': m['version']},
@@ -829,7 +1013,9 @@ class _LaunchState extends State<Launch> with _DraftEditor<Launch> {
         widget.project,
         '$id:$choice',
       )).single;
-      final settings = JobOptions()..resources.addAll(options.resources);
+      final settings = JobOptions()
+        ..resources.addAll(options.resources)
+        ..createdResources.addAll(options.createdResources);
       await settings.load(widget.api, widget.project, next);
       if (mounted) {
         setState(() {
@@ -939,7 +1125,7 @@ class _LaunchState extends State<Launch> with _DraftEditor<Launch> {
         widget.title,
         configured || cloning ? 1 : 0,
       ),
-      bottomNavigationBar: !configured
+      bottomNavigationBar: !configured || providerForm
           ? null
           : _launchFooter(
               feedback.isNotEmpty
@@ -1033,11 +1219,33 @@ class _LaunchState extends State<Launch> with _DraftEditor<Launch> {
                           child: const Text('Retry source lookup'),
                         ),
                     ],
-                    if (busy) const LinearProgressIndicator(),
+                    if (busy && ModalRoute.isCurrentOf(context) == true)
+                      const LinearProgressIndicator(),
                     if (error.isNotEmpty && app == null)
                       _launchNote(error, warning: true),
                     if (!cloning && app == null) ...discovery(),
-                    if (app != null) ...editor(),
+                    if (providerForm)
+                      providerFormNotice()
+                    else if (app != null)
+                      ...editor(),
+                    if (!providerForm && app != null && widget.proposal == null)
+                      Wrap(
+                        spacing: 8,
+                        children: [
+                          OutlinedButton.icon(
+                            onPressed: busy ? null : () => presets(true),
+                            icon: const Icon(Icons.bookmark_add_outlined),
+                            label: const Text("Save settings"),
+                          ),
+                          OutlinedButton.icon(
+                            onPressed: busy || product == null
+                                ? null
+                                : exportParameters,
+                            icon: const Icon(Icons.file_download_outlined),
+                            label: const Text("Export settings"),
+                          ),
+                        ],
+                      ),
                   ],
                   scrollKey: ValueKey(configured),
                   summary: !configured

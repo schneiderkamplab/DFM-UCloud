@@ -145,7 +145,7 @@ extension _AgentSchemas on AgentProjects {
       if (inspectData != null)
         schema(
           AgentProjects.inspect,
-          'Use section past for finished jobs, notices for incidents, gpu with string jobId for recorded utilization, balances for trends, prices for estimates. For prices use hours, nodes, copies and optional outputPaths to check duplicates, or jobId and until to quote an extension. No writes. Unknowns are not zeros.',
+          'Use section past for finished jobs, notices for incidents, gpu with string jobId and optional hours (0 < hours <= 1, default 1) for recorded utilization, balances for trends, prices for estimates. For prices use hours, nodes, copies and optional outputPaths to check duplicates, or jobId and until to quote an extension. No writes. Unknowns are not zeros.',
           {
             'projectId': project,
             'section': {

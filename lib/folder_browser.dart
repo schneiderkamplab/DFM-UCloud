@@ -2,9 +2,18 @@ part of 'main.dart';
 
 class _FolderBrowser extends StatefulWidget {
   final Configuration config;
-  final bool pickFile;
+  final bool pickFile, transfer, storageOnly, showMembers;
+  final String? sourceProvider;
   final String initial;
-  const _FolderBrowser(this.config, {this.pickFile = false, this.initial = ''});
+  const _FolderBrowser(
+    this.config, {
+    this.pickFile = false,
+    this.transfer = false,
+    this.sourceProvider,
+    this.showMembers = true,
+    this.storageOnly = false,
+    this.initial = '',
+  });
   @override
   State<_FolderBrowser> createState() => _FolderBrowserState();
 }
@@ -56,7 +65,7 @@ class _FolderBrowserState extends State<_FolderBrowser> {
       loading = true;
     });
     try {
-      await storage!.read(key);
+      await storage!.read(key, showMembers: widget.showMembers);
     } catch (e) {
       if (ticket == revision) {
         warning = e is Problem
@@ -189,7 +198,7 @@ class _FolderBrowserState extends State<_FolderBrowser> {
         scope,
         favorites: fav,
         files: widget.pickFile,
-        providerName: widget.config.product['category']['provider'],
+        providerName: widget.config.product['category']?['provider'],
       );
       if (!mounted || ticket != revision) return;
       final result = await showDialog<String>(
@@ -285,7 +294,7 @@ class _FolderBrowserState extends State<_FolderBrowser> {
     final drives = warning != null || (loading && path.isEmpty)
         ? <String, String>{}
         : storage?.titles(scope) ?? config.drives;
-    final provider = config.product['category']['provider'];
+    final provider = config.product['category']?['provider'];
     final root = path.isEmpty;
     final options = root
         ? {for (final id in drives.keys) '/$id': true}
@@ -343,7 +352,10 @@ class _FolderBrowserState extends State<_FolderBrowser> {
                 icon: const Icon(Icons.storage),
                 onPressed: writing ? null : () => open(''),
               ),
-            if (!root && storage?.agent == false && !config.api.demo)
+            if (!root &&
+                !widget.transfer &&
+                storage?.agent == false &&
+                !config.api.demo)
               PopupMenuButton<String>(
                 enabled: !writing && !loading,
                 onSelected: create,
@@ -353,7 +365,13 @@ class _FolderBrowserState extends State<_FolderBrowser> {
                 ],
               ),
           ],
-          title: Text(widget.pickFile ? 'Choose file' : 'Browse folders'),
+          title: Text(
+            widget.transfer
+                ? 'Transfer destination'
+                : widget.pickFile
+                ? 'Choose file'
+                : 'Browse folders',
+          ),
         ),
         body: SafeArea(
           child: Center(
@@ -371,10 +389,17 @@ class _FolderBrowserState extends State<_FolderBrowser> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
-                              Text(
-                                'Run and charge to · ${config.workspace}',
-                                style: strong,
-                              ),
+                              if (widget.transfer)
+                                Text(
+                                  'Transfer from · ${config.workspace}',
+                                  style: strong,
+                                )
+                              else if (!widget.storageOnly &&
+                                  config.product.isNotEmpty)
+                                Text(
+                                  'Run and charge to · ${config.workspace}',
+                                  style: strong,
+                                ),
                               if (storage != null && !storage!.agent)
                                 OutlinedButton.icon(
                                   onPressed: writing ? null : change,
@@ -464,7 +489,13 @@ class _FolderBrowserState extends State<_FolderBrowser> {
                                 storage?.listings[scope]?[key.substring(1)],
                               )
                             : null;
-                        final incompatible = host != null && host != provider;
+                        final incompatible = widget.transfer
+                            ? host != null &&
+                                  host.isNotEmpty &&
+                                  host == widget.sourceProvider
+                            : provider != null &&
+                                  host != null &&
+                                  host != provider;
                         return ListTile(
                           leading: Icon(
                             root
@@ -481,7 +512,10 @@ class _FolderBrowserState extends State<_FolderBrowser> {
                                   [
                                     'Drive ${key.substring(1)}',
                                     ?host,
-                                    if (incompatible) 'Requires $provider',
+                                    if (incompatible)
+                                      widget.transfer
+                                          ? 'Use Copy on this provider'
+                                          : 'Requires $provider',
                                   ].join(' · '),
                                 )
                               : null,
@@ -638,6 +672,38 @@ class _BrowsePathState extends State<_BrowsePath> {
           },
         ),
       const SizedBox(height: 10),
+      if (widget.pickFile &&
+          _validPath(widget.item['path'] ?? '') &&
+          widget.config.storage?.agent != true)
+        OutlinedButton.icon(
+          icon: const Icon(Icons.edit_note),
+          label: const Text('Open text editor'),
+          onPressed: () async {
+            final config = widget.config;
+            final String path = widget.item['path'];
+            final key = config.storage?.scope(path) ?? config.project ?? '';
+            final scope = key.isEmpty ? null : key;
+            try {
+              final file = await config.api.request(
+                'files/retrieve',
+                project: scope,
+                query: {'id': path},
+              );
+              if (!context.mounted || file['id'] != path) return;
+              await _openDocument(
+                context,
+                config.api,
+                scope,
+                config.storage?.label(path) ?? config.workspace,
+                path,
+                () => mounted && !config.api.closed,
+                writable: _edits(file),
+              );
+            } catch (_) {
+              if (context.mounted) notice(context, 'Cannot open this file.');
+            }
+          },
+        ),
       DrivePath(
         widget.item,
         widget.config.storage == null

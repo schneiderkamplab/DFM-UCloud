@@ -7,6 +7,7 @@ import 'package:ucloud_app/embedded_chat.dart';
 import 'package:ucloud_app/chat_engine.dart';
 import 'package:ucloud_app/cloud.dart';
 import 'package:ucloud_app/thresholds.dart';
+import 'package:ucloud_app/observations.dart';
 
 // Opt-in comparison of model decisions with synthetic, non-billable MCP data.
 // The only endpoint used by this test is loopback. Inspect the printed trace
@@ -117,7 +118,13 @@ void main() {
               },
             ],
           },
-          'gpu' => {'samples': 0},
+          'gpu' when id == 'a' && args['jobId'] == '23' => Observations().gpu(
+            id,
+            args['jobId'],
+            DateTime.now(),
+            hours: args['hours'] ?? 1,
+          ),
+          'gpu' => throw const FormatException(),
           _ => {'history': [], 'perUser': 'unavailable'},
         },
         rules: (id, args, active) async => args.isEmpty
@@ -184,6 +191,22 @@ void main() {
           model,
           (payload) async {
             if (++steps > 5) throw const FormatException();
+            // Report the shape of the synthetic tool call for quality grading.
+            // Avoid logging the prompt, tool payloads or model reasoning.
+            for (final m in rows(payload['messages'])) {
+              for (final call in rows(m['tool_calls'])) {
+                final f = call['function'];
+                if (f?['name'] != AgentProjects.inspect) continue;
+                final a = f['arguments'];
+                final fields = (a is String ? jsonDecode(a) : a) as Json;
+                final shape = fields.map(
+                  (key, v) => MapEntry(key, v.runtimeType.toString()),
+                );
+                if (!calls.contains('inspect $shape')) {
+                  calls.add('inspect $shape');
+                }
+              }
+            }
             if (path != '') return local.request(payload);
             final req = await client.postUrl(
               Uri.parse('http://127.0.0.1:11434/v1/chat/completions'),
@@ -205,8 +228,12 @@ void main() {
           },
           () => true,
           (line) {
-            if (line.startsWith('Pending')) calls.add(line);
+            if (line.startsWith('Pending') ||
+                line.contains(AgentProjects.inspect)) {
+              calls.add(line);
+            }
           },
+          embedded: path.isNotEmpty,
         );
         for (final q in set) {
           steps = 0;

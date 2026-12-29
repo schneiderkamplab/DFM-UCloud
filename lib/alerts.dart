@@ -69,6 +69,7 @@ class LiveAlerts {
   final Cloud api;
   final Future<void> Function(int, String) show;
   final void Function(String) report;
+  void Function(Json)? onTask;
   final _seen = <int>{};
   JobFeed? _feed;
   Timer? _timer;
@@ -108,6 +109,9 @@ class LiveAlerts {
         if (!active()) break;
         final batch = decodePacket(raw)?['messages'];
         if (batch is! List) continue;
+        for (final e in batch.whereType<Json>()) {
+          if (e['type'] == 'TASK' && e['task'] is Json) onTask?.call(e['task']);
+        }
         final events = batch
             .whereType<Json>()
             .where((entry) => entry['type'] == 'NOTIFICATION')
@@ -148,26 +152,47 @@ class DeviceAlerts extends ChangeNotifier {
     }
   }
 
+  DateTime? quietUntil;
+  Timer? wakeup;
+  bool get snoozed => quietUntil?.isAfter(DateTime.now()) == true;
+  void armWakeup(DateTime? until) {
+    wakeup?.cancel();
+    quietUntil = until;
+    if (snoozed) {
+      wakeup = Timer(until!.difference(DateTime.now()), () {
+        update(() => quietUntil = null);
+      });
+    }
+  }
+
+  Future<void> snooze(int minutes) async {
+    final until = DateTime.now().add(Duration(minutes: minutes));
+    await prefs.setInt('$key.quietUntil', until.millisecondsSinceEpoch);
+    update(() => armWakeup(until));
+  }
+
   final plugin = FlutterLocalNotificationsPlugin();
   late final alerts = LiveAlerts(
     api,
-    (id, label) => plugin.show(
-      id: id,
-      title: 'UCloud',
-      body: label,
-      notificationDetails: const NotificationDetails(
-        android: AndroidNotificationDetails(
-          'ucloud_events',
-          'UCloud events',
-          importance: Importance.high,
-          priority: Priority.high,
-        ),
-        iOS: DarwinNotificationDetails(),
-        macOS: DarwinNotificationDetails(),
-        linux: LinuxNotificationDetails(),
-        windows: WindowsNotificationDetails(),
-      ),
-    ),
+    (id, label) => snoozed
+        ? Future<void>.value()
+        : plugin.show(
+            id: id,
+            title: 'UCloud',
+            body: label,
+            notificationDetails: const NotificationDetails(
+              android: AndroidNotificationDetails(
+                'ucloud_events',
+                'UCloud events',
+                importance: Importance.high,
+                priority: Priority.high,
+              ),
+              iOS: DarwinNotificationDetails(),
+              macOS: DarwinNotificationDetails(),
+              linux: LinuxNotificationDetails(),
+              windows: WindowsNotificationDetails(),
+            ),
+          ),
     (value) {
       if (mounted) update(() => status = value);
     },
@@ -191,6 +216,10 @@ class DeviceAlerts extends ChangeNotifier {
     }
 
     try {
+      final until = await prefs.getInt('$key.quietUntil');
+      if (until != null && mounted) {
+        armWakeup(DateTime.fromMillisecondsSinceEpoch(until));
+      }
       if (await prefs.getBool(key) == true && mounted) {
         await toggle(true, restore: true);
       }
@@ -203,6 +232,7 @@ class DeviceAlerts extends ChangeNotifier {
   @override
   void dispose() {
     mounted = false;
+    wakeup?.cancel();
     timer?.cancel();
     alerts.stop();
     super.dispose();
@@ -296,8 +326,11 @@ class DeviceAlerts extends ChangeNotifier {
     update(() => status = 'Open Settings → Notifications → UCloud');
   }
 
-  Widget settings(Map<String, String> spaces, int index) =>
-      _AlertSettings(this, spaces, page: index);
+  Widget settings(
+    Map<String, String> spaces,
+    int index, {
+    ValueChanged<Json>? open,
+  }) => _AlertSettings(this, spaces, page: index, open: open);
   Widget tile([Map<String, String> spaces = const {}]) => ListenableBuilder(
     listenable: this,
     builder: (context, _) => ListTile(
@@ -321,7 +354,8 @@ class DeviceAlerts extends ChangeNotifier {
 }
 
 class _AlertSettings extends StatefulWidget {
-  const _AlertSettings(this.device, this.spaces, {this.page});
+  const _AlertSettings(this.device, this.spaces, {this.page, this.open});
+  final ValueChanged<Json>? open;
   final int? page;
   bool get tabs => page != null;
   final Map<String, String> spaces;
@@ -338,6 +372,104 @@ class _AlertSettingsState extends State<_AlertSettings> {
     project: widget.device.api.initialProject,
     query: const {'itemsPerPage': '250'},
   );
+  bool updating = false;
+  Future<void> change(
+    String title,
+    String detail,
+    Future<void> Function(Cloud) operation, {
+    bool mail = false,
+  }) async {
+    final account = widget.device.api;
+    if (updating || account.closed) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text(title),
+        scrollable: true,
+        content: Text('${account.user} · Account-wide\n$detail'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(c),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(c, true),
+            child: const Text('Confirm'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted ||
+        ok != true ||
+        account.closed ||
+        widget.device.api != account ||
+        updating) {
+      return;
+    }
+    setState(() => updating = true);
+    try {
+      await operation(account);
+      if (!mounted || widget.device.api != account) return;
+      if (mail) {
+        await check();
+      } else {
+        setState(() {
+          inbox = fetch();
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Change not confirmed. Refresh before trying again.'),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => updating = false);
+    }
+  }
+
+  void mark(List<int> ids) {
+    if (ids.isEmpty) return;
+    change('Mark as read?', '${ids.length} notifications', (api) async {
+      await api.request(
+        'notifications/read',
+        project: api.initialProject,
+        body: {'ids': ids.join(',')},
+      );
+    });
+  }
+
+  void toggleMail(String key, bool on) {
+    final original = settings?[key];
+    change(
+      on ? 'Enable email?' : 'Disable email?',
+      '${categories[key]} · This also changes live event alerts.',
+      (api) async {
+        final fresh = await widget.device.alerts.settings();
+        if (fresh[key] != original ||
+            api.closed ||
+            !mounted ||
+            api != widget.device.api) {
+          throw Problem('Preferences changed.');
+        }
+        await api.request(
+          'mail/toggleEmailSettings',
+          project: api.initialProject,
+          body: {
+            'items': [
+              {
+                'settings': {...fresh, key: on},
+              },
+            ],
+          },
+        );
+      },
+      mail: true,
+    );
+  }
+
   Widget messages() => FutureBuilder<Json>(
     future: inbox,
     builder: (c, s) {
@@ -345,10 +477,22 @@ class _AlertSettingsState extends State<_AlertSettings> {
       return Column(
         children: [
           OutlinedButton.icon(
-            onPressed: () => setState(() => inbox = fetch()),
+            onPressed: () => setState(() {
+              inbox = fetch();
+            }),
             icon: const Icon(Icons.refresh),
             label: const Text('Refresh inbox'),
           ),
+          if (entries.any((v) => v['id'] is int && v['read'] == false))
+            OutlinedButton(
+              onPressed: updating
+                  ? null
+                  : () => mark([
+                      for (final v in entries)
+                        if (v['id'] is int && v['read'] == false) v['id'],
+                    ]),
+              child: const Text('Mark displayed notifications as read'),
+            ),
           if (s.connectionState != ConnectionState.done)
             const LinearProgressIndicator()
           else if (s.hasError)
@@ -358,6 +502,34 @@ class _AlertSettingsState extends State<_AlertSettings> {
           else
             for (final item in entries)
               ListTile(
+                onTap:
+                    widget.open != null &&
+                        {
+                          'PROJECT_INVITE',
+                          'SHARE_REQUEST',
+                          'NETWORK_RECLAIM_PENDING',
+                          'JOB_STARTED',
+                          'JOB_COMPLETED',
+                          'JOB_EXPIRED',
+                          'JOB_FAILED',
+                          'NEW_GRANT_APPLICATION',
+                          'GRANT_NEW_APPLICATION',
+                          'NEW_GRANT_COMMENT',
+                          'GRANT_NEW_COMMENT',
+                          'COMMENT_GRANT_APPLICATION',
+                          'GRANT_APPLICATION_RESPONSE',
+                          'UPDATED_GRANT_APPLICATION',
+                          'GRANT_APPLICATION_UPDATED',
+                        }.contains(item['type'])
+                    ? () => widget.open!(item)
+                    : null,
+                trailing: item['read'] == false && item['id'] is int
+                    ? IconButton(
+                        tooltip: 'Mark as read',
+                        onPressed: updating ? null : () => mark([item['id']]),
+                        icon: const Icon(Icons.done),
+                      )
+                    : null,
                 leading: Icon(
                   item['read'] == true
                       ? Icons.drafts_outlined
@@ -436,6 +608,52 @@ class _AlertSettingsState extends State<_AlertSettings> {
                         value: d.enabled,
                         onChanged: d.busy ? null : d.toggle,
                       ),
+                      if (d.enabled)
+                        ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: Text(
+                            d.snoozed
+                                ? 'Alerts paused until ${d.quietUntil.toString().split(".").first}'
+                                : 'Pause alerts on this device',
+                          ),
+                          trailing: PopupMenuButton<int>(
+                            tooltip: 'Snooze alerts',
+                            icon: const Icon(
+                              Icons.notifications_paused_outlined,
+                            ),
+                            itemBuilder: (_) => [
+                              if (d.snoozed)
+                                const PopupMenuItem(
+                                  value: 0,
+                                  child: Text('Resume now'),
+                                ),
+                              for (final n in [15, 60, 240])
+                                PopupMenuItem(
+                                  value: n,
+                                  child: Text(
+                                    n < 60
+                                        ? '15 minutes'
+                                        : n == 60
+                                        ? '1 hour'
+                                        : '4 hours',
+                                  ),
+                                ),
+                            ],
+                            onSelected: (n) async {
+                              try {
+                                await d.snooze(n);
+                              } catch (_) {
+                                if (context.mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(
+                                      content: Text('Could not save pause.'),
+                                    ),
+                                  );
+                                }
+                              }
+                            },
+                          ),
+                        ),
                       SettingDetail(
                         'Permission',
                         d.permissionBlocked
@@ -474,14 +692,17 @@ class _AlertSettingsState extends State<_AlertSettings> {
                       if (checking) const LinearProgressIndicator(),
                       if (settings != null)
                         for (final e in categories.entries)
-                          SettingDetail(
-                            e.value,
-                            settings![e.key] == true
-                                ? 'On'
-                                : settings![e.key] == false
-                                ? 'Off'
-                                : 'Not reported',
-                          ),
+                          if (settings![e.key] is bool)
+                            SwitchListTile(
+                              contentPadding: EdgeInsets.zero,
+                              title: Text(e.value),
+                              value: settings![e.key],
+                              onChanged: checking || updating
+                                  ? null
+                                  : (on) => toggleMail(e.key, on),
+                            )
+                          else
+                            SettingDetail(e.value, 'Not reported'),
                       OutlinedButton(
                         onPressed: checking ? null : check,
                         child: Text(

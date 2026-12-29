@@ -5,6 +5,7 @@ extension _Navigation on _HomeState {
     VoidCallback closeMenu, {
     bool keepHub = false,
     bool forJobs = false,
+    bool keepSection = false,
   }) async {
     if (panelBusy) return;
     const all = ':all-workspaces:';
@@ -40,6 +41,13 @@ extension _Navigation on _HomeState {
     if (name == null) return;
     closeMenu();
     final previous = hub;
+    if (keepSection) {
+      final destination = _views.putIfAbsent(
+        id.isEmpty ? null : id,
+        _WorkspaceView.new,
+      );
+      destination.sections[tab] = section;
+    }
     if (forJobs) {
       final v = _views.putIfAbsent(id.isEmpty ? null : id, _WorkspaceView.new);
       v.sections[1] = section;

@@ -102,6 +102,65 @@ class _Cloud extends Cloud {
 }
 
 void main() {
+  for (final repeated in [false, true]) {
+    test(
+      'Invalid aggregate selection stays closed, repeat $repeated',
+      () async {
+        final seen = <String>[];
+        final router = AgentProjects(
+          const {'a': 'Lab', 'b': 'Second'},
+          read: (id, _) async {
+            seen.add(id);
+            return AgentView(id, true, [], [], DateTime.utc(2026));
+          },
+          availability: (_, _) async => {},
+          machines: (_) async => [],
+          create: (_) => AgentJobs(),
+        );
+        int steps = 0;
+        final chat = ChatEngine(
+          router,
+          'scripted',
+          (payload) async {
+            steps++;
+            if (steps == 2) {
+              expect(seen, isEmpty);
+              expect(
+                rows(payload['messages']).last['content'],
+                contains('ucloud_projects'),
+              );
+            }
+            if (steps > 2) return response('Done');
+            return response('', [
+              tool(AgentProjects.counts, {
+                'projectIds': steps == 1 || repeated ? [] : ['b'],
+              }),
+            ]);
+          },
+          () => true,
+          (_) {},
+          embedded: true,
+        );
+        final result = chat.send('Count the jobs in Second.');
+        if (repeated) {
+          await expectLater(
+            result,
+            throwsA(
+              isA<Problem>().having(
+                (e) => e.text,
+                'reason',
+                contains('repeated'),
+              ),
+            ),
+          );
+          expect(seen, isEmpty);
+        } else {
+          expect(await result, 'Done');
+          expect(seen, ['b']);
+        }
+      },
+    );
+  }
   test(
     'Local cards retain scoped job names without expanding basic model access',
     () async {
@@ -526,6 +585,54 @@ void main() {
       );
     },
   );
+  for (final mode in [
+    'cancel',
+    'session ended',
+    'identity changed',
+    'too long',
+  ]) {
+    testWidgets('Assistant handoff leaves no draft after $mode', (t) async {
+      final api = Preview();
+      await t.pumpWidget(
+        MaterialApp(
+          home: AssistantChat(
+            api,
+            {'a': 'Lab'},
+            'a',
+            null,
+            (_, _, _) => fail('A draft must not submit'),
+            draft: 'Selected fixture excerpt',
+          ),
+        ),
+      );
+      await t.pumpAndSettle();
+      expect(find.text('Selected fixture excerpt'), findsOneWidget);
+      expect(
+        find.text('Only this excerpt moves. No automatic send.'),
+        findsOneWidget,
+      );
+      if (mode == 'identity changed') api.user = 'another';
+      if (mode == 'session ended') api.closed = true;
+      if (mode == 'too long') {
+        await t.enterText(
+          find.descendant(
+            of: find.byType(AlertDialog),
+            matching: find.byType(TextField),
+          ),
+          'Selected fixture excerpt${"x" * 16000}',
+        );
+        await t.pumpAndSettle();
+      }
+      await t.tap(find.text(mode == 'cancel' ? 'Cancel' : 'Use draft'));
+      await t.pumpAndSettle();
+      expect(find.textContaining('Selected fixture excerpt'), findsNothing);
+      if (mode == 'too long') {
+        expect(find.textContaining('exceeds 16,000'), findsOneWidget);
+      }
+      expect(api.jobs, isEmpty);
+      await t.pumpWidget(const SizedBox());
+    });
+  }
   testWidgets('Agent grants check role in the target project', (t) async {
     final api = Preview();
     late AgentProjects router;

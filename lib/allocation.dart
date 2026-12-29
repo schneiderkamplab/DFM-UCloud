@@ -2,6 +2,7 @@
 /// sharing a balance. No assumption that the remainder is spendable.
 class Allocation {
   final num? usage, quota;
+  final num? localUsage, totalUsage, maxUsable, totalAllocated;
   final String unit;
   final String name, provider, type;
   final DateTime? nextExpiry;
@@ -15,7 +16,39 @@ class Allocation {
     this.type,
     this.free,
     this.nextExpiry,
+    this.localUsage,
+    this.totalUsage,
+    this.maxUsable,
+    this.totalAllocated,
   );
+  num? get bytesPerUnit => const {
+    'B': 1,
+    'bytes': 1,
+    'MB': 1e6,
+    'GB': 1e9,
+    'TB': 1e12,
+    'MiB': 1048576,
+    'GiB': 1073741824,
+    'TiB': 1099511627776,
+  }[unit];
+  // The provider may restrict spend below the apparent quota remainder.
+  // Never interpret GB-days, credits or compute units as bytes.
+  int? get availableBytes {
+    final scale = bytesPerUnit;
+    if (type != 'STORAGE' || free || scale == null) return null;
+    final limits = [
+      if (!unknown && usage! >= 0) quota! - usage!,
+      if (maxUsable != null && maxUsable! >= 0) maxUsable!,
+    ];
+    if (limits.isEmpty) return null;
+    final remaining = limits.reduce((a, b) => a < b ? a : b) * scale;
+    return !remaining.isFinite
+        ? null
+        : remaining <= 0
+        ? 0
+        : remaining.floor();
+  }
+
   bool get nearLimit => !free && (fraction ?? 0) >= .9;
   bool get unknown => !free && (usage == null || quota == null || quota! < 0);
   double get priority =>
@@ -31,7 +64,9 @@ class Allocation {
     final expiries = <int>[
       for (final entry in wallet['allocationGroups'] as List? ?? const [])
         for (final a in entry['group']?['allocations'] as List? ?? const [])
-          if (a['endDate'] is int &&
+          if (a['retired'] != true &&
+              a['quota'] != 0 &&
+              a['endDate'] is int &&
               a['endDate'] > now &&
               (a['startDate'] ?? 0) <= now)
             a['endDate'],
@@ -47,12 +82,18 @@ class Allocation {
       expiries.isEmpty
           ? null
           : DateTime.fromMillisecondsSinceEpoch(expiries.first),
+      convert(wallet['localUsage']),
+      convert(wallet['totalUsage']),
+      convert(wallet['maxUsable']),
+      convert(wallet['totalAllocated']),
     );
   }
   double? get fraction =>
       usage == null || quota == null || quota! <= 0 ? null : usage! / quota!;
   String get description => '${format(usage)} / ${format(quota)} $unit';
-  static String format(num? n) {
+  static String decimal = '.';
+  static String format(num? n) => _format(n).replaceFirst('.', decimal);
+  static String _format(num? n) {
     if (n == null) return '—';
     if (n != 0 && n.abs() < 0.01) return n.toStringAsPrecision(2);
     final parts = n.toStringAsFixed(2).split('.');
@@ -74,6 +115,7 @@ class AccountingScale {
   factory AccountingScale.from(Map<String, dynamic>? category) {
     final meta = category?['accountingUnit'];
     final period = switch (category?['accountingFrequency']) {
+      'PERIODIC_SECOND' => 1 / 60,
       'PERIODIC_MINUTE' => 1,
       'PERIODIC_HOUR' => 60,
       'PERIODIC_DAY' => 1440,
@@ -102,6 +144,38 @@ class AccountingScale {
   }
 }
 
+bool sameLaunchTerms(Map<String, dynamic> before, Map<String, dynamic> after) {
+  for (final field in [
+    'price',
+    'cpu',
+    'gpu',
+    'memoryInGigs',
+    'cpuModel',
+    'gpuModel',
+    'memoryModel',
+  ]) {
+    if (before[field] != after[field]) return false;
+  }
+  for (final field in ['numerator', 'denominator']) {
+    if (before['fraction']?[field] != after['fraction']?[field]) return false;
+  }
+  final a = before['category'], b = after['category'];
+  for (final field in ['freeToUse', 'accountingFrequency', 'accountingModel']) {
+    if (a[field] != b[field]) return false;
+  }
+  for (final field in [
+    'name',
+    'namePlural',
+    'floatingPoint',
+    'displayFrequencySuffix',
+  ]) {
+    if (a['accountingUnit']?[field] != b['accountingUnit']?[field]) {
+      return false;
+    }
+  }
+  return true;
+}
+
 /// Only estimate when the catalogue supplies a price and billing period.
 String launchImpact(
   Map<String, dynamic> product,
@@ -120,7 +194,13 @@ String launchImpact(
   final balance = wallet == null || wallet.unknown
       ? 'Balance unavailable'
       : '${Allocation.format(wallet.quota! - wallet.usage!)} ${wallet.unit} remaining';
-  return '${estimate ?? "Cost unavailable"} · $balance';
+  final expiry = wallet?.nextExpiry;
+  final warn =
+      expiry != null &&
+          !expiry.isAfter(DateTime.now().add(Duration(seconds: seconds)))
+      ? ' · An allocation expires by ${expiry.toLocal().toString().substring(0, 16)} during the requested runtime if started now.'
+      : '';
+  return '${estimate ?? "Cost unavailable"} · $balance$warn';
 }
 
 num? estimatedCost(Map<String, dynamic> product, int nodes, int seconds) {
@@ -131,6 +211,7 @@ num? estimatedCost(Map<String, dynamic> product, int nodes, int seconds) {
   final numerator = fraction?['numerator'] ?? 1,
       denominator = fraction?['denominator'] ?? 1;
   final period = switch (category['accountingFrequency']) {
+    'PERIODIC_SECOND' => 1,
     'PERIODIC_MINUTE' => 60,
     'PERIODIC_HOUR' => 3600,
     'PERIODIC_DAY' => 86400,

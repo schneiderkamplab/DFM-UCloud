@@ -4,6 +4,14 @@ Independent Flutter client for cloud.sdu.dk. Start with the [wiki](wiki/index.md
 
 Use Flutter 3.47.5, Xcode and CocoaPods on Mac. Run `bash tool/prepare_ssh.sh` to prepare the pinned SwiftNIO SSH dependency on Apple platforms, then `flutter pub get`, `flutter test`, then `flutter run -d macos`. Choose **Explore offline demo** for simulated workspaces and telemetry. Production submissions consume real allocations. Closing the client does not stop jobs.
 
+## Local 3.1.0 review
+
+Start with the [review questions](REVIEW-3.1.md#where-to-start-the-review) and [working tree checklist](TODO.md#implementation-310) for implemented workflows and remaining gaps. See the [AI comparison](AI-COMPARISON.md) for the differences between Workspace chat and Assistant. Publication is on hold for review.
+
+Use **Quick find** in the sidebar or press **Ctrl/Cmd-K**. Use ↑ and ↓ to choose a match and Enter to open it. Under **Drives**, open a file’s action menu to preview or edit it. Use **Copy to folder** within a provider or **Transfer to provider** to copy a folder between providers. Under **Jobs**, open the launch editor to import job parameters. Under **Resources → AI**, use **Workspace chat** for provider conversations. The personal **Assistant** can receive a reviewed draft without sending it automatically.
+
+For synthetic checks of folder transfers, model comparison, recovery after a disconnected message, resource price changes and file permissions, run `flutter test --no-pub -d macos integration_test/review_310_test.dart`. The test uses an in-memory workspace. No account is needed.
+
 ## Token sign-in
 
 After browser sign-in, choose **Access → Connect devices → Send → Workspace access** and review the workspaces and expiry. Confirming creates one revocable API token per selected workspace and lets you [show a single QR](wiki/sign-in.md#connect-another-device). Keep it private. Anyone who captures it can use the tokens.

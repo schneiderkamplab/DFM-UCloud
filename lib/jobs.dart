@@ -76,6 +76,7 @@ extension _WorkspaceJobs on _HomeState {
           ))
             (s, j),
     ];
+    filterSort(active);
     bool running(_Run r) => r.$2['status']['state'] == 'RUNNING';
     final matches = active
         .where(
@@ -157,6 +158,33 @@ extension _WorkspaceJobs on _HomeState {
                 jobCount(v, partial),
             ],
           ),
+          Wrap(
+            spacing: 8,
+            children: [
+              OutlinedButton.icon(
+                onPressed: () => filterActive([
+                  for (final s in sources)
+                    for (final j in [...s.running, ...s.waiting]) (s, j),
+                ]),
+                icon: const Icon(Icons.tune),
+                label: Text(
+                  jobSelection == _initialSelection
+                      ? 'Filters & sort'
+                      : _describe([
+                          jobSelection.owner,
+                          if (jobSelection.days > 0) '${jobSelection.days}d',
+                          jobSelection.order,
+                        ]),
+                ),
+              ),
+              if (matches.length > 1)
+                OutlinedButton.icon(
+                  onPressed: busy ? null : () => reviewSelection(matches),
+                  icon: const Icon(Icons.checklist),
+                  label: const Text('Select jobs'),
+                ),
+            ],
+          ),
           if (missed.isNotEmpty)
             SettingNotice(
               'Incomplete job lists · ${missed.join(", ")}',
@@ -193,10 +221,13 @@ extension _WorkspaceJobs on _HomeState {
             ),
           if (matches.isEmpty &&
               !loading &&
-              (query.isNotEmpty || jobFilter != null))
+              (query.isNotEmpty ||
+                  jobFilter != null ||
+                  jobSelection != _initialSelection))
             TextButton(
               onPressed: () => updateHome(() {
                 jobFilter = null;
+                jobSelection = _initialSelection;
                 localSearch.clear();
               }),
               child: const Text('Clear all filters'),

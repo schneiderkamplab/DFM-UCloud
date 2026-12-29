@@ -54,6 +54,126 @@ class RequestClient {
     _requests.clear();
   }
 
+  /// Keep large files off the method channel and out of the Dart heap.
+  /// The caller owns the temporary file and must remove it after export.
+  Future<File> temporaryDownload(
+    Uri url,
+    void Function(int, int) progress,
+  ) async {
+    if (_closed ||
+        url.scheme != 'https' ||
+        url.host.isEmpty ||
+        url.userInfo.isNotEmpty ||
+        url.hasFragment) {
+      throw const HttpException('Invalid download');
+    }
+    if (appleTransport) {
+      final call = AppleCall();
+      _requests.add(call);
+      try {
+        final path = await call.send('downloadFile', {'url': url.toString()});
+        if (path is! String) throw const HttpException('Download interrupted');
+        return File(path);
+      } finally {
+        _requests.remove(call);
+        call.close(cancel: false);
+      }
+    }
+    final request = await _client!.getUrl(url);
+    request.followRedirects = false;
+    final response = await request.close();
+    if (response.statusCode != 200) {
+      throw const HttpException('File unavailable');
+    }
+    final folder = await Directory.systemTemp.createTemp('ucloud-');
+    final output = File('${folder.path}/download');
+    int received = 0;
+    try {
+      final sink = output.openWrite();
+      try {
+        await sink.addStream(
+          response.timeout(const Duration(seconds: 60)).map((bytes) {
+            if (_closed) throw const HttpException('Download interrupted');
+            received += bytes.length;
+            progress(received, response.contentLength);
+            return bytes;
+          }),
+        );
+      } finally {
+        await sink.close();
+      }
+      if (response.compressionState !=
+              HttpClientResponseCompressionState.decompressed &&
+          response.contentLength >= 0 &&
+          received != response.contentLength) {
+        throw const HttpException('Incomplete file');
+      }
+      return output;
+    } catch (_) {
+      await folder.delete(recursive: true);
+      rethrow;
+    }
+  }
+
+  Future<List<int>> download(
+    Uri uri,
+    int limit, {
+    String? playgroundTicket,
+  }) async {
+    if (playgroundTicket != null &&
+        (!uri.path.endsWith('/inference/playground/images') ||
+            playgroundTicket.contains(RegExp(r'[\r\n]')))) {
+      throw const HttpException('Invalid image destination');
+    }
+    if (_closed ||
+        uri.scheme != 'https' ||
+        uri.host.isEmpty ||
+        uri.userInfo.isNotEmpty ||
+        limit < 1 ||
+        limit > 8388608) {
+      throw const HttpException('Invalid download');
+    }
+    final client = _client;
+    if (client != null) {
+      final request = await client.getUrl(uri);
+      if (playgroundTicket != null) {
+        request.headers.set(
+          HttpHeaders.authorizationHeader,
+          "Bearer $playgroundTicket",
+        );
+      }
+      request.followRedirects = false;
+      final response = await request.close();
+      if (response.statusCode != 200 || response.contentLength > limit) {
+        throw const HttpException('Download unavailable or too large');
+      }
+      final result = <int>[];
+      await for (final chunk in response) {
+        if (result.length + chunk.length > limit) {
+          throw const HttpException('Too large');
+        }
+        result.addAll(chunk);
+      }
+      return result;
+    }
+    final call = AppleCall();
+    _requests.add(call);
+    try {
+      final result = await call.send('download', {
+        'url': uri.toString(),
+        'limit': limit,
+        'ticket': ?playgroundTicket,
+      });
+      if (result is! List || result.first != 200) {
+        throw const HttpException('Download unavailable');
+      }
+      return base64Decode(result.last);
+    } finally {
+      _requests.remove(call);
+      call.close(cancel: false);
+    }
+  }
+
   Future<int> upload(
     Uri uri,
     Map<String, String> headers,

@@ -58,6 +58,7 @@ class JobView extends StatefulWidget {
   final Cloud api;
   final String? project;
   final Json job;
+  final ValueChanged<String>? ask;
   final ValueChanged<bool>? paneClose;
   final ValueChanged<String>? onSubmitted;
   final JobConnections connections;
@@ -69,6 +70,7 @@ class JobView extends StatefulWidget {
     this.connections,
     this.title, {
     this.paneClose,
+    this.ask,
     this.onSubmitted,
     super.key,
   });
@@ -81,6 +83,92 @@ class _JobViewState extends State<JobView> {
   Timer? timer, ageTimer;
   Metrics metrics = Metrics();
   int? adjustedExpiry;
+  String? renamed;
+  bool renaming = false;
+  Future<void> renameJob() async {
+    final original = id, scope = widget.project;
+    final value = await _input(
+      context,
+      'Rename job',
+      'Job name',
+      initial: renamed ?? jobName(widget.job),
+    );
+    if (!mounted ||
+        value == null ||
+        id != original ||
+        renaming ||
+        value == (renamed ?? jobName(widget.job))) {
+      return;
+    }
+    if (!await confirm(
+          context,
+          'Rename job #$original',
+          '${widget.title} · $value',
+        ) ||
+        !mounted ||
+        id != original ||
+        widget.api.closed) {
+      return;
+    }
+    setState(() => renaming = true);
+    try {
+      final fresh = await _readJobSource(
+        widget.api,
+        scope,
+        original,
+        rerun: false,
+        checkScope: true,
+      );
+      if (!mounted ||
+          id != original ||
+          !_edits(fresh) ||
+          fresh['specification']?['name'] !=
+              (renamed ?? widget.job['specification']?['name'])) {
+        throw Problem('Job or access changed. Refresh first.');
+      }
+      await widget.api.bulk('jobs/rename', scope, {
+        'id': original,
+        'newTitle': value,
+      });
+      if (mounted && id == original) setState(() => renamed = value);
+    } catch (e) {
+      if (mounted) notice(context, message(e));
+    } finally {
+      if (mounted) setState(() => renaming = false);
+    }
+  }
+
+  late String? outputPath = widget.job['output']?['outputFolder'];
+  Future<void> browseOutput() {
+    final folder = outputPath;
+    return _browseOutput(
+      context,
+      widget.api,
+      widget.project,
+      widget.title,
+      folder,
+      () => folder == outputPath,
+    );
+  }
+
+  final timeline = <(int, String), String>{};
+  void recordEvents(dynamic list) {
+    if (list is! List) return;
+    for (final e in list.whereType<Json>()) {
+      final t = e['timestamp'], state = e['state'];
+      if (e['outputFolder'] case final String folder) {
+        if (_validPath(folder)) outputPath = folder;
+      }
+      if (t is! int || state is! String || t < 0 || t > 8640000000000000) {
+        continue;
+      }
+      timeline[(t, state)] = DateTime.fromMillisecondsSinceEpoch(t)
+          .toLocal()
+          .toString();
+      if (timeline.length > 500) timeline.remove(timeline.keys.first);
+    }
+  }
+
   String get id => widget.job['id'];
   String get state => metrics.state ?? widget.job['status']['state'];
   int page = 0;
@@ -90,6 +178,7 @@ class _JobViewState extends State<JobView> {
   @override
   void initState() {
     super.initState();
+    recordEvents(widget.job["updates"]);
     if (!widget.api.demo) {
       ageTimer = Timer.periodic(const Duration(seconds: 10), (_) {
         if (mounted && metrics.samples.isNotEmpty) setState(() {});
@@ -161,8 +250,12 @@ class _JobViewState extends State<JobView> {
 
           if (uptime.elapsed >= const Duration(seconds: 30)) retries = 0;
           if (payload['initialJob'] is Json) {
+            outputPath =
+                payload['initialJob']['output']?['outputFolder'] ?? outputPath;
+            recordEvents(payload['initialJob']['updates']);
             widget.connections.updates(payload['initialJob']['updates']);
           }
+          recordEvents(payload['updates']);
           widget.connections.updates(payload['updates']);
           metrics.receive(payload, rank);
           if (metrics.samples.isNotEmpty && payload['log'] != null) {
@@ -248,6 +341,54 @@ class _JobViewState extends State<JobView> {
           currentConnections,
           detail: true,
           rank: rank,
+        ),
+      if (running && !widget.api.demo) ...[
+        if (_jobInterface(widget.job, 'terminal'))
+          OutlinedButton.icon(
+            icon: const Icon(Icons.terminal),
+            label: const Text('Provider terminal'),
+            onPressed: () => _openInteractive(
+              context,
+              widget.api,
+              widget.project,
+              widget.title,
+              () => currentConnections() != null,
+              job: id,
+              rank: rank,
+            ),
+          ),
+        for (final v in widget.connections.desktops.where(
+          (v) => v.rank == rank,
+        ))
+          OutlinedButton.icon(
+            icon: const Icon(Icons.desktop_windows),
+            label: Text(v.target ?? 'Remote desktop'),
+            onPressed: () => _openInteractive(
+              context,
+              widget.api,
+              widget.project,
+              widget.title,
+              () => currentConnections()?.desktops.contains(v) == true,
+              job: id,
+              rank: v.rank,
+              target: v.target,
+              desktop: true,
+            ),
+          ),
+      ],
+      if (widget.ask != null)
+        OutlinedButton.icon(
+          icon: const Icon(Icons.chat_outlined),
+          label: const Text('Ask Assistant'),
+          onPressed: () => widget.ask!(
+            'Explain this job in ${widget.title}.\n${renamed ?? jobName(widget.job)} · #$id · $state\n${machineLabel(widget.job)}',
+          ),
+        ),
+      if (_edits(widget.job))
+        OutlinedButton.icon(
+          onPressed: renaming ? null : renameJob,
+          icon: const Icon(Icons.edit_outlined),
+          label: const Text('Rename job'),
         ),
       if (running)
         OutlinedButton(
@@ -392,7 +533,10 @@ class _JobViewState extends State<JobView> {
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(jobName(widget.job), overflow: TextOverflow.ellipsis),
+            Text(
+              renamed ?? jobName(widget.job),
+              overflow: TextOverflow.ellipsis,
+            ),
             Text(
               '${widget.title} · #$id',
               style: small,
@@ -401,6 +545,12 @@ class _JobViewState extends State<JobView> {
           ],
         ),
         actions: [
+          IconButton(
+            tooltip: 'Copy job link',
+            icon: const Icon(Icons.link),
+            onPressed: () =>
+                copyWorkspaceLink(context, widget.api, Destination.job, id),
+          ),
           Container(
             margin: const EdgeInsets.only(right: 12),
             decoration: BoxDecoration(
@@ -475,9 +625,52 @@ class _JobViewState extends State<JobView> {
                     index: queued ? 0 : page,
                     sizing: StackFit.expand,
                     children: [
-                      content(0, [summary]),
+                      content(0, [
+                        summary,
+                        if (ArchiveTarget.fromSpec(widget.job['specification'])
+                            case final target?)
+                          target.card(
+                            context,
+                            widget.api,
+                            widget.project,
+                            widget.title,
+                            state,
+                          ),
+                        if (timeline.isNotEmpty)
+                          ExpansionTile(
+                            title: const Text('Provider status history'),
+                            subtitle: const Text(
+                              'Up to 500 reported state changes · local time',
+                            ),
+                            children: [
+                              for (final k
+                                  in (timeline.keys.toList()
+                                    ..sort((a, b) => b.$1.compareTo(a.$1))))
+                                ListTile(
+                                  title: Text(k.$2),
+                                  subtitle: Text(timeline[k]!),
+                                ),
+                            ],
+                          ),
+                      ]),
                       if (!queued)
                         content(1, [
+                          if (Observations.of(widget.api)
+                              .history(widget.project, id, rank)
+                              .isNotEmpty)
+                            ExpansionTile(
+                              title: const Text('Local history'),
+                              subtitle: Text(
+                                'Rank $rank · Up to one hour observed during this sign-in',
+                              ),
+                              children: [
+                                TelemetryCharts(
+                                  Observations.of(widget.api)
+                                      .history(widget.project, id, rank),
+                                  key: ValueKey(('history', id, rank)),
+                                ),
+                              ],
+                            ),
                           Row(
                             children: [
                               Expanded(
@@ -520,6 +713,23 @@ class _JobViewState extends State<JobView> {
                         ]),
                       if (!queued)
                         content(2, [
+                          if (outputPath != null && _validPath(outputPath!))
+                            ListTile(
+                              leading: const Icon(Icons.folder_open),
+                              title: const Text('Browse output files'),
+                              subtitle: Text(outputPath!),
+                              onTap: browseOutput,
+                              trailing: IconButton(
+                                tooltip: 'Copy output folder link',
+                                icon: const Icon(Icons.link),
+                                onPressed: () => copyWorkspaceLink(
+                                  context,
+                                  widget.api,
+                                  Destination.folder,
+                                  outputPath!,
+                                ),
+                              ),
+                            ),
                           Container(
                             width: double.infinity,
                             color: const Color(0xff122841),

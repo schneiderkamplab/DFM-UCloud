@@ -37,16 +37,7 @@ enum Metric {
     if (a.free || a.unknown || a.quota! <= 0 || a.usage! < 0) return null;
     final left = a.quota! - a.usage!;
     if (this != storageGB) return 100 * left / a.quota!;
-    final scale = const {
-      'B': 1,
-      'bytes': 1,
-      'MB': 1e6,
-      'GB': 1e9,
-      'TB': 1e12,
-      'MiB': 1048576,
-      'GiB': 1073741824,
-      'TiB': 1099511627776,
-    }[a.unit];
+    final scale = a.bytesPerUnit;
     return scale == null ? null : left * scale / 1e9;
   }
 }

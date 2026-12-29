@@ -1,19 +1,21 @@
 import 'dart:convert';
 
 import 'cloud.dart';
+import 'job_inputs.dart';
 
 Future<List<Json>> catalogMatches(
   Cloud api,
   String? project,
-  String query,
-) async {
+  String query, {
+  Map<String, String> discovery = const {},
+}) async {
   final parts = query.trim().split(':');
   final explicit = parts.length == 2;
   if (parts.length > 2 || parts.any((s) => s.trim().isEmpty)) {
     throw Problem('Use app-name or app-name:version.');
   }
   Object? failure;
-  if (!parts.first.contains(' ')) {
+  if (discovery.isEmpty && !parts.first.contains(' ')) {
     try {
       final exact = await api.request(
         'hpc/apps/byNameAndVersion',
@@ -30,7 +32,7 @@ Future<List<Json>> catalogMatches(
       failure = e;
     }
   }
-  if (explicit) {
+  if (explicit && discovery.isEmpty) {
     throw Problem(
       'Could not resolve $query in this workspace. Check the version and permissions.',
     );
@@ -38,9 +40,16 @@ Future<List<Json>> catalogMatches(
   final page = await api.request(
     'hpc/apps/search',
     project: project,
-    body: {'query': query.trim(), 'itemsPerPage': 50},
+    body: {'query': parts.first.trim(), 'itemsPerPage': 50, ...discovery},
   );
   final matches = rows(page['items']);
+  if (explicit) {
+    matches.removeWhere(
+      (m) =>
+          m['metadata']?['name'] != parts.first ||
+          m['metadata']?['version'] != parts.last,
+    );
+  }
   if (matches.isEmpty && failure != null && failure is! Problem) throw failure;
   return matches;
 }
@@ -131,9 +140,15 @@ Json parseParameters(String text) {
 }
 
 class JobOptions {
+  // Review only. Never include receipts in job parameters, presets or clones.
+  final createdResources = <String>[];
+  String get creationNotice => createdResources.isEmpty
+      ? ''
+      : 'Created separately · ${createdResources.join(", ")}. Discarding the job draft keeps these resources. Charges may continue.';
   final Json values;
   final List<Json> resources;
   List<Json> common = [];
+  String applicationName = '';
   Json byProvider = {};
   String warning = '';
   JobOptions([CloneDraft? draft])
@@ -142,6 +157,7 @@ class JobOptions {
 
   Future<void> load(Cloud api, String? project, Json app) async {
     final meta = app['metadata'];
+    applicationName = meta['name'] ?? '';
     final ref = <String, dynamic>{
       'name': meta['name'],
       'version': meta['version'],
@@ -196,6 +212,13 @@ class JobOptions {
     return {
       for (final key in values.keys)
         key: {'name': key, 'type': values[key]['type'], 'optional': true},
+      for (final entry in values.entries)
+        if (entry.value['type'] == 'workflow')
+          for (final field in rows(entry.value['specification']?['inputs']))
+            if (field['name'] is String &&
+                field['type'] != 'workflow' &&
+                field['type'] != 'readme')
+              field['name']: field,
       for (final def in [...common, ...rows(byProvider[provider])])
         if (def['name'] is String && def['type'] != 'readme') def['name']: def,
     };
@@ -211,7 +234,23 @@ class JobOptions {
     return text.isEmpty ? 'Option' : text[0].toUpperCase() + text.substring(1);
   }
 
+  static const bindings = {
+    'private_network': 'private-networks',
+    'ucloud_network': 'private-networks',
+    'network_ip': 'networkips',
+    'ingress': 'ingresses',
+    'peer': 'jobs',
+    'license_server': 'licenses',
+  };
   static const supported = {
+    'private_network',
+    'ucloud_network',
+    'modules',
+    'workflow',
+    'network_ip',
+    'peer',
+    'license_server',
+    'ingress',
     'integer',
     'floating_point',
     'text',
@@ -224,7 +263,31 @@ class JobOptions {
   };
   static Json initial(Json def) {
     final type = def['type'];
+    if (bindings.containsKey(type)) {
+      return type == 'peer'
+          ? {'type': 'peer', 'jobId': '', 'hostname': ''}
+          : {'type': type == 'network_ip' ? 'network' : type, 'id': ''};
+    }
     final raw = def['defaultValue'];
+    if (type == 'modules') {
+      return {
+        'type': type,
+        'modules': [
+          if (raw is List)
+            ...raw
+          else if (raw is Map && raw['modules'] is List)
+            ...raw['modules'],
+        ],
+      };
+    }
+    if (type == 'workflow') {
+      return {
+        'type': type,
+        'specification': raw is Json
+            ? Json.of(raw['specification'] is Json ? raw['specification'] : raw)
+            : <String, dynamic>{'inputs': <Json>[], 'language': 'JINJA2'},
+      };
+    }
     final value = raw is Map ? raw['value'] ?? raw['path'] : raw;
     if ({'file', 'input_file', 'input_directory'}.contains(type)) {
       return {'type': 'file', 'path': value ?? '', 'readOnly': false};
@@ -244,7 +307,10 @@ class JobOptions {
     );
     for (final e in inputs.entries) {
       final def = defs[e.key], v = e.value;
-      if (def == null || !supported.contains(def['type'])) {
+      if (def == null ||
+          bindings.containsKey(def['type']) ||
+          {'workflow', 'modules'}.contains(def['type']) ||
+          !supported.contains(def['type'])) {
         throw Problem(
           'Unknown or unsupported input ${e.key}. Check the app version and machine.',
         );
@@ -278,6 +344,45 @@ class JobOptions {
         );
       }
       final item = Json.from(values[name] ?? initial(def));
+      if (bindings.containsKey(def['type'])) {
+        final peer = def['type'] == 'peer';
+        final id = item[peer ? 'jobId' : 'id'];
+        if (item['type'] != initial(def)['type'] ||
+            id is! String ||
+            id.trim().isEmpty) {
+          throw Problem('Select $title.');
+        }
+        if (peer &&
+            (item['hostname'] is! String ||
+                !RegExp(r'^[A-Za-z0-9][A-Za-z0-9.-]{0,62}$')
+                    .hasMatch(item['hostname']))) {
+          throw Problem('Check hostname for $title.');
+        }
+      }
+      if (def['type'] == 'modules') {
+        if (item['type'] != 'modules' || item['modules'] is! List) {
+          throw Problem('Check the selected modules.');
+        }
+        item['modules'] = moduleOrder(
+          rows(def['supportedModules']),
+          List<String>.from(item['modules']),
+        );
+      }
+      if (def['type'] == 'workflow') {
+        final spec = item['specification'];
+        if (item['type'] != 'workflow' ||
+            spec is! Json ||
+            spec['inputs'] is! List ||
+            spec['language'] != 'JINJA2' ||
+            (spec['applicationName'] ?? applicationName) != applicationName) {
+          throw Problem('Select a matching workflow for $title.');
+        }
+        if ((spec['init'] ?? '').toString().trim().isEmpty &&
+            (spec['job'] ?? '').toString().trim().isEmpty) {
+          throw Problem('Enter a script for $title.');
+        }
+        item['specification'] = {...spec, 'applicationName': applicationName};
+      }
       final raw = item['value'];
       if (item['type'] == 'file') checkPath(item, title);
       if ({'integer', 'floating_point'}.contains(item['type'])) {

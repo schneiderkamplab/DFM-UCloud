@@ -362,6 +362,13 @@ class PlatformCloud extends Cloud {
   Future<JobFeed> notifications() async =>
       _notifications(_credential(initialProject));
   @override
+  Future<JobFeed> searchFiles(
+    String? project,
+    String folder,
+    String query,
+    bool hidden,
+  ) async => _searchFeed(null, folder, query, hidden, _credential(project));
+  @override
   Future<JobFeed> follow(String? project, String id) async {
     final secret = _credential(project);
     return _connect(null, id, secret);

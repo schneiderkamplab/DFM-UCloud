@@ -2,11 +2,23 @@ part of 'main.dart';
 
 class _DriveMemory {
   int syncTab = 0;
-  String path = '', sort = 'Name', trash = '', upload = '';
+  String sort = 'Name', trash = '', upload = '';
+  final folders = <String>[''];
+  int currentFolder = 0;
+  String get path => folders[currentFolder];
+  set path(String value) => folders[currentFolder] = value;
   bool? showMembers;
   String driveSort = 'Name';
   bool hidden = false, outgoing = false, cancel = false;
   final recent = <String>[];
+  _UploadBatch? queue;
+}
+
+class _FileClipboard {
+  String? project;
+  String? account;
+  final paths = <String>[];
+  bool cut = false;
 }
 
 bool _validName(String name) =>
@@ -63,11 +75,22 @@ class _Drives extends StatefulWidget {
 
 class _DrivesState extends State<_Drives> {
   _HomeState get home => widget.home;
+  _FileClipboard get clip => home.fileClipboard;
+  String? get sourceName => clip.account == api.user
+      ? home.accountSpaces[clip.project ?? personalId]
+      : null;
   late final scope = home.project, m = home.viewMemory.drives;
   Map<String, Json> visibleDrives = {};
-  Cloud get api => home.api;
+  late final api = home.api, account = api.user;
   late final mode = home.section;
   String get path => mode == 4 ? m.trash : m.path;
+  RequestClient? saving;
+  @override
+  void dispose() {
+    saving?.close();
+    super.dispose();
+  }
+
   int rev = 0, scanId = 0;
   bool loadingRoots = false;
   String get ordering => path.isEmpty ? m.driveSort : m.sort;
@@ -100,6 +123,12 @@ class _DrivesState extends State<_Drives> {
   List<Json> listed = [];
   final calculated = <String, int>{};
   String scanning = '';
+  int? reviewingFiles;
+  int reviewGeneration = 0;
+  void reviewProgress(int? count) {
+    if (mounted) setState(() => reviewingFiles = count);
+  }
+
   void setStateForSizes(String progress) => setState(() {
     scanning = progress;
     if (progress.isEmpty) orderFiles();
@@ -113,16 +142,99 @@ class _DrivesState extends State<_Drives> {
   }
 
   final selected = <String, bool>{};
-  bool get active => mounted && scope == home.project && !api.closed;
+  String? selectionAnchor;
+  String fileFilter = '';
+  bool selectable(Json item) =>
+      path.isNotEmpty &&
+      item['status']?['icon'] != 'DIRECTORY_TRASH' &&
+      (mode == 0 ||
+          mode == 4 && editableFile(item) && trashIdentity(item) != null);
+  bool editableFile(Json item) => canEditFile(item);
+  void filterFiles(String query) {
+    final visible = listed
+        .where((v) => _specName(v).toLowerCase().contains(query))
+        .map(entryPath)
+        .toSet();
+    setState(() {
+      fileFilter = query;
+      selected.removeWhere((k, v) => !visible.contains(k));
+      if (!visible.contains(selectionAnchor)) selectionAnchor = null;
+    });
+  }
+
+  bool get active =>
+      mounted &&
+      scope == home.project &&
+      api == home.api &&
+      account == api.user &&
+      !api.closed;
+  void refreshProgress() {
+    if (mounted) setState(() {});
+  }
+
   void refresh() {
     if (active) {
       setState(() {
         invalidateSizes();
+        fileFilter = '';
+        selectionAnchor = null;
+        selected.clear();
         rev++;
       });
     }
   }
 
+  void newFolderTab(String value) {
+    if (!active || mode != 0 || !_validPath(value)) return;
+    if (m.folders.contains(value)) {
+      m.currentFolder = m.folders.indexOf(value);
+    } else {
+      m.currentFolder = m.folders.length;
+      m.folders.add(value);
+    }
+    browse(value);
+  }
+
+  Widget folderTabs() => SingleChildScrollView(
+    scrollDirection: Axis.horizontal,
+    child: Row(
+      children: [
+        for (final (i, folder) in m.folders.indexed)
+          Padding(
+            padding: const EdgeInsets.only(right: 6),
+            child: Tooltip(
+              message: folder.isEmpty ? 'All drives' : folder,
+              child: InputChip(
+                selected: m.currentFolder == i,
+                label: Text(
+                  folder.isEmpty
+                      ? 'All drives'
+                      : visibleDrives[folder.substring(
+                              1,
+                            )]?['specification']?['title'] ??
+                            folder.split('/').last,
+                ),
+                onSelected: (_) {
+                  if (i == m.currentFolder) return;
+                  m.currentFolder = i;
+                  browse(folder);
+                },
+                deleteButtonTooltipMessage: 'Close folder tab',
+                onDeleted: () {
+                  if (m.folders.length < 2) return;
+                  m.folders.removeAt(i);
+                  if (m.currentFolder > i ||
+                      m.currentFolder == m.folders.length) {
+                    m.currentFolder--;
+                  }
+                  browse(m.path);
+                },
+              ),
+            ),
+          ),
+      ],
+    ),
+  );
   void browse(String value, {bool files = false}) {
     if (!mounted || !active) return;
     if (value.isNotEmpty && !_validPath(value)) {
@@ -154,36 +266,19 @@ class _DrivesState extends State<_Drives> {
     if (await home.reviewed(label, details, task)) refresh();
   }
 
-  Future<void> upload() async {
+  Future<void> upload([List<XFile>? dropped]) async {
     final dest = path;
-    final files = await openFiles();
+    final files = dropped ?? await openFiles();
+    if (path != dest || dest.isEmpty || mode != 0 || m.upload.isNotEmpty) {
+      return;
+    }
     if (!mounted || !active || files.isEmpty) return;
     if (files.any((v) => !_validName(v.name)) ||
         files.map((v) => v.name).toSet().length != files.length) {
       notice(context, 'Choose files with distinct valid names.');
       return;
     }
-    await run(
-      'Upload',
-      '$dest\n${files.map((v) => v.name).join('\n')}\nExisting files will be kept.',
-      () async {
-        m.cancel = false;
-        try {
-          for (final (i, f) in files.indexed) {
-            if (!mounted || !active || m.cancel) {
-              throw Problem('Upload stopped. $i of ${files.length} completed.');
-            }
-            setState(
-              () => m.upload = 'Uploading ${i + 1}/${files.length} · ${f.name}',
-            );
-            await _uploadInput(api, scope, '$dest/${f.name}', f);
-          }
-        } finally {
-          m.upload = '';
-          if (mounted) setState(() {});
-        }
-      },
-    );
+    await queueFiles(dest, files);
   }
 
   Future<void> create(String kind) async {
@@ -209,14 +304,39 @@ class _DrivesState extends State<_Drives> {
 
   Future<void> operate(String action, String id, {bool folder = false}) async {
     switch (action) {
+      case 'Sensitivity':
+        await sensitivity(id);
+        return;
+      case 'Favorite':
+        await toggleFavorite(id);
+        return;
+      case 'Copy for paste':
+      case 'Cut':
+        rememberSelection([id], action == 'Cut');
+        return;
+      case 'Transfer to provider':
+        return providerTransfer([id]);
+      case 'Copy folder link':
+        await copyWorkspaceLink(context, api, Destination.folder, id);
+        return;
       case 'Copy path':
         await Clipboard.setData(ClipboardData(text: id));
+        return;
+      case 'Open with':
+      case 'Compress folder':
+      case 'Extract archive':
+        await chooseFileApp(id, action);
         return;
       case 'Start job':
         await home.startApp(
           folder: folder ? id : null,
           file: folder ? null : id,
         );
+        return;
+      case 'Save or share':
+      case 'Save to device':
+      case 'Preview image':
+        await localFile(id, image: action == 'Preview image');
         return;
       case 'Download':
         await run(action, 'Open the download in your browser?\n$id', () async {
@@ -237,19 +357,43 @@ class _DrivesState extends State<_Drives> {
           await api.bulk('files/trash', scope, {'id': id});
         });
         return;
+      case 'Delete permanently':
+        await permanent([id]);
+        return;
       case 'Empty trash':
         await run(action, 'Permanently delete the contents of $id?', () async {
-          final item = await api.request(
-            'files/retrieve',
-            project: scope,
-            query: {'id': id},
-          );
-          if (item['status']?['icon'] != 'DIRECTORY_TRASH' ||
-              item['id'] != id) {
-            throw Problem('Unable to verify trash.');
-          }
+          await verifyTrashRoot(api, scope, id, () => active);
+          if (!active) return;
           await api.bulk('files/emptyTrash', scope, {'id': id});
         });
+        return;
+      case 'Delete drive':
+        final driveId = id.substring(1);
+        final shown = visibleDrives[driveId];
+        if (shown == null || !_deletableDrive(shown)) return;
+        if (!await home.typedResourceCheck('drive', driveId) || !active) return;
+        await run(
+          action,
+          '${_specName(shown)} · $id\nAll files in this drive will be permanently deleted.',
+          () async {
+            final fresh = await api.request(
+              'files/collections/retrieve',
+              project: scope,
+              query: {'id': driveId, 'includeSupport': 'true'},
+            );
+            if (!active ||
+                fresh['id'] != driveId ||
+                fresh['owner'] is! Json ||
+                fresh['owner']['project'] != scope ||
+                !_deletableDrive(fresh) ||
+                _specName(fresh) != _specName(shown)) {
+              throw Problem(
+                'Drive permissions or details changed. Review it again.',
+              );
+            }
+            await api.removeResource('files/collections', scope, driveId);
+          },
+        );
         return;
       case 'Rename drive':
         final value = await _input(context, action, 'Drive name');
@@ -267,12 +411,11 @@ class _DrivesState extends State<_Drives> {
       case 'Copy':
       case 'Restore':
         final rename = action == 'Rename';
-        final value = await _input(
-          context,
-          action,
-          rename ? 'Name' : 'Full destination path',
-          initial: rename ? id.split('/').last : id,
-        );
+        final picked = rename ? null : await destination(action, source: id);
+        if (!active || !mounted) return;
+        final value = rename
+            ? await _input(context, action, 'Name', initial: id.split('/').last)
+            : picked?.path;
         if (!mounted || !active || value == null) return;
         final target = rename
             ? '${id.substring(0, id.lastIndexOf('/'))}/$value'
@@ -285,16 +428,13 @@ class _DrivesState extends State<_Drives> {
           notice(context, 'Choose a different destination inside a drive.');
           return;
         }
-        await run(
+        await reviewFiles(
           action,
-          '$id\n→ $target\nExisting files will be kept.',
-          () async {
-            await api.bulk(
-              action == 'Copy' ? 'files/copy' : 'files/move',
-              scope,
-              {'oldId': id, 'newId': target, 'conflictPolicy': 'REJECT'},
-            );
-          },
+          [id],
+          target,
+          exact: true,
+          to: picked?.scope,
+          destinationLabel: picked?.label,
         );
     }
   }
@@ -358,7 +498,7 @@ class _DrivesState extends State<_Drives> {
     final trash = status?['icon'] == 'DIRECTORY_TRASH';
     final size = bytesFor(item);
     final support = status?['resolvedSupport']?['support'];
-    final edit = _edits(item) && support?['files']?['isReadOnly'] != true;
+    final edit = editableFile(item);
     return _entry(
       root
           ? Icons.storage
@@ -378,6 +518,15 @@ class _DrivesState extends State<_Drives> {
         if (root && mode == 4) 'Trash',
       ]),
       open: () async {
+        final keys = HardwareKeyboard.instance;
+        if (selectable(item) &&
+            (selected.isNotEmpty ||
+                keys.isMetaPressed ||
+                keys.isControlPressed ||
+                keys.isShiftPressed)) {
+          toggle(id, edit);
+          return;
+        }
         if (root && mode == 4) {
           try {
             final v = await api.request(
@@ -393,7 +542,11 @@ class _DrivesState extends State<_Drives> {
             if (mounted && active) notice(context, message(e));
           }
         } else if (folder) {
-          browse(id);
+          if (mode == 0 && !trash && keys.isAltPressed) {
+            newFolderTab(id);
+          } else {
+            browse(id);
+          }
         } else {
           await _details(context, name, {
             'Path': id,
@@ -404,15 +557,28 @@ class _DrivesState extends State<_Drives> {
           });
         }
       },
-      trailing: selected.isNotEmpty && !trash
+      trailing: selected.isNotEmpty && selectable(item)
           ? Checkbox(
               value: selected.containsKey(id),
               onChanged: (_) => toggle(id, edit),
             )
           : _actions(
               [
-                if (!root && !trash && mode == 0) 'Select',
+                if (!root &&
+                    !trash &&
+                    mode == 0 &&
+                    edit &&
+                    item['specification']?['product']?['provider'] == 'ucloud')
+                  'Sensitivity',
+                if (selectable(item)) 'Select',
                 'Copy path',
+                if (folder && !trash) 'Copy folder link',
+                if (folder && !trash && mode == 0) 'Open in new tab',
+                if (!root && !trash && mode == 0) ...[
+                  'Favorite',
+                  'Copy for paste',
+                  if (edit) 'Cut',
+                ],
                 if (folder && size != null) sizeLabel,
                 if ((!root || mode == 0) &&
                     !loadingRoots &&
@@ -420,7 +586,22 @@ class _DrivesState extends State<_Drives> {
                     size == null &&
                     scanning.isEmpty)
                   'Calculate size',
-                if (mode == 0 && !trash) 'Start job',
+                if (mode == 0 && !trash) ...[
+                  'Start job',
+                  if (!root) ...[
+                    'Open with',
+                    if (folder) 'Compress folder',
+                    if (!folder &&
+                        archiveFormats.values.any(
+                          (ext) => id.toLowerCase().endsWith(ext),
+                        ))
+                      'Extract archive',
+                  ],
+                ],
+                if (!folder && !trash && mode == 0)
+                  edit ? 'Edit text' : 'Preview text',
+                if (!folder && attachmentKind(id) == 'image') 'Preview image',
+                if (!folder) _nativePicker ? 'Save to device' : 'Save or share',
                 if (!folder) 'Download',
                 if (root &&
                     mode == 0 &&
@@ -433,20 +614,31 @@ class _DrivesState extends State<_Drives> {
                     mode == 0 &&
                     support?['collection']?['usersCanRename'] == true)
                   'Rename drive',
+                if (root && mode == 0 && _deletableDrive(item)) 'Delete drive',
                 if (!root &&
                     folder &&
                     mode == 0 &&
                     edit &&
                     !trash &&
-                    support?['files']?['sharesSupported'] == true)
+                    support?['files']?['sharesSupported'] == true) ...[
                   'Share folder',
+                  'Invitation links',
+                ],
+                if (folder &&
+                    mode == 0 &&
+                    !trash &&
+                    !api.demo &&
+                    support?['files']?['openInTerminal'] == true)
+                  'Provider terminal',
                 if (folder && mode == 0 && !trash) 'Storage breakdown',
                 if (!root && !trash) ...[
                   'Copy',
+                  if (folder && mode == 0) 'Transfer to provider',
                   if (edit) ...[
-                    if (mode == 4)
-                      'Restore'
-                    else ...[
+                    if (mode == 4) ...[
+                      'Restore',
+                      if (trashIdentity(item) != null) 'Delete permanently',
+                    ] else ...[
                       'Rename',
                       'Move',
                       'Move to trash',
@@ -456,7 +648,18 @@ class _DrivesState extends State<_Drives> {
                 if (trash && edit) 'Empty trash',
               ],
               (a) {
-                if (a == sizeLabel && size != null) {
+                if (a == 'Edit text' || a == 'Preview text') {
+                  _openDocument(
+                    context,
+                    api,
+                    scope,
+                    home.title,
+                    id,
+                    () => active,
+                    writable: edit,
+                    refresh: refresh,
+                  );
+                } else if (a == sizeLabel && size != null) {
                   _details(context, sizeLabel, {
                     (root ? 'Drive' : 'Folder'): id,
                     'Including subfolders': '${_driveSize(size)} · $size bytes',
@@ -464,14 +667,27 @@ class _DrivesState extends State<_Drives> {
                         ? 'Calculated from the listing'
                         : 'Reported by UCloud',
                   });
+                } else if (a == 'Open in new tab') {
+                  newFolderTab(id);
                 } else if (a == 'Calculate size') {
                   calculateSizes([id]);
                 } else if (a == 'Select') {
                   toggle(id, edit);
                 } else if (a == 'Group access') {
                   home.resourceAccess('files/collections', item, reload);
+                } else if (a == 'Invitation links') {
+                  folderLinks(id);
                 } else if (a == 'Share folder') {
                   shareFolder(item);
+                } else if (a == 'Provider terminal') {
+                  _openInteractive(
+                    context,
+                    api,
+                    scope,
+                    home.title,
+                    () => active,
+                    folder: id,
+                  );
                 } else if (a == 'Storage breakdown') {
                   breakdown(id);
                 } else {
@@ -483,60 +699,116 @@ class _DrivesState extends State<_Drives> {
   }
 
   void toggle(String id, bool edit) => setState(() {
+    if (selected.isNotEmpty &&
+        selectionAnchor != null &&
+        HardwareKeyboard.instance.isShiftPressed) {
+      final visible = listed
+          .where(
+            (v) =>
+                selectable(v) &&
+                _specName(v).toLowerCase().contains(fileFilter),
+          )
+          .toList();
+      final start = visible.indexWhere((v) => entryPath(v) == selectionAnchor);
+      final end = visible.indexWhere((v) => entryPath(v) == id);
+      if (start >= 0 && end >= 0) {
+        for (final v in visible.getRange(
+          math.min(start, end),
+          math.max(start, end) + 1,
+        )) {
+          selected[entryPath(v)] = editableFile(v);
+        }
+        return;
+      }
+    }
     if (selected.remove(id) == null) selected[id] = edit;
+    selectionAnchor = selected.containsKey(id) ? id : null;
   });
-  Future<void> batch(String action) async {
-    final ids = selected.keys.toList();
+  void rememberSelection(List<String> ids, bool move) {
+    setState(() {
+      clip.project = scope;
+      clip.account = api.user;
+      clip.paths
+        ..clear()
+        ..addAll(ids);
+      clip.cut = move;
+      selected.clear();
+    });
+    notice(context, 'Choose a destination folder, then Paste.');
+  }
+
+  Future<void> permanent(List<String> ids) async {
+    if (!active || mode != 4 || ids.isEmpty) return;
+    final folder = path;
+    final items = [
+      for (final entry in listed)
+        if (ids.contains(entry['id'])) trashIdentity(entry),
+    ].whereType<TrashItem>().toList();
+    if (items.length != ids.length ||
+        items.any((i) => !i.id.startsWith('$folder/'))) {
+      notice(context, 'Check the selection and file timestamps.');
+      return;
+    }
+    await runFileBatch(
+      'Delete permanently',
+      'This cannot be undone. Selected directories include all contents.\n${ids.join("\n")}',
+      {
+        for (final item in items)
+          item.id: () async {
+            await removeTrashItem(
+              api,
+              scope,
+              item,
+              () => active && path == folder,
+            );
+            return 'Removal accepted';
+          },
+      },
+    );
+  }
+
+  Future<void> batch(String action, {bool paste = false}) async {
+    final ids = (paste ? clip.paths : selected.keys).toList();
+    if (action == 'Transfer to provider') return providerTransfer(ids);
+    if (action == 'Delete permanently') return permanent(ids);
+    if (action == 'Cut' || action == 'Copy for paste') {
+      rememberSelection(ids, action == 'Cut');
+      return;
+    }
     if (action == 'Copy paths') {
       await Clipboard.setData(ClipboardData(text: ids.join('\n')));
       return;
     }
     final trash = action == 'Move to trash';
-    final dest = trash
-        ? null
-        : await _input(context, action, 'Destination folder', initial: path);
+    final picked = trash || paste ? null : await destination(action);
+    final dest = paste ? path : picked?.path;
     if (!mounted || !active || !trash && dest == null) return;
     if (!trash &&
         (!_validPath(dest!) ||
-            dest == path ||
+            (!paste && dest == path) ||
+            ids.any((id) => id == '$dest/${id.split('/').last}') ||
             ids.any((id) => dest == id || dest.startsWith('$id/')))) {
       notice(context, 'Choose a different destination outside the selection.');
       return;
     }
-    final done = <String>[];
-    await run(
-      action,
-      [...ids, if (!trash) '→ $dest · Keep existing files'].join('\n'),
-      () async {
-        for (final id in ids) {
-          if (!active) throw Problem('Transfer stopped.');
-          try {
-            await api.bulk(
-              trash
-                  ? 'files/trash'
-                  : action == 'Copy to folder'
-                  ? 'files/copy'
-                  : 'files/move',
-              scope,
-              trash
-                  ? {'id': id}
-                  : {
-                      'oldId': id,
-                      'newId': '$dest/${id.split('/').last}',
-                      'conflictPolicy': 'REJECT',
-                    },
-            );
-            done.add(id);
-            selected.remove(id);
-          } catch (e) {
-            throw Problem(
-              '${done.length} of ${ids.length} confirmed. Stopped at $id. ${message(e)}',
-            );
-          }
-        }
-      },
-    );
-    if (done.isNotEmpty) refresh();
+    if (!trash) {
+      await reviewFiles(
+        action,
+        ids,
+        dest!,
+        paste: paste,
+        to: picked?.scope,
+        destinationLabel: picked?.label,
+      );
+      return;
+    }
+    await runFileBatch(action, ids.join('\n'), {
+      for (final id in ids)
+        id: () async {
+          await api.bulk('files/trash', scope, {'id': id});
+          return 'Request accepted';
+        },
+    });
   }
 
   Widget toolbar(VoidCallback reload) {
@@ -579,6 +851,21 @@ class _DrivesState extends State<_Drives> {
               onPressed: refresh,
               icon: const Icon(Icons.refresh),
             ),
+            if (mode == 0)
+              IconButton(
+                tooltip: 'Transfers',
+                onPressed: home.busy || m.upload.isNotEmpty ? null : transfers,
+                icon: Badge(
+                  isLabelVisible: m.queue != null,
+                  child: const Icon(Icons.sync_alt),
+                ),
+              ),
+            if (mode == 0 && path.isEmpty && listed.isNotEmpty)
+              IconButton(
+                tooltip: 'Compare drive sizes',
+                onPressed: driveMap,
+                icon: const Icon(Icons.grid_view),
+              ),
             if (mode == 0)
               IconButton(
                 tooltip: 'Go to path',
@@ -683,10 +970,29 @@ class _DrivesState extends State<_Drives> {
               Text('${selected.length} selected', style: strong),
               _actions([
                 'Copy paths',
-                'Copy to folder',
-                if (selected.values.every((v) => v)) ...[
-                  'Move to folder',
-                  'Move to trash',
+                if (mode == 4) ...[
+                  'Copy to folder',
+                  if (selected.values.every((v) => v)) ...[
+                    'Restore',
+                    'Delete permanently',
+                  ],
+                ] else ...[
+                  'Copy for paste',
+                  if (selected.values.every((v) => v)) 'Cut',
+                  if (listed
+                          .where(
+                            (e) =>
+                                selected.containsKey(e['id']) &&
+                                e['status']?['type'] == 'DIRECTORY',
+                          )
+                          .length ==
+                      selected.length)
+                    'Transfer to provider',
+                  'Copy to folder',
+                  if (selected.values.every((v) => v)) ...[
+                    'Move to folder',
+                    'Move to trash',
+                  ],
                 ],
               ], batch),
               TextButton(
@@ -705,9 +1011,23 @@ class _DrivesState extends State<_Drives> {
                 () => create('New folder'),
               ),
               _action('Upload', Icons.upload, upload),
+              _action('Find below', Icons.manage_search, findBelow),
+              if (clip.paths.isNotEmpty && sourceName != null)
+                InputChip(
+                  label: Text(
+                    'Paste ${clip.paths.length} · ${clip.cut ? "Move" : "Copy"}${clip.project == scope ? "" : " from $sourceName"}',
+                  ),
+                  onPressed: () => batch(
+                    clip.cut ? 'Move to folder' : 'Copy to folder',
+                    paste: true,
+                  ),
+                  onDeleted: () => setState(clip.paths.clear),
+                ),
               _actions(
-                ['New file', 'Start job'],
-                (a) => a == 'New file'
+                ['New file', if (_nativePicker) 'Upload folder', 'Start job'],
+                (a) => a == 'Upload folder'
+                    ? uploadTree()
+                    : a == 'New file'
                     ? create(a)
                     : operate(a, path, folder: true),
               ),
@@ -717,8 +1037,17 @@ class _DrivesState extends State<_Drives> {
           ListTile(
             title: Text(m.upload),
             trailing: TextButton(
-              onPressed: () => m.cancel = true,
-              child: const Text('Stop after file'),
+              onPressed: () {
+                m.cancel = true;
+                saving?.close();
+              },
+              child: Text(
+                saving != null
+                    ? 'Cancel download'
+                    : m.queue != null
+                    ? 'Pause'
+                    : 'Stop after file',
+              ),
             ),
           ),
       ],
@@ -726,35 +1055,57 @@ class _DrivesState extends State<_Drives> {
   }
 
   @override
-  Widget build(BuildContext context) => switch (mode) {
-    1 => favorites(),
-    2 => shared(),
-    3 => syncView(),
-    _ => Column(
-      children: [
-        Expanded(
-          child: _Directory(
-            path.isEmpty ? 'Drives' : 'Files',
-            () => load(path),
-            (v) => _specName(v),
-            fileRow,
-            key: ValueKey(rev),
-            actions: toolbar,
-          ),
-        ),
-        if (scanning.isNotEmpty)
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            title: Text(scanning, style: small),
-            trailing: TextButton(
-              onPressed: () {
-                scanId++;
-                setStateForSizes('');
-              },
-              child: const Text('Cancel'),
+  Widget build(BuildContext context) => _DropFiles(
+    label: mode == 0 && path.isNotEmpty && m.upload.isEmpty && !home.busy
+        ? 'Upload to $path'
+        : null,
+    directory: (source) => uploadTree(source),
+    receive: upload,
+    child: switch (mode) {
+      1 => favorites(),
+      2 => shared(),
+      3 => syncView(),
+      _ => Column(
+        children: [
+          if (mode == 0 && m.folders.length > 1) folderTabs(),
+          Expanded(
+            child: _Directory(
+              path.isEmpty ? 'Drives' : 'Files',
+              () => load(path),
+              (v) => _specName(v),
+              fileRow,
+              key: ValueKey(rev),
+              onFilter: filterFiles,
+              actions: toolbar,
             ),
           ),
-      ],
-    ),
-  };
+          if (reviewingFiles != null)
+            ListTile(
+              title: Text(
+                'Checking permissions and names · $reviewingFiles items',
+              ),
+              trailing: TextButton(
+                onPressed: () {
+                  reviewGeneration++;
+                  reviewProgress(null);
+                },
+                child: const Text('Cancel'),
+              ),
+            ),
+          if (scanning.isNotEmpty)
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(scanning, style: small),
+              trailing: TextButton(
+                onPressed: () {
+                  scanId++;
+                  setStateForSizes('');
+                },
+                child: const Text('Cancel'),
+              ),
+            ),
+        ],
+      ),
+    },
+  );
 }

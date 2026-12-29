@@ -20,9 +20,16 @@ class _WorkspaceView {
   final drives = _DriveMemory();
   String network = 'ingresses';
   bool threads = false;
+  DateTimeRange? reportPeriod;
   int usageDays = 7;
+  bool legacyUsage = false;
   String? aiProvider;
   int catalogTab = 0;
+  String discoveryMode = 'ALL', discoveryProvider = '';
+  Map<String, String> get discovery => {
+    if (discoveryMode != 'ALL') 'discovery': discoveryMode,
+    if (discoveryMode == 'SELECTED') 'selected': discoveryProvider,
+  };
   Json? catalogCategory;
   String catalogQuery = "";
   final expanded = <String>{};

@@ -14,7 +14,141 @@ enum _BalanceFilter {
   };
 }
 
+/// Match only allocations paid into the current wallet. Child delegations,
+/// aggregate usage and grant decisions do not constitute a credit.
+List<Json> fundingPeriods(
+  List<Json> wallets,
+  DateTime now, {
+  String? grant,
+  Allocation? resource,
+}) {
+  final entries = <Json>[];
+  final timestamp = now.millisecondsSinceEpoch;
+  for (final wallet in wallets) {
+    final category = wallet['paysFor'];
+    if (category is! Json ||
+        category['name'] is! String ||
+        category['provider'] is! String) {
+      continue;
+    }
+    if (resource != null &&
+        (category['name'] != resource.name ||
+            category['provider'] != resource.provider ||
+            category['productType'] != resource.type)) {
+      continue;
+    }
+    final scale = AccountingScale.from(category);
+    for (final source in rows(wallet['allocationGroups'])) {
+      for (final a in rows(source['group']?['allocations'])) {
+        final id = a['grantedIn']?.toString();
+        if (grant != null && (grant.isEmpty || grant != id)) continue;
+        final from = a['startDate'], to = a['endDate'], amount = a['quota'];
+        final state = a['retired'] == true
+            ? 'Retired'
+            : from is! int || to is! int || from >= to
+            ? 'Period unavailable'
+            : timestamp >= to
+            ? 'Expired'
+            : timestamp < from
+            ? 'Upcoming'
+            : a['activated'] == false
+            ? 'Pending activation'
+            : 'Current period';
+        entries.add({
+          'resource': "${category['provider']} · ${category['name']}",
+          'source': source['parent']?['projectTitle'],
+          'start': from,
+          'end': to,
+          'state': state,
+          'grant': id,
+          'quota': amount is num && amount.isFinite
+              ? '${Allocation.format(amount * scale.factor)} ${scale.label}'
+              : 'Quota unavailable',
+        });
+      }
+    }
+  }
+  entries.sort(
+    (a, b) => (b['start'] is int ? b['start'] as int : 0).compareTo(
+      a['start'] is int ? a['start'] as int : 0,
+    ),
+  );
+  return entries;
+}
+
 extension _AllocationPage on _HomeState {
+  Future<void> showPeriods({String? grant, Allocation? resource}) async {
+    final scope = project, account = api;
+    bool valid() =>
+        mounted && scope == project && api == account && !account.closed;
+    await Navigator.push<void>(
+      context,
+      MaterialPageRoute(
+        builder: (page) => Scaffold(
+          appBar: AppBar(
+            title: Text(
+              grant == null ? 'Funding periods' : 'Funding for #$grant',
+            ),
+          ),
+          body: SafeArea(
+            child: _Directory(
+              'periods',
+              () async {
+                if (!valid()) throw Problem('Workspace changed.');
+                final wallets = await account.list(
+                  'accounting/v2/browseWallets',
+                  project: scope,
+                );
+                if (!valid()) throw Problem('Workspace changed.');
+                return fundingPeriods(
+                  wallets,
+                  DateTime.now(),
+                  resource: resource,
+                  grant: grant,
+                );
+              },
+              (v) => _describe(v.values.toList()),
+              (v, _) {
+                final id = v['grant'];
+                return _entry(
+                  Icons.date_range,
+                  _describe([v['state'], v['quota']]),
+                  _describe([
+                    v['resource'],
+                    v['source'],
+                    _dateLabel(v['start']),
+                    _dateLabel(v['end']),
+                    if (id != null) 'Application #$id',
+                  ]),
+                  open: grant != null || id == null
+                      ? null
+                      : () {
+                          if (!valid()) return;
+                          Navigator.push<void>(
+                            page,
+                            MaterialPageRoute(
+                              builder: (_) => Scaffold(
+                                appBar: AppBar(
+                                  title: Text('$title · Application #$id'),
+                                ),
+                                body: SafeArea(child: grantList(only: id)),
+                              ),
+                            ),
+                          );
+                        },
+                );
+              },
+              empty: grant == null ? 'No individual funding periods reported.' : 'No linked allocation visible in this workspace. An approval alone does not establish a credit.',
+              actions: (_) => Text(
+                '$title · Amounts show allocated quota. Check the balance for remaining usage.',
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget grantButton(String? scope) => FilledButton.tonalIcon(
     icon: const Icon(Icons.note_add_outlined, size: 17),
     label: const Text('Apply for resources'),
@@ -79,7 +213,33 @@ extension _AllocationPage on _HomeState {
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
           Text(workspaceStamp, style: small),
-          if (scope == null || admin) grantButton(scope),
+          if (shown.isNotEmpty && !failed('Allocations'))
+            OutlinedButton.icon(
+              onPressed: loading || busy
+                  ? null
+                  : () async {
+                      if (!mounted || project != scope || api.closed) return;
+                      try {
+                        await _exportBytes(
+                          context,
+                          allocationCsv(title, shown, workspaceUpdated),
+                          'allocations.csv',
+                        );
+                      } catch (e) {
+                        if (mounted) notice(context, message(e));
+                      }
+                    },
+              icon: const Icon(Icons.file_download_outlined),
+              label: Text('Export CSV (${shown.length})'),
+            ),
+          if (scope == null || admin) ...[
+            grantButton(scope),
+            OutlinedButton.icon(
+              onPressed: busy ? null : () => startRenewal(scope),
+              icon: const Icon(Icons.event_repeat),
+              label: const Text('Prepare renewal'),
+            ),
+          ],
         ],
       ),
       const SizedBox(height: 8),
@@ -180,7 +340,35 @@ extension _AllocationPage on _HomeState {
                       SizedBox(width: c.maxWidth, child: heading(by(a))),
                     SizedBox(
                       width: width,
-                      child: _BalanceCard(a, action: balanceAction(a)),
+                      child: _BalanceCard(
+                        a,
+                        action: Wrap(
+                          spacing: 6,
+                          children: [
+                            ?balanceAction(a),
+                            OutlinedButton.icon(
+                              onPressed: () => showPeriods(resource: a),
+                              icon: const Icon(Icons.date_range),
+                              label: const Text('Funding periods'),
+                            ),
+                            OutlinedButton.icon(
+                              icon: const Icon(Icons.sell_outlined, size: 16),
+                              label: const Text('Prices'),
+                              onPressed: () => Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) => Scaffold(
+                                    appBar: AppBar(
+                                      title: Text('${a.name} · ${a.provider}'),
+                                    ),
+                                    body: SafeArea(child: productsCatalog(a)),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
                     ),
                   ],
                 ],
@@ -287,6 +475,36 @@ class _BalanceCard extends StatelessWidget {
                   muted,
                 ),
               ),
+              if (action != null &&
+                  [
+                    a.localUsage,
+                    a.totalUsage,
+                    a.maxUsable,
+                    a.totalAllocated,
+                  ].any((n) => n != null))
+                ExpansionTile(
+                  key: PageStorageKey((
+                    'usage-breakdown',
+                    a.provider,
+                    a.name,
+                    a.type,
+                  )),
+                  tilePadding: EdgeInsets.zero,
+                  title: const Text('Usage breakdown'),
+                  children: [
+                    for (final e in {
+                      'This workspace': a.localUsage,
+                      'Total reported usage': a.totalUsage,
+                      'Maximum usable': a.maxUsable,
+                      'Allocated to children': a.totalAllocated,
+                    }.entries)
+                      if (e.value != null)
+                        SettingDetail(
+                          e.key,
+                          '${Allocation.format(e.value)} ${a.unit}',
+                        ),
+                  ],
+                ),
               ?action,
             ],
           ),

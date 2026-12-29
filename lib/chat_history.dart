@@ -15,7 +15,7 @@ class _Conversation {
     if (name != null) return name!;
     final prompt = lines.where((l) => l.role == 'You').firstOrNull?.text;
     if (prompt == null) return draft.isEmpty ? 'New chat' : 'Unsent draft';
-    if (_EditorDraft._sensitive.hasMatch(prompt)) return 'Private chat';
+    if (sensitiveSetting.hasMatch(prompt)) return 'Private chat';
     return prompt
         .trim()
         .replaceAll(RegExp(r'\s+'), ' ')
@@ -35,7 +35,7 @@ class _Conversation {
         .where(
           (m) =>
               const ['You', 'Assistant', 'New context'].contains(m.role) &&
-              !_EditorDraft._sensitive.hasMatch(m.text),
+              !sensitiveSetting.hasMatch(m.text),
         )
         .toList();
     if (safe.every((m) => m.role == 'New context') && name == null) return null;
