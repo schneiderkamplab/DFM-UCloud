@@ -240,10 +240,41 @@ void main() {
       ]) {
         mux.line(line);
       }
-      await t.pumpWidget(
-        MaterialApp(home: Scaffold(body: TmuxTabs(mux, 'research'))),
-      );
-      expect(find.text('Window 1'), findsOneWidget);
+      for (final brightness in Brightness.values) {
+        await t.pumpWidget(
+          MaterialApp(
+            theme: ThemeData(
+              brightness: brightness,
+              textButtonTheme: TextButtonThemeData(
+                style: TextButton.styleFrom(backgroundColor: Colors.white),
+              ),
+            ),
+            home: Scaffold(body: TmuxTabs(mux, 'research')),
+          ),
+        );
+        await t.pumpAndSettle();
+        final backgrounds = <Color>{};
+        for (final index in [0, 1]) {
+          final label = find.text('Window $index');
+          expect(label, findsOneWidget);
+          final background = t
+              .widget<Material>(
+                find.ancestor(of: label, matching: find.byType(Material)).first,
+              )
+              .color!;
+          backgrounds.add(background);
+          final foreground = DefaultTextStyle.of(t.element(label)).style.color!;
+          final levels = [
+            background.computeLuminance(),
+            foreground.computeLuminance(),
+          ]..sort();
+          expect(
+            (levels.last + .05) / (levels.first + .05),
+            greaterThanOrEqualTo(7),
+          );
+        }
+        expect(backgrounds, hasLength(2));
+      }
       await t.tap(find.text('Window 1'));
       expect(sent.last, 'select-window -t %3\n');
     },

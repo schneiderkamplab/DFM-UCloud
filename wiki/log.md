@@ -2,6 +2,9 @@
 
 ## 2026-12-29
 
+* Updated embedded tmux control-mode tabs in the shared terminal. White on navy identifies other windows and a mint tab with bold navy text marks the selected window. The [terminal fixture](../test/embedded_terminal_test.dart) checks contrast under light and dark themes and verifies pane selection.
+* Installed the earlier sorting update in /Applications without a backup. The relaunched process used that bundle and all 126 files and links matched the audited build. This installation predates the tab contrast change.
+
 * Added [workspace sorting](dashboard.md#folder-sizes) with separate drive and folder preferences and tested switching workspaces, resuming after restart and account isolation on all five target variants. Simulated storage only.
 * Isolated [iOS test registration](release.md#ios-test-plugin-isolation) to Debug. The audit rejected the earlier archive containing the test plugin and passed the corrected 3.1.0 build 30 archive. The macOS package passed its audit and the Android preview APK reports the same version. Flutter analysis, 568 host checks, both MCP loopback checks, 42 journey checks and 15 offline browser comparisons passed. The Android emulator and iOS simulator each passed 24 review checks and 13 disposable platform checks. macOS passed the 24 checks with a temporary click-through test window after occlusion stalled the initial run. Restored the runner source. Removed the test devices. No live account, provider or distribution step.
 * [Desktop fixture run 52592663900](https://github.com/schneiderkamplab/DFM-UCloud/actions/runs/52592663900) passed on review branch commit `70aafa8` on 2026-12-29. Windows Server 2022 and Ubuntu 24.04 each built the Debug application and passed 341 shared tests, 13 platform checks and 24 native review checks. Linux also passed the loopback SSH and tmux test.

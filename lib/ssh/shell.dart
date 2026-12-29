@@ -1069,6 +1069,27 @@ class TmuxTabs extends StatelessWidget {
   final TmuxControl control;
   final String name;
   const TmuxTabs(this.control, this.name, {super.key});
+  Widget windowTab(Pane pane) {
+    final selected = control.selected?.window == pane.window;
+    // The terminal strip stays dark even when the app theme changes.
+    return Semantics(
+      selected: selected,
+      child: TextButton(
+        style: TextButton.styleFrom(
+          foregroundColor: selected ? const Color(0xff132841) : Colors.white,
+          backgroundColor: selected
+              ? const Color(0xff7be5cd)
+              : const Color(0xff132841),
+        ),
+        onPressed: () => control.select(pane),
+        child: Text(
+          'Window ${pane.window}',
+          style: selected ? const TextStyle(fontWeight: FontWeight.bold) : null,
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final windows = <int, Pane>{};
@@ -1105,17 +1126,7 @@ class TmuxTabs extends StatelessWidget {
               scrollDirection: Axis.horizontal,
               child: Row(
                 children: [
-                  for (final entry in windows.entries)
-                    TextButton(
-                      style: TextButton.styleFrom(
-                        foregroundColor: Colors.white,
-                        backgroundColor: control.selected?.window == entry.key
-                            ? const Color(0xff325681)
-                            : null,
-                      ),
-                      onPressed: () => control.select(entry.value),
-                      child: Text('Window ${entry.key}'),
-                    ),
+                  for (final entry in windows.entries) windowTab(entry.value),
                 ],
               ),
             ),
