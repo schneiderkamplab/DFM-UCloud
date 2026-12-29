@@ -58,7 +58,9 @@ class WorkspaceFixture extends Preview {
           if (frame.first == 20) inputBodies.add(frame.sublist(25));
           final offset = frame.first == 20 ? 25 : 17;
           final length = frame[offset];
-          expect(length, lessThan(128));
+          if (length >= 128) {
+            throw StateError('Unexpected fixture event length');
+          }
           events.add(
             utf8.decode(frame.sublist(offset + 1, offset + 1 + length)),
           );

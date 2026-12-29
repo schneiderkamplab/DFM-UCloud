@@ -27,6 +27,17 @@ require File.expand_path(File.join('packages', 'flutter_tools', 'bin', 'podhelpe
 
 flutter_ios_podfile_setup
 
+# Flutter's Darwin installer includes native dev dependencies in all builds.
+# Keep the plugin available to debug integration tests only. The matching
+# Runner registration is generated per configuration by tool/ios_registrant.py.
+def pod(name, *args)
+  if name == 'integration_test'
+    options = args.last.is_a?(Hash) ? args.pop : {}
+    args << options.merge(configurations: ['Debug'])
+  end
+  super(name, *args)
+end
+
 target 'Runner' do
   use_frameworks!
 

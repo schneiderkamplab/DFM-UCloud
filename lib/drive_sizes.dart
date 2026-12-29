@@ -148,15 +148,18 @@ extension _FolderSizes on _DrivesState {
         if (x != null && y != null && x != y) {
           return ordering == 'Size' ? y.compareTo(x) : x.compareTo(y);
         }
-      } else if (ordering == 'Modified') {
-        final x = a['status']?['modifiedAt'] ?? 0,
-            y = b['status']?['modifiedAt'] ?? 0;
-        if (x != y) return y.compareTo(x);
+      } else if (ordering.startsWith('Modified')) {
+        final x = a['status']?['modifiedAt'], y = b['status']?['modifiedAt'];
+        if ((x is num) != (y is num)) return x is num ? -1 : 1;
+        if (x is num && y is num && x != y) {
+          return ordering == 'Modified' ? y.compareTo(x) : x.compareTo(y);
+        }
       }
       final String left = path.isEmpty ? _specName(a) : a['id'],
           right = path.isEmpty ? _specName(b) : b['id'];
       final byName = left.toLowerCase().compareTo(right.toLowerCase());
-      return byName == 0 ? left.compareTo(right) : byName;
+      final result = byName == 0 ? left.compareTo(right) : byName;
+      return ordering == 'Name descending' ? -result : result;
     });
   }
 

@@ -1,55 +1,17 @@
-import 'dart:async';
-import 'dart:convert';
-
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ucloud_app/apple_transport.dart';
+
 import 'package:ucloud_app/cloud.dart';
 import 'package:ucloud_app/main.dart';
 import 'package:ucloud_app/workspace_links.dart';
 
+import 'fixture_controls.dart';
+import 'task_feed.dart';
 import 'workspace_fixture.dart';
 
-class _Feed extends WorkspaceFixture {
-  final streams = <StreamController<String>>[];
+class _Feed extends WorkspaceFixture with TaskFeed {
   final operations = <Json>[];
-  @override
-  Future<JobFeed> notifications() async {
-    final stream = StreamController<String>();
-    streams.add(stream);
-    return (messages: stream.stream, close: stream.close);
-  }
-
-  void event(
-    int revision, {
-    String state = 'RUNNING',
-    bool allowed = true,
-    String scope = 'nlp',
-  }) {
-    streams.last.add(
-      jsonEncode({
-        'messages': [
-          {
-            'type': 'TASK',
-            'task': {
-              'taskId': 2,
-              'createdBy': user,
-              'modifiedAt': revision,
-              'provider': 'fixture',
-              'meta': {'workspaceProject': scope, 'jobId': '42'},
-              'status': {
-                'title': 'Copying folder',
-                'state': state,
-                'progressPercentage': revision,
-              },
-              'specification': {'canPause': allowed, 'canCancel': allowed},
-            },
-          },
-        ],
-      }),
-    );
-  }
-
   @override
   Future<Json> request(
     String path, {
@@ -89,18 +51,17 @@ void main() {
     'A live task rechecks pause rights, rejects replay and waits for a new state',
     (t) async {
       final api = _Feed();
-      await t.binding.setSurfaceSize(const Size(1180, 800));
-      addTearDown(() => t.binding.setSurfaceSize(null));
+
       await t.pumpWidget(MaterialApp(home: Home(api, () {})));
       await t.pumpAndSettle();
       final dynamic home = t.state(find.byType(Home));
       home.goSpace('nlp', 'Test workspace', 5);
       await t.pumpAndSettle();
-      Future<void> tap(Finder f) async {
-        await t.tap(f.first);
+      Future<void> tap(Finder f) => t.tapControl(f.first);
+      if (find.byTooltip('Quick find').hitTestable().evaluate().isEmpty) {
+        t.state<ScaffoldState>(find.byType(Scaffold).first).openDrawer();
         await t.pumpAndSettle();
       }
-
       await tap(find.byTooltip('Quick find').hitTestable());
       await t.enterText(
         find
@@ -112,7 +73,18 @@ void main() {
         'Background tasks',
       );
       await t.pumpAndSettle();
+      final choices = find.descendant(
+        of: find.byType(Dialog),
+        matching: find.byType(ListTile),
+      );
+      await t.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await t.pumpAndSettle();
+      expect(t.widget<ListTile>(choices.at(1)).selected, isTrue);
+      await t.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await t.pumpAndSettle();
+      expect(t.widget<ListTile>(choices.first).selected, isTrue);
       await tap(find.widgetWithText(ListTile, 'Background tasks'));
+      await t.waitForControl(find.text('Finished'));
       api.event(1, scope: 'other');
       await t.pumpAndSettle();
       expect(find.text('Copying folder'), findsNothing);

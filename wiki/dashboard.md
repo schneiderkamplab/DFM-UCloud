@@ -43,7 +43,7 @@ In a text file, use ⌘F on Mac or Ctrl+F on Windows and Linux. Use the up and d
 
 ## Folder sizes
 
-In **Drives → Files → All drives**, use **Sort** to order drives by name, modification date or total size in either direction. The app checks up to four visible drive roots at once. Choose **Drive size** for exact bytes. Sorting inside folders is independent.
+In **Drives → Files → All drives**, use **Sort** to order drives by name, modification date or total size in either direction. The app checks up to four visible drive roots at once. Choose **Drive size** for exact bytes. The drive list and the contents of folders have independent sort orders. Both remember the field and direction on this device for each server, account and workspace, including the personal workspace. Changing folders keeps the file order. A new workspace starts with **Name · A to Z**. The preferences contain no drive names or paths. Preview data uses session-only choices.
 
 In a project, turn off **Show member files** to hide member drives, including your own, from the drive and trash lists and their recent folder shortcuts. This preference is saved locally per account and project. Access permissions and job folder selection stay unchanged.
 

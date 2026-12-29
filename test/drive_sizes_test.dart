@@ -6,6 +6,7 @@ import 'package:ucloud_app/apple_transport.dart';
 import 'package:desktop_drop/desktop_drop.dart';
 
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -134,6 +135,30 @@ class _Roots extends _Sizes {
       };
     }
     return super.request(path, project: project, query: query);
+  }
+}
+
+class _PersistentRoots extends _Roots {
+  @override
+  bool get demo => false;
+  @override
+  Future<Json> request(
+    String path, {
+    String? project,
+    Json? body,
+    Map<String, String> query = const {},
+  }) async {
+    if (path == 'files/browse' && query['path'] == '/2') {
+      return {
+        'items': [folder('/2/A', 600), file('/2/Z', 30)],
+      };
+    }
+    return super.request(
+      path,
+      project: path.startsWith('files/') ? 'nlp' : project,
+      body: body,
+      query: query,
+    );
   }
 }
 
@@ -318,6 +343,73 @@ void main() {
     await t.pumpAndSettle();
   }
 
+  for (final platform in TargetPlatform.values.where(
+    (v) => v != TargetPlatform.fuchsia,
+  )) {
+    testWidgets(
+      'Sort order survives relaunch separately by list, user and workspace $platform',
+      (t) async {
+        SharedPreferences.setMockInitialValues({});
+        t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          loginChannel,
+          (_) async => null,
+        );
+        await t.binding.setSurfaceSize(const Size(1100, 1050));
+        addTearDown(() => t.binding.setSurfaceSize(null));
+        Future<void> reopen(String? scope, {String user = 'alex'}) async {
+          await t.pumpWidget(const SizedBox());
+          await t.pumpAndSettle();
+          final api = _PersistentRoots()..user = user;
+          await t.pumpWidget(MaterialApp(home: Home(api, () {})));
+          await t.pumpAndSettle();
+          final dynamic home = t.state(find.byType(Home));
+          home.goSpace(scope, 'Fixture', 5);
+          await t.pumpAndSettle();
+        }
+
+        double y(String name) => t.getTopLeft(find.text(name)).dy;
+        Future<void> enterDrive() async {
+          await t.tap(find.text('Zeta'));
+          await t.pumpAndSettle();
+        }
+
+        await reopen('nlp');
+        await sort(t, 'largest');
+        expect(y('Zeta'), lessThan(y('Archive')));
+        await enterDrive();
+        expect(y('A'), lessThan(y('Z')));
+        await sort(t, 'smallest');
+        expect(y('Z'), lessThan(y('A')));
+        final prefs = await SharedPreferences.getInstance();
+        final saved = {
+          for (final key in prefs.getKeys().where(
+            (k) => k.startsWith('fileOrder.'),
+          ))
+            key: prefs.getString(key)!,
+        };
+        expect(saved.values, unorderedEquals(['Size', 'Size ascending']));
+        SharedPreferences.setMockInitialValues(saved);
+        final dynamic current = t.state(find.byType(Home));
+        current.goSpace('vision', 'Fixture', 5);
+        await t.pumpAndSettle();
+        expect(y('Archive'), lessThan(y('Zeta')));
+        for (final space in <String?>[null, 'vision']) {
+          await reopen(space);
+          expect(y('Archive'), lessThan(y('Zeta')));
+          await enterDrive();
+          expect(y('A'), lessThan(y('Z')));
+        }
+        await reopen('nlp', user: 'other');
+        expect(y('Archive'), lessThan(y('Zeta')));
+        await reopen('nlp');
+        expect(y('Zeta'), lessThan(y('Archive')));
+        await enterDrive();
+        expect(y('Z'), lessThan(y('A')));
+        await t.pumpWidget(const SizedBox());
+      },
+      variant: TargetPlatformVariant.only(platform),
+    );
+  }
   Future<void> interrupt(
     WidgetTester t,
     _Roots api, {

@@ -6,8 +6,9 @@ import 'package:ucloud_app/main.dart';
 import 'package:ucloud_app/cloud.dart';
 
 import 'fixture_controls.dart';
+import 'task_feed.dart';
 
-class _Files extends Preview {
+class _Files extends Preview with TaskFeed {
   bool batch = false;
   final writes = <(String, String?, Json)>[];
   String destination = 'south';
@@ -120,23 +121,7 @@ class _Files extends Preview {
 
 void main() {
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
-  test('Archive review checks a second page before launch, the payer and a writable parent', () async {
-    final api = _Files();
-    final target = ArchiveTarget.fromSpec({
-      'application': {'name': 'archiver'},
-      'openedFile': '/2/Training',
-      'parameters': {'format': 'ZIP'},
-    })!;
-    expect(target.destination, '/2/Training.zip');
-    Future<void> check() => target.checkDestination(api, 'vision', () => true);
-    await check();
-    api.conflict = true;
-    await expectLater(check(), throwsA(isA<Problem>()));
-    api.conflict = false;
-    api.locked = true;
-    await expectLater(check(), throwsA(isA<Problem>()));
-    expect(api.writes, isEmpty);
-  });
+  registerArchiveReview();
   for (final change in [
     'provider',
     'permission',
@@ -341,10 +326,42 @@ void registerFolderTransfer({bool native = false}) {
       });
       expect(find.text('Folder transfer requests'), findsOneWidget);
       expect(find.text('Background tasks'), findsOneWidget);
+      await tap(find.text('Background tasks'));
+      await t.waitForControl(find.text('Finished'));
+      api.event(10);
+      await t.waitForControl(find.text('Copying folder'));
+      api.event(100, state: 'SUCCESS');
+      api.event(20);
+      await t.pumpAndSettle();
+      expect(find.text('Copying folder'), findsNothing);
+      await tap(find.text('Finished'));
+      await t.waitForControl(find.textContaining('SUCCESS'));
+      expect(find.text('Copying folder'), findsOneWidget);
+      expect(api.writes, hasLength(1));
       await t.pumpWidget(const SizedBox());
     },
     variant: native
         ? const DefaultTestVariant()
         : TargetPlatformVariant.all(excluding: {TargetPlatform.fuchsia}),
   );
+}
+
+void registerArchiveReview() {
+  test('Archive review checks a second page before launch, the payer and a writable parent', () async {
+    final api = _Files();
+    final target = ArchiveTarget.fromSpec({
+      'application': {'name': 'archiver'},
+      'openedFile': '/2/Training',
+      'parameters': {'format': 'ZIP'},
+    })!;
+    expect(target.destination, '/2/Training.zip');
+    Future<void> check() => target.checkDestination(api, 'vision', () => true);
+    await check();
+    api.conflict = true;
+    await expectLater(check(), throwsA(isA<Problem>()));
+    api.conflict = false;
+    api.locked = true;
+    await expectLater(check(), throwsA(isA<Problem>()));
+    expect(api.writes, isEmpty);
+  });
 }

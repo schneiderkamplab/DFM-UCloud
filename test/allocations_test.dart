@@ -8,6 +8,8 @@ import 'package:ucloud_app/allocation.dart';
 import 'package:ucloud_app/main.dart';
 import 'package:ucloud_app/cloud.dart';
 
+import 'fixture_controls.dart';
+
 class _Fixture extends Preview {
   final sends = <Json>[];
   final scopes = <String?>[];
@@ -154,69 +156,7 @@ void main() {
     },
   );
 
-  Future<void> tap(WidgetTester t, String label) async {
-    final match = find.text(label).first;
-    await t.ensureVisible(match);
-    await t.pumpAndSettle();
-    await t.tap(match);
-    await t.pumpAndSettle();
-  }
-
-  Future<void> start(WidgetTester t, _Fixture api, {String? project}) async {
-    await t.pumpWidget(MaterialApp(home: Home(api, () {})));
-    await t.pumpAndSettle();
-    final dynamic home = t.state(find.byType(Home));
-    home.goSpace(project, 'Test workspace', 4);
-    await t.pumpAndSettle();
-  }
-
-  for (final mode in ['cancel', 'changed author', 'confirmed']) {
-    testWidgets('Remove only my reviewed grant comment · $mode', (t) async {
-      final api = _Fixture();
-      final mine = {
-        'id': '71',
-        'username': 'alex',
-        'comment': 'Fixture comment',
-      };
-      api.existing = {
-        'id': '17',
-        'createdBy': api.user,
-        'status': {
-          'overallState': 'APPROVED',
-          'comments': [
-            {'id': '70', 'username': 'another', 'comment': 'Another message'},
-            mine,
-          ],
-        },
-        'currentRevision': {
-          'revisionNumber': 3,
-          'document': {
-            'recipient': {'type': 'personalWorkspace', 'username': api.user},
-            'allocationRequests': [],
-          },
-        },
-      };
-      await start(t, api);
-      await tap(t, 'Grant applications');
-      await tap(t, 'Application #17');
-      await tap(t, 'Remove my comment');
-      expect(find.textContaining('Fixture comment'), findsOneWidget);
-      expect(find.textContaining('Another message'), findsNothing);
-      if (mode == 'changed author') {
-        api.existing!['status'] = {
-          'overallState': 'APPROVED',
-          'comments': [
-            {...mine, 'username': 'another'},
-          ],
-        };
-      }
-      await tap(t, mode == 'cancel' ? 'Cancel' : 'Remove comment');
-      expect(api.sends, [
-        if (mode == 'confirmed') {'applicationId': '17', 'commentId': '71'},
-      ]);
-      await t.pumpWidget(const SizedBox());
-    });
-  }
+  registerCommentReview();
   test(
     'Questions with repeated names preserve all answers and cannot hide status',
     () {
@@ -306,16 +246,16 @@ void main() {
                 },
               },
             ];
-            await start(t, api);
-            await tap(t, 'Grant applications');
-            await tap(t, 'Application #demo');
-            await tap(t, 'Revision 2');
+            await _start(t, api);
+            await _tap(t, 'Grant applications');
+            await _tap(t, 'Application #demo');
+            await _tap(t, 'Revision 2');
             expect(
               find.textContaining('Before · Earlier text'),
               findsOneWidget,
             );
             expect(find.textContaining('After · Changed text'), findsOneWidget);
-            await tap(t, 'Edit application');
+            await _tap(t, 'Edit application');
           } else {
             await t.pumpWidget(
               MaterialApp(
@@ -335,12 +275,12 @@ void main() {
             find.byKey(const ValueKey(('answer', 'demo-fund', 0))),
             'Updated research',
           );
-          await tap(t, 'Review application');
+          await _tap(t, 'Review application');
           await t.enterText(
             find.widgetWithText(TextFormField, 'Revision comment'),
             'Updated purpose',
           );
-          await tap(t, 'Review');
+          await _tap(t, 'Review');
           expect(api.sends, isEmpty);
           if (stale) {
             api.existing = {
@@ -351,7 +291,7 @@ void main() {
               },
             };
           }
-          await tap(t, 'Simulate submission');
+          await _tap(t, 'Simulate submission');
           if (stale) {
             expect(api.sends, isEmpty);
             expect(find.textContaining('Nothing sent'), findsOneWidget);
@@ -361,7 +301,7 @@ void main() {
               body['revision']['recipient'],
               original['currentRevision']['document']['recipient'],
             );
-            await tap(t, 'Simulated application');
+            await _tap(t, 'Simulated application');
             expect(find.text('Updated research'), findsOneWidget);
             expect(body['applicationId'], 'demo');
             expect(body['revision']['referenceIds'], ['external']);
@@ -384,28 +324,28 @@ void main() {
     t,
   ) async {
     final api = _Fixture();
-    await start(t, api);
+    await _start(t, api);
     expect(find.text('0 hours left'), findsOneWidget);
     expect(find.text('6 GB left'), findsOneWidget);
     expect(find.text('At limit'), findsOneWidget);
-    await tap(t, 'Unknown  1');
+    await _tap(t, 'Unknown  1');
     expect(find.text('Quota unknown'), findsOneWidget);
     expect(find.byType(LinearProgressIndicator), findsNothing);
-    await tap(t, 'Near limit  2');
+    await _tap(t, 'Near limit  2');
     expect(find.text('Archive'), findsNothing);
-    await tap(t, 'All providers');
+    await _tap(t, 'All providers');
     await t.tap(find.text('south').last);
     await t.pumpAndSettle();
-    await tap(t, 'Clear filters');
+    await _tap(t, 'Clear filters');
     await t.enterText(find.byType(TextField).first, 'GPU');
     await t.pumpAndSettle();
     expect(find.text('9 hours left'), findsOneWidget);
     expect(find.text('6 GB left'), findsNothing);
-    await tap(t, 'Overview');
+    await _tap(t, 'Overview');
     expect(find.text('6 GB left'), findsOneWidget);
     expect(find.text('At limit'), findsOneWidget);
     expect(find.text('Archive'), findsNothing);
-    await tap(t, 'View all');
+    await _tap(t, 'View all');
     expect(find.text('Archive'), findsOneWidget);
     await t.pumpWidget(const SizedBox());
   });
@@ -413,17 +353,17 @@ void main() {
     'Empty workspace can apply, failed reads retry, members cannot apply',
     (t) async {
       final api = _Fixture()..fail = true;
-      await start(t, api, project: 'vision');
+      await _start(t, api, project: 'vision');
       expect(find.text('Apply for resources'), findsNothing);
       api
         ..fail = false
         ..empty = true;
-      await tap(t, 'Retry allocations');
+      await _tap(t, 'Retry allocations');
       expect(find.text('No allocations in this workspace.'), findsOneWidget);
       final dynamic home = t.state(find.byType(Home));
       home.goSpace('nlp', 'Language lab', 4);
       await t.pumpAndSettle();
-      await tap(t, 'Apply for resources');
+      await _tap(t, 'Apply for resources');
       expect(api.scopes, ['nlp']);
       expect(api.sends, isEmpty);
       await t.pumpWidget(const SizedBox());
@@ -434,12 +374,12 @@ void main() {
     'Grant form keeps provider-specific amounts and required and optional answers separate',
     (t) async {
       final api = _Fixture()..multiple = true;
-      await start(t, api, project: 'nlp');
-      await tap(t, 'Apply for resources');
-      await tap(t, 'Research computing');
+      await _start(t, api, project: 'nlp');
+      await _tap(t, 'Apply for resources');
+      await _tap(t, 'Research computing');
       expect(find.text('North'), findsOneWidget);
       expect(find.text('South'), findsOneWidget);
-      await tap(t, '3 months');
+      await _tap(t, '3 months');
       await t.tap(find.text('6 months').last);
       await t.pumpAndSettle();
       expect(find.text('6 months'), findsOneWidget);
@@ -448,7 +388,7 @@ void main() {
         find.byKey(const ValueKey(('amount', 'demo-fund', 1))),
         '12',
       );
-      await tap(t, 'South');
+      await _tap(t, 'South');
       expect(find.text('CPU · 12 CPU-hours'), findsOneWidget);
       expect(
         find.byKey(const ValueKey(('amount', 'demo-fund', 1))),
@@ -458,7 +398,7 @@ void main() {
         find.byKey(const ValueKey(('answer', 'demo-fund', 0))),
         'Fixture purpose',
       );
-      await tap(t, 'Review application');
+      await _tap(t, 'Review application');
       expect(find.text('Required'), findsOneWidget);
       await t.enterText(
         find.byKey(const ValueKey(('answer', 'demo-fund', 1))),
@@ -466,14 +406,14 @@ void main() {
       );
       final north = find.byKey(const ValueKey(('amount', 'demo-fund', 0)));
       await t.enterText(north, '-1');
-      await tap(t, 'North');
-      await tap(t, 'Review application');
+      await _tap(t, 'North');
+      await _tap(t, 'Review application');
       expect(north.hitTestable(), findsOneWidget);
       await t.enterText(north, '');
-      await tap(t, 'Review application');
+      await _tap(t, 'Review application');
       expect(find.text('CPU · South · 12 CPU-hours'), findsOneWidget);
       expect(api.sends, isEmpty);
-      await tap(t, 'Simulate submission');
+      await _tap(t, 'Simulate submission');
       final rev = api.sends.single['revision'];
       final item = rev['allocationRequests'].single;
       final startDate = DateTime.fromMillisecondsSinceEpoch(
@@ -506,10 +446,10 @@ void main() {
       'Grant application for $project validates, reviews, edits and sends once',
       (t) async {
         final api = _Fixture();
-        await start(t, api, project: project);
-        await tap(t, 'Apply for resources');
-        await tap(t, 'Research computing');
-        await tap(t, 'Review application');
+        await _start(t, api, project: project);
+        await _tap(t, 'Apply for resources');
+        await _tap(t, 'Research computing');
+        await _tap(t, 'Review application');
         expect(find.text('Required'), findsOneWidget);
         await t.enterText(
           find.byKey(const ValueKey(('answer', 'demo-fund', 0))),
@@ -517,13 +457,13 @@ void main() {
         );
         final amount = find.byKey(const ValueKey(('amount', 'demo-fund', 0)));
         await t.enterText(amount, '1.5');
-        await tap(t, 'Review application');
+        await _tap(t, 'Review application');
         expect(api.sends, isEmpty);
-        await tap(t, 'Back to edit');
+        await _tap(t, 'Back to edit');
         await t.enterText(amount, '2');
         api.timeout = project == null;
-        await tap(t, 'Review application');
-        await tap(t, 'Simulate submission');
+        await _tap(t, 'Review application');
+        await _tap(t, 'Simulate submission');
         expect(api.scopes, [project, project]);
         final rev = api.sends.single['revision'];
         expect(
@@ -564,9 +504,9 @@ void main() {
     'Application autosave restores only in its original workspace and never submits',
     (t) async {
       final api = _Fixture();
-      await start(t, api, project: 'nlp');
-      await tap(t, 'Apply for resources');
-      await tap(t, 'Research computing');
+      await _start(t, api, project: 'nlp');
+      await _tap(t, 'Apply for resources');
+      await _tap(t, 'Research computing');
       final answer = find.byKey(const ValueKey(('answer', 'demo-fund', 0)));
       await t.enterText(answer, 'Fixture purpose');
       await t.pump(const Duration(seconds: 1));
@@ -574,18 +514,78 @@ void main() {
       expect(find.text('Draft saved locally'), findsOneWidget);
       await t.pageBack();
       await t.pumpAndSettle();
-      await tap(t, 'Apply for resources');
-      await tap(t, 'Resume draft');
+      await _tap(t, 'Apply for resources');
+      await _tap(t, 'Resume draft');
       expect(find.text('Fixture purpose'), findsOneWidget);
       await t.pageBack();
       await t.pumpAndSettle();
       final dynamic home = t.state(find.byType(Home));
       home.goSpace(null, 'Personal', 4);
       await t.pumpAndSettle();
-      await tap(t, 'Apply for resources');
+      await _tap(t, 'Apply for resources');
       expect(find.text('Resume draft'), findsNothing);
       expect(api.sends, isEmpty);
       await t.pumpWidget(const SizedBox());
     },
   );
+}
+
+Future<void> _tap(WidgetTester t, String label) =>
+    t.tapControl(find.text(label).first);
+Future<void> _start(WidgetTester t, _Fixture api, {String? project}) async {
+  await t.pumpWidget(MaterialApp(home: Home(api, () {})));
+  await t.pumpAndSettle();
+  final dynamic home = t.state(find.byType(Home));
+  home.goSpace(project, 'Test workspace', 4);
+  await t.pumpAndSettle();
+}
+
+void registerCommentReview() {
+  for (final mode in ['cancel', 'changed author', 'confirmed']) {
+    testWidgets('Remove only my reviewed grant comment · $mode', (t) async {
+      final api = _Fixture();
+      final mine = {
+        'id': '71',
+        'username': 'alex',
+        'comment': 'Fixture comment',
+      };
+      api.existing = {
+        'id': '17',
+        'createdBy': api.user,
+        'status': {
+          'overallState': 'APPROVED',
+          'comments': [
+            {'id': '70', 'username': 'another', 'comment': 'Another message'},
+            mine,
+          ],
+        },
+        'currentRevision': {
+          'revisionNumber': 3,
+          'document': {
+            'recipient': {'type': 'personalWorkspace', 'username': api.user},
+            'allocationRequests': [],
+          },
+        },
+      };
+      await _start(t, api);
+      await _tap(t, 'Grant applications');
+      await _tap(t, 'Application #17');
+      await _tap(t, 'Remove my comment');
+      expect(find.textContaining('Fixture comment'), findsOneWidget);
+      expect(find.textContaining('Another message'), findsNothing);
+      if (mode == 'changed author') {
+        api.existing!['status'] = {
+          'overallState': 'APPROVED',
+          'comments': [
+            {...mine, 'username': 'another'},
+          ],
+        };
+      }
+      await _tap(t, mode == 'cancel' ? 'Cancel' : 'Remove comment');
+      expect(api.sends, [
+        if (mode == 'confirmed') {'applicationId': '17', 'commentId': '71'},
+      ]);
+      await t.pumpWidget(const SizedBox());
+    });
+  }
 }

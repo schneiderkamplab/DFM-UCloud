@@ -187,6 +187,9 @@ def audit_app(app, platform):
     contents = app / 'Contents' if platform == 'macos' else app
     if platform == 'ios':
         _model_framework(contents)
+        if any(p.name in ('integration_test.framework', 'XCTest.framework') or
+               p.suffix == '.xctest' for p in contents.rglob('*')):
+            raise ValueError('iOS distribution bundle includes a test component')
     name = 'FlutterMacOS' if platform == 'macos' else 'Flutter'
     installed = contents / f'Frameworks/{name}.framework/{name}'
     reference = engine_binary(platform)
@@ -195,6 +198,9 @@ def audit_app(app, platform):
     info = plistlib.loads((contents / 'Info.plist').read_bytes())
     executable = (contents / 'MacOS' if platform == 'macos' else contents) / info['CFBundleExecutable']
     links = subprocess.check_output(['xcrun', 'otool', '-L', str(executable)], text=True)
+    if platform == 'ios' and ('integration_test' in links or 'XCTest.framework' in links or
+                              b'IntegrationTestPlugin' in executable.read_bytes()):
+        raise ValueError('iOS Runner references a test plugin')
     if '/System/Library/Frameworks/CryptoKit.framework/' not in links:
         raise ValueError('Native SSH must link Apple CryptoKit')
     if re.search(r'lib(?:ssl|crypto)\.', links, re.I):

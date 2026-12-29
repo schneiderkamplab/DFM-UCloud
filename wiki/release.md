@@ -15,6 +15,12 @@ Run formatting, Flutter analysis, host tests, browser and MCP loopback tests and
 
 Browser session storage is opt-in. Workspace API tokens default to secure saving. Only the device’s boolean saving preference goes into shared preferences. The two credential stores use separate keys. Existing macOS and iOS token entries and macOS session entries use native Keychain bridges. Other entries use [flutter_secure_storage](https://pub.dev/packages/flutter_secure_storage) with device-only unlocked iOS access, Android Keystore-backed storage, Linux Secret Service or Windows protected storage. Test unavailable storage, cancellation, relaunch, expiry, renewal, account switching and removal after sign-out. Verify a fresh login and a read-only dashboard on each supported OS. Never use a real workload to validate submission without separate authorization.
 
+## iOS test plugin isolation
+
+The iOS Podfile limits the Flutter integration test plugin to Debug. The Runner build phase uses [a configuration-specific registrant](../tool/ios_registrant.py) in Xcode's derived files. Debug retains the generated source. Profile and Release omit the test plugin while preserving the other registrations. Unexpected test registration syntax stops the build. Do not edit the generated source or Flutter SDK.
+
+Run `python3 -B tool/ios_registrant_test.py` and exercise the Debug simulator fixtures before rebuilding the device archive with `lib/main.dart`. The [Apple binary audit](../tool/apple_engine.py) rejects test bundles, the integration test framework, XCTest linkage and residual Runner registration. An ad hoc inspection signature provides local verification only.
+
 ## iOS artwork verification
 
 Keep the reviewed iOS PNGs in the asset catalog. Signed release builds use ImageMagick 7 to verify all 15 decoded images before signing. Archive and extracted IPA audits check the iPhone and iPad PNGs and the compiled 1024px marketing rendition in Assets.car against the approved artwork. Run both audits before uploading. If the design or Xcode encoding changes, inspect the generated icons and the compiled asset before updating the expected digests in tool/apple_engine.py.

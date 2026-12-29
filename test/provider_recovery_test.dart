@@ -4,8 +4,9 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:ucloud_app/main.dart';
 import 'package:ucloud_app/ucx.dart';
 
-import 'workspace_fixture.dart';
+import 'fixture_controls.dart';
 import 'provider_codec.dart' as codec;
+import 'workspace_fixture.dart';
 
 void main() {
   test(
@@ -118,30 +119,7 @@ void main() {
   });
 
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
-  Future<void> tap(WidgetTester t, String label) async {
-    final f = find.text(label).first;
-    await t.ensureVisible(f);
-    await t.pumpAndSettle();
-    await t.tap(f);
-    await t.pumpAndSettle();
-  }
-
-  Future<void> open(WidgetTester t, WorkspaceFixture api) async {
-    await t.pumpWidget(MaterialApp(home: Home(api, () {})));
-    await t.pumpAndSettle();
-    final dynamic home = t.state(find.byType(Home));
-    home.goSpace('nlp', 'Test workspace', 4);
-    await t.pumpAndSettle();
-    for (final l in [
-      'AI',
-      'Workspace chat',
-      'Test conversation',
-      'Open workspace chat',
-    ]) {
-      await tap(t, l);
-    }
-  }
-
+  registerBackgroundReview();
   testWidgets(
     'No AI quota keeps personal Assistant available and recovers on refresh',
     (t) async {
@@ -151,81 +129,23 @@ void main() {
       final dynamic home = t.state(find.byType(Home));
       home.goSpace('nlp', 'Test workspace', 4);
       await t.pumpAndSettle();
-      await tap(t, 'AI');
+      await _tap(t, 'AI');
       expect(find.text('Personal Assistant'), findsOneWidget);
       expect(find.text('Choose workspace'), findsOneWidget);
-      await tap(t, 'Choose workspace');
+      await _tap(t, 'Choose workspace');
       expect(find.text('My workspace'), findsWidgets);
-      await tap(t, 'My workspace');
+      await _tap(t, 'My workspace');
       expect(home.project, isNull);
       expect(find.text('Choose workspace'), findsOneWidget);
       api.locked = false;
-      await tap(t, 'Retry');
-      await tap(t, 'Workspace chat');
-      await tap(t, 'Choose model for new chat');
+      await _tap(t, 'Retry');
+      await _tap(t, 'Workspace chat');
+      await _tap(t, 'Choose model for new chat');
       expect(find.text('Fixture model'), findsOneWidget);
       expect(api.channels, isEmpty);
       await t.pumpWidget(const SizedBox());
     },
   );
-
-  Future<void> resume(WidgetTester t) async {
-    for (final state in [
-      AppLifecycleState.inactive,
-      AppLifecycleState.hidden,
-      AppLifecycleState.paused,
-      AppLifecycleState.hidden,
-      AppLifecycleState.inactive,
-      AppLifecycleState.resumed,
-    ]) {
-      t.binding.handleAppLifecycleStateChanged(state);
-    }
-    await t.pumpAndSettle();
-  }
-
-  testWidgets(
-    'Background return rechecks the wallet without replay or losing a draft',
-    (t) async {
-      final api = WorkspaceFixture();
-      await open(t, api);
-      await t.enterText(find.byType(TextField).last, 'Review before sending');
-      await resume(t);
-      expect(api.channels.single.isClosed, isFalse);
-      expect(find.text('Review before sending'), findsOneWidget);
-      api.locked = true;
-      await resume(t);
-      expect(api.channels.single.isClosed, isTrue);
-      expect(
-        find.textContaining('Could not verify AI allowance'),
-        findsOneWidget,
-      );
-      expect(api.events, ['openThread']);
-      api.locked = false;
-      await tap(t, 'Disconnected · Reload without resending');
-      await tap(t, 'Reconnect');
-      expect(api.events, ['openThread', 'openThread']);
-      expect(find.text('Review before sending'), findsOneWidget);
-      await t.pumpWidget(const SizedBox());
-    },
-  );
-
-  testWidgets('Changing account in the background hides the previous draft', (
-    t,
-  ) async {
-    final api = WorkspaceFixture();
-    await open(t, api);
-    await t.enterText(find.byType(TextField).last, 'Private draft');
-    api.user = 'different';
-    await resume(t);
-    expect(find.text('Private draft'), findsNothing);
-    expect(
-      find.textContaining('Account or workspace changed.'),
-      findsOneWidget,
-    );
-    expect(api.channels.single.isClosed, isTrue);
-    expect(api.events, ['openThread']);
-    await t.pumpWidget(const SizedBox());
-  });
 
   Future<void> menu(WidgetTester t, String entry) async {
     await t.tap(find.byTooltip('Actions').last);
@@ -242,7 +162,7 @@ void main() {
     final api = WorkspaceFixture();
     recordFor(String name) => {'id': 'test', 'title': name};
     api.chatState['threads'] = [recordFor('Original')];
-    await open(t, api);
+    await _open(t, api);
     Future<void> approve(String action) async {
       await t.tap(find.widgetWithText(FilledButton, action).last);
       await t.pump();
@@ -253,7 +173,7 @@ void main() {
 
     await menu(t, 'Rename');
     await t.enterText(find.byType(TextFormField).last, 'Revised');
-    await tap(t, 'Continue');
+    await _tap(t, 'Continue');
     await approve('Rename');
     api.patch({
       'threads': [recordFor('Original')],
@@ -283,7 +203,7 @@ void main() {
 
   testWidgets('A changed model list cannot apply a stale selection', (t) async {
     final api = WorkspaceFixture();
-    await open(t, api);
+    await _open(t, api);
     api.patch({
       'models': [
         {
@@ -297,7 +217,7 @@ void main() {
     await menu(t, 'Choose model');
     api.patch({'models': []});
     await t.pumpAndSettle();
-    await tap(t, 'Other model');
+    await _tap(t, 'Other model');
     expect(api.events, ['openThread']);
     expect(find.textContaining('Model choices changed'), findsOneWidget);
     await t.pumpWidget(const SizedBox());
@@ -306,19 +226,19 @@ void main() {
     'A changed provider cannot inherit a pending draft or cleanup references',
     (t) async {
       final api = WorkspaceFixture();
-      await open(t, api);
+      await _open(t, api);
       await t.enterText(find.byType(TextField).last, 'Keep the draft');
       api.address = 'https://alternate.invalid/inference/playground';
       api.channels.single.close();
       await t.pumpAndSettle();
-      await tap(t, 'Disconnected · Reload without resending');
-      await tap(t, 'Reconnect');
+      await _tap(t, 'Disconnected · Reload without resending');
+      await _tap(t, 'Reconnect');
       expect(api.channels, hasLength(1));
       expect(find.text('Keep the draft'), findsOneWidget);
       expect(find.textContaining('provider address changed'), findsWidgets);
       api.address = 'wss://example.invalid/inference/playground';
-      await tap(t, 'Disconnected · Reload without resending');
-      await tap(t, 'Reconnect');
+      await _tap(t, 'Disconnected · Reload without resending');
+      await _tap(t, 'Reconnect');
       expect(find.text('Keep the draft'), findsOneWidget);
       expect(api.events, ['openThread', 'openThread']);
       await t.pumpWidget(const SizedBox());
@@ -328,7 +248,7 @@ void main() {
     'An unrelated update and a different thread leave the original prompt recoverable',
     (t) async {
       final api = WorkspaceFixture();
-      await open(t, api);
+      await _open(t, api);
       await t.enterText(find.byType(TextField).last, 'Original request');
       await t.tap(find.byTooltip('Send'));
       await t.pump();
@@ -346,10 +266,10 @@ void main() {
       });
       await t.pumpAndSettle();
       expect(find.textContaining('Wrong conversation'), findsNothing);
-      await tap(t, 'Disconnected · Reload without resending');
-      await tap(t, 'Reconnect');
-      await tap(t, 'Delivery unknown · Review previous prompt');
-      await tap(t, 'Restore text');
+      await _tap(t, 'Disconnected · Reload without resending');
+      await _tap(t, 'Reconnect');
+      await _tap(t, 'Delivery unknown · Review previous prompt');
+      await _tap(t, 'Restore text');
       expect(find.text('Original request'), findsOneWidget);
       expect(api.events, ['openThread', 'chatComposer', 'openThread']);
       await t.pumpWidget(const SizedBox());
@@ -359,7 +279,7 @@ void main() {
     'New thread binds on prompt receipt and stops only the active response once',
     (t) async {
       final api = WorkspaceFixture();
-      await open(t, api);
+      await _open(t, api);
       await menu(t, 'New chat');
       api.patch({'currentThreadId': '', 'chat.messages': []});
       await t.pumpAndSettle();
@@ -413,4 +333,95 @@ void main() {
       await t.pumpWidget(const SizedBox());
     },
   );
+}
+
+Future<void> _tap(WidgetTester t, String label) =>
+    t.tapControl(find.text(label).first);
+Future<void> _open(WidgetTester t, WorkspaceFixture api) async {
+  await t.pumpWidget(MaterialApp(home: Home(api, () {})));
+  await t.pumpAndSettle();
+  final dynamic home = t.state(find.byType(Home));
+  home.goSpace('nlp', 'Test workspace', 4);
+  await t.pumpAndSettle();
+  for (final l in [
+    'AI',
+    'Workspace chat',
+    'Test conversation',
+    'Open workspace chat',
+  ]) {
+    await _tap(t, l);
+  }
+}
+
+void registerBackgroundReview() {
+  Future<void> waitForThread(
+    WidgetTester t,
+    WorkspaceFixture api,
+    int count,
+  ) async {
+    for (var i = 0; i < 50 && api.events.length < count; i++) {
+      await t.pump(const Duration(milliseconds: 80));
+    }
+    expect(api.events, List.filled(count, 'openThread'));
+  }
+
+  Future<void> resume(WidgetTester t) async {
+    for (final state in [
+      AppLifecycleState.inactive,
+      AppLifecycleState.hidden,
+      AppLifecycleState.paused,
+      AppLifecycleState.hidden,
+      AppLifecycleState.inactive,
+      AppLifecycleState.resumed,
+    ]) {
+      t.binding.handleAppLifecycleStateChanged(state);
+    }
+    await t.pumpAndSettle();
+  }
+
+  testWidgets(
+    'Background return rechecks the wallet without replay or losing a draft',
+    (t) async {
+      final api = WorkspaceFixture();
+      await _open(t, api);
+      await waitForThread(t, api, 1);
+      await t.enterText(find.byType(TextField).last, 'Review before sending');
+      await resume(t);
+      expect(api.channels.single.isClosed, isFalse);
+      expect(find.text('Review before sending'), findsOneWidget);
+      api.locked = true;
+      await resume(t);
+      expect(api.channels.single.isClosed, isTrue);
+      expect(
+        find.textContaining('Could not verify AI allowance'),
+        findsOneWidget,
+      );
+      expect(api.events, ['openThread']);
+      api.locked = false;
+      await _tap(t, 'Disconnected · Reload without resending');
+      await _tap(t, 'Reconnect');
+      await waitForThread(t, api, 2);
+      expect(find.text('Review before sending'), findsOneWidget);
+      await t.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets('Changing account in the background hides the previous draft', (
+    t,
+  ) async {
+    final api = WorkspaceFixture();
+    await _open(t, api);
+    await waitForThread(t, api, 1);
+    await t.enterText(find.byType(TextField).last, 'Private draft');
+    api.user = 'different';
+    await resume(t);
+    expect(find.text('Private draft'), findsNothing);
+    expect(
+      find.textContaining('Account or workspace changed.'),
+      findsOneWidget,
+    );
+    expect(api.channels.single.isClosed, isTrue);
+    expect(api.events, ['openThread']);
+    await t.pumpWidget(const SizedBox());
+  });
 }

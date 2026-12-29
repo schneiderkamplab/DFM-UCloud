@@ -9,7 +9,11 @@ import '../test/provider_media_fixture.dart';
 import '../test/provider_form_test.dart' show registerRestore;
 import '../test/provider_upload_test.dart' show registerUploads;
 import '../test/fixture_controls.dart';
-import '../test/file_review_test.dart' show registerFolderTransfer;
+import '../test/file_review_test.dart'
+    show registerFolderTransfer, registerArchiveReview;
+import '../test/task_review_test.dart' as tasks;
+import '../test/provider_recovery_test.dart' show registerBackgroundReview;
+import '../test/allocations_test.dart' show registerCommentReview;
 import '../test/resource_quote_test.dart' as review;
 
 void main() {
@@ -17,6 +21,10 @@ void main() {
   review.main();
   assistant.main();
   registerFolderTransfer(native: true);
+  registerArchiveReview();
+  tasks.main();
+  registerCommentReview();
+  registerBackgroundReview();
   registerIpLaunch();
   registerRestore();
   registerUploads(native: true);
@@ -37,8 +45,9 @@ void main() {
       await transition();
       Future<void> tap(String label) async {
         debugPrint('Fixture action · $label');
-        final button = find.text(label).first;
-        await t.waitForControl(button);
+        final matches = find.text(label);
+        await t.waitForControl(matches);
+        final button = matches.first;
         await t.ensureVisible(button);
         await t.waitForControl(button.hitTestable());
         await t.tap(button);
@@ -80,6 +89,21 @@ void main() {
       await tap('Confirm');
       expect(api.events, ['openThread', 'chatComposer', 'openThread']);
       expect(api.downloads, ['/api/inference/speech']);
+      api.permission('test');
+      await transition();
+      await tap('Allow');
+      await t.tapControl(find.byTooltip('Actions').last);
+      await tap('Block internet access');
+      await tap('Confirm');
+      api.permission('test');
+      await transition();
+      expect(find.text('Allow'), findsNothing);
+      await tap('Deny');
+      expect(
+        api.events.where((e) => e == 'internetPermissionResponse'),
+        hasLength(3),
+      );
+      expect(find.text('Synthetic prompt'), findsOneWidget);
       expect(api.writes, isEmpty);
       await t.pumpWidget(const SizedBox());
     },

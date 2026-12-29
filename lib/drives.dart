@@ -1,14 +1,23 @@
 part of 'main.dart';
 
+const _fileOrders = {
+  'Name': 'Name · A to Z',
+  'Name descending': 'Name · Z to A',
+  'Modified': 'Modified · newest first',
+  'Modified ascending': 'Modified · oldest first',
+  'Size': 'Size · largest first',
+  'Size ascending': 'Size · smallest first',
+};
+
 class _DriveMemory {
   int syncTab = 0;
-  String sort = 'Name', trash = '', upload = '';
+  String? sort, driveSort;
+  String trash = '', upload = '';
   final folders = <String>[''];
   int currentFolder = 0;
   String get path => folders[currentFolder];
   set path(String value) => folders[currentFolder] = value;
   bool? showMembers;
-  String driveSort = 'Name';
   bool hidden = false, outgoing = false, cancel = false;
   final recent = <String>[];
   _UploadBatch? queue;
@@ -93,7 +102,57 @@ class _DrivesState extends State<_Drives> {
 
   int rev = 0, scanId = 0;
   bool loadingRoots = false;
-  String get ordering => path.isEmpty ? m.driveSort : m.sort;
+  String get ordering => (path.isEmpty ? m.driveSort : m.sort) ?? 'Name';
+  late final orderPrefix =
+      'fileOrder.${sha256.convert(utf8.encode(jsonEncode([api.origin, account, scope])))}';
+
+  Future<void> restoreOrdering() async {
+    if (api.demo || m.driveSort != null && m.sort != null) return;
+    final memory = m, prefix = orderPrefix;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      String read(String kind) {
+        final stored = prefs.get('$prefix.$kind');
+        return stored is String && _fileOrders.containsKey(stored)
+            ? stored
+            : 'Name';
+      }
+
+      memory.driveSort ??= read('drives');
+      memory.sort ??= read('files');
+    } catch (_) {
+      memory.driveSort ??= 'Name';
+      memory.sort ??= 'Name';
+    }
+  }
+
+  Future<void> chooseOrdering(bool drives, String value) async {
+    if (!active || drives != path.isEmpty || !_fileOrders.containsKey(value)) {
+      return;
+    }
+    final memory = m;
+    setState(() {
+      if (drives) {
+        memory.driveSort = value;
+      } else {
+        memory.sort = value;
+      }
+      orderFiles();
+    });
+    if (api.demo) return;
+    final key = '$orderPrefix.${drives ? 'drives' : 'files'}';
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if ((drives ? memory.driveSort : memory.sort) != value) return;
+      if (await prefs.setString(key, value)) return;
+    } catch (_) {
+      // The in-memory choice is still valid for this workspace.
+    }
+    if (mounted && active) {
+      notice(context, 'Sort order applies for this session only.');
+    }
+  }
+
   late final memberKey =
       '${home.locationKey}.members.${home.scopeDigest(scope)}';
   void toggleMembers(bool value) {
@@ -441,6 +500,11 @@ class _DrivesState extends State<_Drives> {
 
   Future<List<Json>> load(String target) async {
     invalidateSizes();
+    final initialScan = scanId;
+    if (!api.demo && (m.driveSort == null || m.sort == null)) {
+      await restoreOrdering();
+      if (!active || initialScan != scanId) return [];
+    }
     if (target.isEmpty) {
       final ticket = scanId;
       if (scope != null && m.showMembers == null && !api.demo) {
@@ -812,6 +876,7 @@ class _DrivesState extends State<_Drives> {
   }
 
   Widget toolbar(VoidCallback reload) {
+    final sortingDrives = path.isEmpty;
     final parts = path.split('/');
     final recent = m.recent.where(
       (p) =>
@@ -900,31 +965,13 @@ class _DrivesState extends State<_Drives> {
               PopupMenuButton<String>(
                 tooltip: 'Sort',
                 icon: const Icon(Icons.sort),
-                onSelected: (v) {
-                  setState(() {
-                    if (path.isEmpty) {
-                      m.driveSort = v;
-                    } else {
-                      m.sort = v;
-                    }
-                    orderFiles();
-                  });
-                },
+                onSelected: (v) => chooseOrdering(sortingDrives, v),
                 itemBuilder: (_) => [
-                  for (final v in [
-                    'Name',
-                    'Modified',
-                    'Size',
-                    'Size ascending',
-                  ])
+                  for (final entry in _fileOrders.entries)
                     CheckedPopupMenuItem(
-                      value: v,
-                      checked: ordering == v,
-                      child: Text(switch (v) {
-                        'Size' => 'Size · largest first',
-                        'Size ascending' => 'Size · smallest first',
-                        _ => v,
-                      }),
+                      value: entry.key,
+                      checked: ordering == entry.key,
+                      child: Text(entry.value),
                     ),
                 ],
               ),
