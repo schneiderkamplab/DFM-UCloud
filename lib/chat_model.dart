@@ -257,7 +257,7 @@ class InferenceCatalog {
 
   Future<({Uri base, List<String> models})> models(AiWallet w) async {
     final data = await api.request(
-      'jobs/inference/models',
+      'jobs/inference/retrieveModels',
       project: w.project,
       query: {'providerId': w.provider},
     );

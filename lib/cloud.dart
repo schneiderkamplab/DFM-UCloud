@@ -120,15 +120,21 @@ class Cloud {
     String token,
     String? project,
     Json? body,
-    Map<String, String> query,
-  ) async {
+    Map<String, String> query, {
+    bool delete = false,
+  }) async {
     final uri = Uri.parse('$origin$path')
         .replace(queryParameters: query.isEmpty ? null : query);
-    final (code, text) = await _client.request(uri, {
-      'Authorization': 'Bearer $token',
-      'Project': ?project,
-      if (body != null) 'Content-Type': ContentType.json.toString(),
-    }, body == null ? null : jsonEncode(body));
+    final (code, text) = await _client.request(
+      uri,
+      {
+        'Authorization': 'Bearer $token',
+        'Project': ?project,
+        if (body != null) 'Content-Type': ContentType.json.toString(),
+      },
+      body == null ? null : jsonEncode(body),
+      delete: delete,
+    );
     if (this is PlatformCloud && (code == 401 || code == 403)) {
       throw Problem(
         'UCloud denied access. Check token expiry, revocation and project permissions.',
@@ -250,6 +256,40 @@ class Cloud {
       if (body != null) rethrow;
       return send();
     }
+  }
+
+  // Delete is a separate operation so a failed write cannot enter read retry logic.
+  Future<void> removeResource(String type, String? project, String id) async {
+    if (!const {
+          'ssh',
+          'networkips',
+          'ingresses',
+          'licenses',
+          'private-networks',
+          'shares',
+          'files/collections',
+          'jobs/stacks',
+          'containerRepositories',
+        }.contains(type) ||
+        id.trim().isEmpty ||
+        demo) {
+      throw Problem('Cannot remove this resource.');
+    }
+    final client = this;
+    if (client is! PlatformCloud) await authorize();
+    if (closed) throw ExpiredSession();
+    await _send(
+      '/api/$type',
+      client is PlatformCloud ? client._credential(project) : _access,
+      client is PlatformCloud ? null : project,
+      {
+        'items': [
+          {'id': id},
+        ],
+      },
+      {},
+      delete: true,
+    ).timeout(const Duration(seconds: 25));
   }
 
   Future<List<Json>> list(

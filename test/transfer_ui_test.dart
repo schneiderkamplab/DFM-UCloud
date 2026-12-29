@@ -44,12 +44,12 @@ void main() {
         await t.pumpAndSettle();
       }
 
-      await tap('Send SSH key');
+      await tap('Send key');
       await tap('Paste pairing code');
       expect(find.text('Check the pairing ID'), findsOneWidget);
       await tap('Cancel');
       expect(clipboard.startsWith(pairingPrefix), isTrue);
-      await tap('Send SSH key');
+      await tap('Send key');
       await tap('Paste pairing code');
       await tap('Send encrypted key');
       await tap('Copy encrypted transfer');

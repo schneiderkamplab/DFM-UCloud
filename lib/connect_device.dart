@@ -7,7 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'cloud.dart';
 import 'sections.dart';
-import 'ssh/key_manager.dart';
+
 import 'token_qr.dart';
 
 enum TokenLifetime {
@@ -40,11 +40,13 @@ enum TokenLifetime {
 class ConnectDevice extends StatefulWidget {
   final Cloud api;
   final String? initial;
-  final VoidCallback? manageTokens;
-  final String? workspace;
+  final bool embedded;
+  final ValueChanged<bool>? onBusy;
+
   const ConnectDevice({
-    this.manageTokens,
-    this.workspace,
+    this.embedded = false,
+    this.onBusy,
+
     super.key,
     required this.api,
     required this.initial,
@@ -190,6 +192,7 @@ class _ConnectDeviceState extends State<ConnectDevice> {
       await pickDate();
       return;
     }
+    widget.onBusy?.call(true);
     setState(() {
       busy = true;
       label = 'DFM UCloud ${now.toIso8601String().split('.').first}Z';
@@ -222,7 +225,10 @@ class _ConnectDeviceState extends State<ConnectDevice> {
         }
       } catch (_) {}
     }
-    if (mounted) setState(() => busy = false);
+    if (mounted) {
+      widget.onBusy?.call(false);
+      setState(() => busy = false);
+    }
   }
 
   @override
@@ -236,10 +242,12 @@ class _ConnectDeviceState extends State<ConnectDevice> {
     return PopScope(
       canPop: !busy,
       child: Scaffold(
-        appBar: AppBar(
-          title: const Text('Connect another device'),
-          automaticallyImplyLeading: !busy,
-        ),
+        appBar: widget.embedded
+            ? null
+            : AppBar(
+                title: const Text('Connect another device'),
+                automaticallyImplyLeading: !busy,
+              ),
         bottomNavigationBar:
             loading ||
                 error != null ||
@@ -283,48 +291,6 @@ class _ConnectDeviceState extends State<ConnectDevice> {
                 children: [
                   Text(account, style: Theme.of(context).textTheme.titleLarge),
                   const SizedBox(height: 12),
-                  if (label == null) ...[
-                    SettingsSection('SSH key', [
-                      ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        dense: true,
-                        title: const Text('Send or receive a key'),
-                        trailing: const Icon(Icons.chevron_right),
-                        onTap: () => Navigator.push<void>(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) => KeyManager(
-                              widget.api,
-                              widget.initial,
-                              widget.workspace ??
-                                  spaces[widget.initial] ??
-                                  widget.initial ??
-                                  'My workspace',
-                            ),
-                          ),
-                        ),
-                      ),
-                    ]),
-                    if (!widget.api.canProvision)
-                      SettingsSection('Workspace access', [
-                        const Text(
-                          'Open Manage on a verified workspace to show its QR code.',
-                        ),
-                        if (widget.manageTokens != null)
-                          FilledButton(
-                            onPressed: () {
-                              Navigator.pop(context);
-                              widget.manageTokens!();
-                            },
-                            child: const Text('Manage API tokens'),
-                          ),
-                      ])
-                    else
-                      Text(
-                        'Workspace access',
-                        style: Theme.of(context).textTheme.titleMedium,
-                      ),
-                  ],
                   if (loading) const LinearProgressIndicator(),
                   if (error != null)
                     Text(

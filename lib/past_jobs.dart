@@ -31,103 +31,127 @@ const _pastStates = {
   'EXPIRED': 'Expired',
 };
 
+typedef _HistoryScope = ({String name, _History history});
+typedef _PastEntry = ({String? scope, String label, Json job});
+
 class _PastJobs extends StatefulWidget {
-  final _History history;
+  final Map<String?, _HistoryScope> spaces;
+  final _History filters;
   final VoidCallback clear;
   final Cloud api;
-  final String? project;
-  final String title, query;
+  final String query;
   final Widget search;
-  final ValueChanged<String> submitted;
+  final void Function(String?, String, String) submitted;
   const _PastJobs(
-    this.history,
+    this.spaces,
+    this.filters,
     this.clear,
     this.api,
-    this.project,
-    this.title,
     this.query,
     this.search,
     this.submitted, {
     required super.key,
   });
-
   @override
   State<_PastJobs> createState() => _PastJobsState();
 }
 
 class _PastJobsState extends State<_PastJobs> {
-  Map<String, Json> get jobs => widget.history.jobs;
-  Set<String> get cursors => widget.history.cursors;
-  String? get next => widget.history.next;
-  String? error;
-  bool scanning = false;
-  Future<void> scan() async {
-    setState(() => scanning = true);
-    do {
-      await loadPage();
-    } while (mounted && scanning && next != null && error == null);
-    if (mounted) setState(() => scanning = false);
-  }
-
-  bool loading = false;
+  final failures = <String?, String>{};
+  bool scanning = false, loading = false;
+  bool get more => widget.spaces.values.any(
+    (s) => s.history.next != null || !s.history.loaded,
+  );
+  String get outcome => widget.filters.outcome;
+  set outcome(String s) => widget.filters.outcome = s;
 
   @override
   void initState() {
     super.initState();
-    if (!widget.history.loaded) loadPage();
+    loadPage(first: true);
   }
 
-  Future<void> loadPage() async {
+  Future<void> scan() async {
+    setState(() => scanning = true);
+    do {
+      await loadPage();
+    } while (mounted && scanning && more && failures.isEmpty);
+    if (mounted) setState(() => scanning = false);
+  }
+
+  // Each project owns its cursor and its job IDs, even when displayed together.
+  Future<void> loadPage({bool first = false}) async {
     if (loading) return;
+    final tasks = widget.spaces.entries.where((e) {
+      final h = e.value.history;
+      if (failures.isNotEmpty) return failures.containsKey(e.key);
+      return !h.loaded || (!first && h.next != null);
+    }).toList();
+    if (tasks.isEmpty) return;
+    final scanningAtStart = scanning;
     setState(() {
       loading = true;
-      error = null;
+      failures.clear();
     });
-    try {
-      // UCloud accepts one state per request. Keep its cross-state ordering.
-      final page = await widget.api.request(
-        'jobs/browse',
-        project: widget.project,
-        query: {'itemsPerPage': '50', 'next': ?next},
-      );
-      if (!mounted) return;
-      final String? cursor = page['next'];
-      final entries = <String, Json>{
-        for (final job in rows(page['items']))
-          if (_pastStates.containsKey(job['status']?['state']) &&
-              job['id'] is String)
-            job['id']: job,
-      };
-      if (cursor != null && cursor.isNotEmpty && !cursors.add(cursor)) {
-        throw Problem('Repeated history page. Refresh to reload past jobs.');
+    var index = 0;
+    Future<void> worker() async {
+      while (mounted &&
+          !widget.api.closed &&
+          index < tasks.length &&
+          (!scanningAtStart || scanning)) {
+        final e = tasks[index++];
+        final h = e.value.history;
+        try {
+          final page = await widget.api.request(
+            'jobs/browse',
+            project: e.key,
+            query: {'itemsPerPage': '50', 'next': ?h.next},
+          );
+          if (!mounted) return;
+          final String? cursor = page['next'];
+          final entries = <String, Json>{
+            for (final job in rows(page['items']))
+              if (_pastStates.containsKey(job['status']?['state']) &&
+                  job['id'] is String &&
+                  !(job['owner'] is Map &&
+                      job['owner'].containsKey('project') &&
+                      job['owner']['project'] != e.key))
+                job['id']: job,
+          };
+          if (cursor != null && cursor.isNotEmpty && !h.cursors.add(cursor)) {
+            throw Problem(
+              'Repeated history page. Refresh to reload past jobs.',
+            );
+          }
+          h.jobs.addAll(entries);
+          h.loaded = true;
+          h.next = cursor == '' ? null : cursor;
+        } catch (error) {
+          failures[e.key] = '${e.value.name} · ${message(error)}';
+        }
       }
-      jobs.addAll(entries);
-      widget.history
-        ..loaded = true
-        ..next = cursor == '' ? null : cursor;
-    } catch (e) {
-      error = message(e);
-    } finally {
-      if (mounted) setState(() => loading = false);
     }
+
+    await Future.wait(
+      List.generate(math.min(3, tasks.length), (_) => worker()),
+    );
+    if (mounted) setState(() => loading = false);
   }
 
-  Future<void> review(Json job) async {
+  Future<void> review(_PastEntry entry) async {
     final id = await cloneJob(
       context,
       widget.api,
-      widget.project,
-      widget.title,
-      job,
+      entry.scope,
+      entry.label,
+      entry.job,
       rerun: true,
     );
-    if (mounted && id != null) widget.submitted(id);
+    if (mounted && id != null) widget.submitted(entry.scope, entry.label, id);
   }
 
-  String get outcome => widget.history.outcome;
-  set outcome(String s) => widget.history.outcome = s;
-
-  Widget tile(Json job) {
+  Widget tile(_PastEntry entry) {
+    final job = entry.job;
     final created = job['createdAt'];
     final date = created is int && created > 0
         ? MaterialLocalizations.of(context)
@@ -142,7 +166,7 @@ class _PastJobsState extends State<_PastJobs> {
     };
     final String id = job['id'];
     return Padding(
-      key: ValueKey(id),
+      key: ValueKey((entry.scope, id)),
       padding: const EdgeInsets.only(bottom: 7),
       child: panel(
         Padding(
@@ -152,11 +176,11 @@ class _PastJobsState extends State<_PastJobs> {
             children: [
               _PastSettings(
                 widget.api,
-                widget.project,
+                entry.scope,
                 id,
-                () => review(job),
+                () => review(entry),
                 InkWell(
-                  onTap: () => review(job),
+                  onTap: () => review(entry),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
@@ -193,6 +217,7 @@ class _PastJobsState extends State<_PastJobs> {
                       const SizedBox(height: 4),
                       Text(
                         [
+                          if (widget.spaces.length > 1) entry.label,
                           ?date,
                           '#$id',
                           app['name'],
@@ -214,56 +239,38 @@ class _PastJobsState extends State<_PastJobs> {
 
   @override
   Widget build(BuildContext context) {
-    final matches = jobs.values
+    final jobs = <_PastEntry>[
+      for (final e in widget.spaces.entries)
+        for (final job in e.value.history.jobs.values)
+          (scope: e.key, label: e.value.name, job: job),
+    ];
+    int stamp(_PastEntry v) =>
+        v.job['createdAt'] is int ? v.job['createdAt'] : 0;
+    if (widget.spaces.length > 1) {
+      jobs.sort((a, b) => stamp(b).compareTo(stamp(a)));
+    }
+    final matches = jobs
         .where(
-          (job) =>
+          (entry) =>
               (outcome == 'All outcomes' ||
-                  _pastStates[job['status']['state']] == outcome) &&
+                  _pastStates[entry.job['status']['state']] == outcome) &&
               _jobMatches(
-                job,
+                entry.job,
                 widget.query,
-                widget.title,
-                JobConnections(job, const []),
+                entry.label,
+                JobConnections(entry.job, const []),
               ),
         )
         .toList();
-    final filter = Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10),
-      decoration: BoxDecoration(
-        color: surfaceCard,
-        border: Border.all(color: line),
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: DropdownButtonHideUnderline(
-        child: DropdownButton<String>(
-          value: outcome,
-          style: strong.copyWith(fontSize: 13),
-          items: [
-            for (final v in ['All outcomes', ..._pastStates.values])
-              DropdownMenuItem(value: v, child: Text(v)),
-          ],
-          onChanged: (v) => setState(() => outcome = v!),
-        ),
-      ),
-    );
+    final filters = ['All outcomes', ..._pastStates.values];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        LayoutBuilder(
-          builder: (_, c) =>
-              c.maxWidth < 320 ||
-                  MediaQuery.textScalerOf(context).scale(13) > 16
-              ? Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [widget.search, filter],
-                )
-              : Row(
-                  children: [
-                    Expanded(child: widget.search),
-                    const SizedBox(width: 10),
-                    filter,
-                  ],
-                ),
+        widget.search,
+        Subtabs(
+          ['All', ..._pastStates.values],
+          filters.indexOf(outcome),
+          (i) => setState(() => outcome = filters[i]),
         ),
         Container(
           margin: const EdgeInsets.symmetric(vertical: 10),
@@ -304,8 +311,8 @@ class _PastJobsState extends State<_PastJobs> {
             child: Text('Cancel search · ${jobs.length} loaded'),
           )
         else if (!loading &&
-            next != null &&
-            error == null &&
+            more &&
+            failures.isEmpty &&
             (widget.query.isNotEmpty || outcome != 'All outcomes'))
           TextButton(
             onPressed: scan,
@@ -314,19 +321,20 @@ class _PastJobsState extends State<_PastJobs> {
         for (final job in matches) tile(job),
         if (loading)
           const LinearProgressIndicator()
-        else if (error != null) ...[
-          Text(error!, style: TextStyle(color: amber)),
+        else if (failures.isNotEmpty) ...[
+          for (final error in failures.values)
+            Text(error, style: TextStyle(color: amber)),
           TextButton(onPressed: loadPage, child: const Text('Retry history')),
         ] else ...[
           if (matches.isEmpty)
             Text(
-              next != null
+              more
                   ? 'No matching past jobs on loaded pages'
                   : jobs.isEmpty
                   ? 'No past jobs in this workspace'
                   : 'No matching past jobs',
             ),
-          if (next != null)
+          if (more)
             OutlinedButton(
               onPressed: loadPage,
               child: const Text('Load older jobs'),

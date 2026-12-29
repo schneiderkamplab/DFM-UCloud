@@ -192,13 +192,7 @@ void main() {
       await tap(t, 'Corpus analysis');
       expect(t.widget<JobView>(find.byType(JobView)).project, 'nlp');
       expect(find.text('No output yet'), findsNothing);
-      await t.scrollUntilVisible(
-        find.text('Recent output'),
-        200,
-        scrollable: find.byType(Scrollable).first,
-      );
-      await t.pumpAndSettle();
-      await tap(t, 'Recent output');
+      await tap(t, 'Output');
       expect(find.text('No output yet'), findsOneWidget);
       await t.pageBack();
       await t.pumpAndSettle();
@@ -305,16 +299,15 @@ void main() {
       await t.tap(find.widgetWithText(ListTile, 'Language lab').last);
       await t.pumpAndSettle();
       expect(find.text('Corpus analysis'), findsOneWidget);
+      await tap(t, 'Switch workspace');
       await tap(t, 'All workspaces');
-      expect(home.board.mine, isFalse);
-      expect(home.board.search.text, isEmpty);
+      expect(home.tab, 1);
+      expect(home.allJobs, isTrue);
+      expect(home.board.mine, isTrue);
+      expect(home.board.search.text, 'missing');
       expect(home.board.scope, isNull);
       for (final name in ['Corpus analysis', 'Model training']) {
-        await t.scrollUntilVisible(
-          find.text(name),
-          180,
-          scrollable: find.byType(Scrollable).first,
-        );
+        await t.enterText(find.byType(TextField).first, name.toLowerCase());
         await t.pumpAndSettle();
         expect(find.text(name), findsOneWidget);
       }
@@ -436,7 +429,6 @@ void main() {
       expect(find.byTooltip('Start app'), findsOneWidget);
       for (final label in [
         'Switch workspace',
-        'All workspaces',
         'Past',
         'Details',
         'SSH',
@@ -447,7 +439,12 @@ void main() {
           await t.scrollUntilVisible(
             find.text(label),
             120,
-            scrollable: find.byType(Scrollable).first,
+            scrollable: find
+                .byWidgetPredicate(
+                  (w) =>
+                      w is Scrollable && w.axisDirection == AxisDirection.down,
+                )
+                .first,
           );
           await t.pumpAndSettle();
         }

@@ -1,5 +1,93 @@
 # UCloud app roadmap
 
+## Public release 3.0.0 · Drives, Resources, AI and web feature coverage
+
+This is the next release after 2.1.8 on macOS, iOS, Windows, Linux and Android. The older 2.2.0 heading below was an implementation checkpoint shipped in 2.1.0. The public version was changed from 2.2.0 to 3.0.0. The table below describes the implemented navigation. Unchecked items include partial workflows and unverified acceptance criteria. Compare the available actions and outcomes for each role, including secondary menus and detail pages. Preserve what already works.
+
+### Implementation status · 2026-12-29
+
+- [x] Keep all-workspace Active and Past inside Jobs. Share the search and separate status filters. Group job details under Overview, Telemetry and Output. Add subviews for Applications, Shared, Synchronization, Members, Networking, AI and Assistant settings.
+- [x] Add the shared workspace layout, horizontal content tabs and pinned Access and Settings destinations above the account identity. Preserve the existing phone navigation and the standalone Jobs destination.
+- [x] Keep drive paths, recently visited folders, sorting, catalog queries, activity filters and usage periods separate per workspace during a session. Ignore stale folder responses. Keep token sign-in management separate from cloud token administration.
+- [x] Add native file browsing, multi-selection, reviewed file actions, existing favorite lookup, incoming and outgoing shares, Syncthing device management and folder-to-job handoff. Reuse the job picker's scoped reader and upload protocol.
+- [x] Add resource inventories and creation, reviewed release with a dependency recheck, project group access, historical usage, grant history, application categories, repositories and stacks.
+- [x] Add workspace model discovery, a separate UCX conversation client, model controls and an Assistant shortcut. Keep local history and MCP permissions separate from the workspace chat service.
+- [x] Exercise navigation, pagination, review cancellation, late responses, usage, AI and resource release with [synthetic fixtures](test/workspace_300_test.dart). See [verification](wiki/state.md) for what was built.
+
+### Outstanding coverage
+
+| Area | Remaining work |
+|---|---|
+| Drives | Destination picker across workspaces, permanent drive removal, full preview and editing, favorite changes, resumable and directory uploads, share links and sync folder configuration |
+| Resources | Inline creation from a launch draft, attachments and detachments, provider-specific configuration, charge estimates, incoming grant reviews and allocation administration |
+| Workspace AI | File attachments, sandbox and configured tool management, complete provider and context validation, device recovery and end-to-end testing against a synthetic provider |
+| Catalog and projects | Custom app authoring, publishing, stack management, invitation links and full project settings |
+| Account | Complete the route inventory for account, provider, administration and support screens. Retain the identity provider's security boundaries. |
+
+### Navigation and continuity
+
+Keep **Dashboard** and **Assistant** above the workspace switcher. Exactly five workspace destinations, with second-level tabs in the content area. Pin Access and Settings above the account identity. Retain Dashboard, Jobs, Assistant and More on phones.
+
+| Destination | Content |
+|---|---|
+| Overview | Workspace summary |
+| Jobs | Active (Running and Queued filters), Past, Applications (including container repositories), Stacks |
+| Drives | Files, Favorites, Shared, Synchronization, Trash |
+| Project | Members (including pending invitations), Groups, Subprojects, Settings |
+| Resources | Allocations, Usage, Networking, Licenses, AI, Grant applications |
+| Access | SSH keys (UCloud / device), API tokens (issued / device), Connect devices (send / receive), Agent access (Connection / Permissions / Activity) |
+| Settings | Account, Appearance, Notifications (Inbox, Rules, Preferences), Assistant, About |
+
+- [ ] Keep workspace selection large, searchable and visible. Hide project-only options in personal workspaces.
+- [ ] Show the active workspace and provider in context. Keep filters, selection, scroll position and last folder or thread per account and workspace. Back returns to the originating task with its draft intact. Discard stale responses after a switch.
+- [ ] Use compact grouped rows, clear action buttons, details on demand, keyboard shortcuts and touch-friendly menus. Put frequent actions first. Show why an action is unavailable and offer the relevant next step. Distinguish missing access, missing allocation, unavailable provider, empty results and connection failure.
+
+### Drives
+
+- [x] Sort whole drives by total size, including manual calculation for missing totals. Remember the Show member files switch per account and project.
+- [x] Display recursive folder sizes and sort files and folders by byte count in either direction. Offer an explicit cancellable metadata scan when providers omit totals. Leave inaccessible or incomplete totals unknown.
+
+- [ ] Turn the existing job folder picker into a shared file browser with browse, attach and destination modes. Show drives, personal or member files where permitted, shared items, favorites, recent paths, usage and free space. Support drive creation, renaming, permissions and removal where available.
+- [ ] Provide breadcrumbs, path entry and copy, search, sort, hidden files, multi-select, metadata, previews, visualization and supported editing. Offer open with an application, download, upload files or folders, create folder, rename, copy, move, trash, restore and permanent deletion where supported.
+- [ ] Show transfer progress outside the current folder. Support conflict resolution, cancel and retry, resumable transfers where supported and item-level results for partial failures. Show source and destination together before cross-workspace operations.
+- [ ] Cover shared with me, shared by me, invitations, links, access changes and revocation. Include supported file synchronization, device management and container repositories. Respect feature flags and provider restrictions.
+- [ ] **Acceptance** — From a job draft in A, select a permitted folder in B with read/write by default, return to A with all inputs intact and show both scopes at review. From Drives, start the same workflow with the folder preselected. Exercise denied access, interrupted upload, duplicate filenames and restore.
+
+### Resources · Allocations and usage
+
+- [ ] Open with a compact workspace summary of remaining balances, usage and expiry. Keep **Apply for resources** visible. Give each category a direct action, such as **Start job** for compute, **Open Drives** for storage, **Manage IPs** for networking and **Choose model** or **Resume chat** for AI. Preselect the matching workspace and provider.
+- [ ] Show what is available and what is already in use together. Expand a category to inspect usage, attached resources, costs and permissions. Keep Networking and Licenses searchable without requiring an allocation category. Keep keys, tokens and other items without a quota accessible even when there are no active allocations.
+- [ ] **Acceptance** — Open a storage warning, find the relevant drive and return to the same balance. From an AI allowance, resume a workspace thread without reselecting the project. Verify that exhausted balances still allow inspection and lead directly to an application for the right resource.
+
+#### Manage resources
+
+- [ ] List public links, IP addresses, private networks and licenses. Manage registered SSH public keys and API tokens in Access. Reuse existing key and token flows. Distinguish local credentials from server registrations.
+- [ ] Show provider, state, ownership, expiry, usage or cost, permissions and attached jobs. Support creation, configuration, access management, attachment, detachment, release and revocation as applicable to each type. Copy addresses directly. Never redisplay secret values from history.
+- [ ] Link both ways between job details and resources. Filter compatible resources in the launch editor and offer inline creation without losing the draft. Show affected jobs and charges before a change. Recheck dependencies before release.
+- [ ] **Acceptance** — Identify an IP's job, return to the same filtered list, select an eligible resource in a draft and handle a resource becoming busy. Test insufficient quota, token expiry, revoked access, cancellation and uncertain outcomes without duplicate writes.
+
+#### Use UCloud AI
+
+- [ ] Open Models and Chat from the AI balance. Also offer a direct **Workspace chat** shortcut in Assistant that opens the same threads and model picker. Keep existing Assistant conversations and model choices intact. Search and compare eligible models by provider, capabilities, context, price and allowance. Open model details, copy supported API examples with placeholders and start a chat with that model. Show the billed project and storage destination before sending.
+- [ ] Support the web service's workspace threads, attachments, sandbox and configured tools where available. Provide new, resume, rename, delete, streaming Markdown, stop and retry. Put model-specific controls under Settings, including output limit, sampling, system prompt and penalties.
+- [ ] Reuse Assistant rendering and input components. Clearly distinguish workspace-stored AI chats from existing Assistant history, local models and custom endpoints. Never silently upload history or inherit MCP permissions into another service. Offer a deliberate model choice for Assistant.
+- [ ] **Acceptance** — Resume a fixture web thread, attach a file from Drives, interrupt streaming and recover without sending twice. Distinguish missing AI allowance from missing storage and offer Switch workspace or Apply for resources. Verify thread isolation, model changes and context limits.
+
+### Remaining web workflows
+
+- [ ] Track each production route and action as covered, partial, missing or unavailable for the current role, provider or deployment. Record the native entry point, missing behavior and fixture evidence. Check the web source again before release. A browser shortcut alone does not count as native coverage.
+- [ ] **Applications and compute** — catalog discovery, favorites, categories, versions, custom app creation, editing and forks, imports, stacks and permissions, rank selection, shell, web and VNC access. Preserve launch, clone, rerun and connection preferences.
+- [ ] **Projects and accounting** — settings, invitations, membership and groups, subprojects, usage breakdowns, product and price information, allocation management, incoming and outgoing grants, revisions, comments and decisions. Connect each notice to its relevant detail or action.
+- [ ] **Account and platform** — profile, avatar, appearance, number formatting, notification and job report preferences, news, activity and background tasks, provider connections, gifts, CLI downloads, registration, verification, sessions, two-factor settings and service agreements. Keep identity-provider steps in the appropriate secure system flow.
+- [ ] **Privileged workflows** — separately inventory provider management, administration, support assistance and application studio publishing and curation. Expose only authorized actions with explicit target and role context. Track deployment-specific gaps individually.
+
+### Verification
+
+- [ ] Start with macOS fixtures and run shared workflow tests across all five platform variants. Cover browser and token access, personal and project contexts, role restrictions, pagination, stale responses, offline recovery, light/dark/automatic appearance, enlarged text, keyboard and screen readers.
+- [ ] Verify native file picking, transfers, sharing and app suspension on each platform. Require a clear review for changes and cost, preserve drafts on failure and reconcile uncertain responses before retry. Use synthetic data only. Track unverified device behavior separately in [the wiki](wiki/state.md).
+
+Source inventory — sibling UCloud checkout `74a8a8aab2`, under `frontend-web/webclient/app`. Start with `Core.tsx`, `Routes.ts`, `ui-components/Sidebar.tsx` and each feature router. This is a source comparison, not confirmation of the deployed feature flags.
+
 ## 2.0.0 usability review and follow-up
 
 **Public release 2.1.0** combines all five checkpoints below. The numbers in the table identify implementation stages only.

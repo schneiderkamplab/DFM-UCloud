@@ -115,6 +115,8 @@ class AgentProjects {
 
   List<ObjectMap> schemas() => _schemas();
 
+  // Session-only metadata. Do not retain arguments, replies, or user text.
+  final activity = <({DateTime time, String tool, String workspace})>[];
   Future<ObjectMap?> handle(
     ObjectMap msg,
     String? session,
@@ -159,6 +161,17 @@ class AgentProjects {
     if (tool is! String || raw is! ObjectMap) return invalid();
     final args = ObjectMap.from(raw);
     final current = selected(session);
+    if (schemas().any((s) => s['name'] == tool)) {
+      final target = args['projectId'] ?? current;
+      activity.insert(0, (
+        time: DateTime.now(),
+        tool: tool,
+        workspace: tool == counts || tool == allJobs || tool == list
+            ? 'Shared workspaces'
+            : allowed[target] ?? 'Outside shared workspaces',
+      ));
+      if (activity.length > 50) activity.removeLast();
+    }
     if (tool == list) {
       if (args.isNotEmpty) return invalid();
       return answer({

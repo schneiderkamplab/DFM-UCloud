@@ -44,7 +44,9 @@ Send only to the fixed UCloud HTTPS API without following redirects. Use the [to
 
 ### Connect another device
 
-Open **Connect another device** in the sidebar. SSH key transfer is a separate choice with its own approval. Browser sign-in allows creation of new workspace credentials. A token sign-in can share existing verified credentials individually. Select individual workspaces or **Select all workspaces**. The personal workspace is included. Choose 7, 30 (default) or 90 days, 6 or 12 calendar months, or a specific future date. The last confirmed preset is remembered per account. Specific dates and batches of selected projects are not reused. All selected tokens expire together at the start of the displayed local date. **Review transfer** lists the account, workspace names and IDs. Confirming creates a separate UCloud platform token per selection. The browser session stays on the source device.
+On a signed-in receiving device choose **Access → Connect devices → Receive**. Scan the workspace code on iOS, Android or macOS, or enter a token manually. Verify the workspace list before continuing. Switching sign-in methods ends current agent access. Choose **SSH key** to pair for key transfer separately.
+
+Open **Access → Connect devices → Send → Workspace access**. SSH key transfer is a separate choice with its own approval. Browser sign-in allows creation of new workspace credentials. A token sign-in can share existing verified credentials individually. Select individual workspaces or **Select all workspaces**. The personal workspace is included. Choose 7, 30 (default) or 90 days, 6 or 12 calendar months, or a specific future date. The last confirmed preset is remembered per account. Specific dates and batches of selected projects are not reused. All selected tokens expire together at the start of the displayed local date. **Review transfer** lists the account, workspace names and IDs. Confirming creates a separate UCloud platform token per selection. The browser session stays on the source device.
 
 One QR holds up to 55 workspaces. For larger accounts use smaller batches. Choose **Show transfer QR → Reveal QR code**. On the other device choose **Scan a transfer code**. The app shows how many tokens arrived and verifies them automatically. No separate add step is needed. Check the resulting identity, workspaces and expiry before continuing. Windows and Linux can display codes and accept manual entry. Camera scanning is available on macOS, iOS and Android. Use **Replace token** in a workspace menu for a single replacement belonging to the same account and workspace. A verification failure leaves the existing set intact.
 
@@ -52,7 +54,7 @@ Token creation stops on the first failure. The QR includes only confirmed result
 
 ### Transfer one workspace by QR
 
-On any platform, open **Account → API tokens** and choose **Manage → Show QR code** for a verified workspace. Stop screen sharing before choosing **Reveal QR code**. On iOS, Android or macOS choose **Scan a transfer code**. Scan only your own code. Check the receipt, account and verified workspace before continuing. You can enter tokens manually on any platform.
+On any platform, open **Access → API tokens → On this device** and choose **Manage → Show QR code** for a verified workspace. Stop screen sharing before choosing **Reveal QR code**. On iOS, Android or macOS choose **Scan a transfer code**. Scan only your own code. Check the receipt, account and verified workspace before continuing. You can enter tokens manually on any platform.
 
 The QR contains the complete reusable credential in plain text. Anyone who captures it can use it. It hides after at most 60 seconds or when the app loses focus. Hiding it does not invalidate copies. Revoke exposed tokens in UCloud. Browser sessions cannot be exported this way.
 

@@ -91,12 +91,20 @@ class RequestClient {
   Future<(int, String)> request(
     Uri uri,
     Map<String, String> headers,
-    String? body,
-  ) async {
+    String? body, {
+    bool delete = false,
+  }) async {
     if (_closed) throw const HttpException('Closed');
     final client = _client;
     if (client != null) {
-      final req = await client.openUrl(body == null ? 'GET' : 'POST', uri);
+      final req = await client.openUrl(
+        delete
+            ? 'DELETE'
+            : body == null
+            ? 'GET'
+            : 'POST',
+        uri,
+      );
       req.followRedirects = false;
       headers.forEach(req.headers.set);
       if (body != null) req.add(utf8.encode(body));
@@ -110,6 +118,7 @@ class RequestClient {
         'url': uri.toString(),
         'headers': headers,
         'body': body,
+        if (delete) 'delete': true,
       });
       if (data is! List) throw const HttpException('Request failed');
       return (data.first as int, data.last as String);

@@ -7,6 +7,16 @@ description: Ordered work and acceptance checks.
 
 ## Product roadmap
 
+- [x] Add [Jobs and job details subviews](dashboard.md#workspace-jobs), scoped cross-workspace history and segmented navigation across the catalog, sharing, synchronization, project invitations, networking, AI and Assistant settings.
+
+- [x] Add remembered subviews for each Access tab and Notifications. Separate local credentials from cloud registrations and sending from receiving.
+
+- [x] Sort drive roots by total size and filter member drives per project.
+- [x] Show and sort [recursive folder sizes](dashboard.md#folder-sizes). Exercise paginated listings, hidden files, denied access and cancellation with synthetic fixtures.
+
+- [x] Implement the [3.0.0 workspace structure](dashboard.md) and check shared navigation in the five Flutter target variants. Keep Jobs independent. Pin Access and Settings above the account identity and remember their tabs separately.
+- [ ] Complete the [remaining web workflows](../TODO.md#outstanding-coverage). Verify native Windows and Linux builds, mobile lifecycle, file pickers and accessibility. Extend the synthetic provider to exercise full UCX sessions, lost connections, sharing permissions, partial transfers and release races. See [current evidence](state.md).
+
 - [x] Prepare like-for-like [renewals](chat.md) from approved history and current quotas. Verify provider labels, positive amounts, expiry boundaries, large-project limits and local draft review with fixtures.
 - [ ] Expand grant term recognition if providers adopt alternative wording or structured eligibility rules. Keep the source guidance visible.
 
@@ -14,7 +24,7 @@ description: Ordered work and acceptance checks.
 
 - [x] Implement [grant drafting context management](state.md) with provider selection, token budgets, device limits, clarification history and approval checks in 2.1.8.
 
-- [ ] Check the Jobs workspace picker and all-workspace shortcut with VoiceOver and TalkBack on physical devices using fixture projects with long names.
+- [ ] Check the Jobs workspace picker and all-workspace selection with VoiceOver and TalkBack on physical devices using fixture projects with long names.
 
 - [ ] Check [chat navigation](chat.md) on physical devices with VoiceOver or TalkBack, long chat names, the software keyboard open and a large list. Verify platform secure storage across restarts with a fixture account. Check shared MCP expiry in the background and revocation of a linked desktop grant across open chats.
 
@@ -72,7 +82,7 @@ See [screen reviews and the in-app MCP chatbot](../TODO.md) for the UI sequence,
 - [x] Verify allocation filters, balance states and confirmed grant submission for personal and project scopes with fixtures.
 - [ ] Verify grant template availability and request acceptance with a separately authorized test environment.
 
-- [x] Verify Jobs and Past filters, pagination, independent searches, settings preview and source revalidation using offline fixtures.
+- [x] Verify Jobs and Past filters, pagination, shared search, per-workspace history, settings preview and source revalidation using offline fixtures.
 
 - [x] Check Overview navigation, job details, queue context, settings and incomplete data using fixtures at compact and desktop widths.
 

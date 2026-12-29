@@ -1,7 +1,8 @@
 part of 'main.dart';
 
 extension _HomeChat on _HomeState {
-  void openChat() {
+  void openChat({SharingChoice? initialAccess}) {
+    if (panelBusy) return;
     Navigator.push<void>(
       context,
       MaterialPageRoute(
@@ -15,6 +16,15 @@ extension _HomeChat on _HomeState {
           agent,
           submitted,
           device: api.demo ? null : alerts,
+          initialAccess: initialAccess,
+          workspaceChat: () {
+            Navigator.pop(context);
+            goSpace(project, title, 4);
+            updateHome(() {
+              viewMemory.threads = true;
+              viewMemory.sections[4] = 4;
+            });
+          },
           onClone: (scope, label, id) {
             if (!mounted) return;
             Navigator.pop(context);
@@ -42,6 +52,8 @@ extension _HomeChat on _HomeState {
 class AssistantChat extends StatefulWidget {
   final void Function(String, int)? onWorkspace;
   final void Function(String?, String, String)? onClone;
+  final VoidCallback? workspaceChat;
+  final SharingChoice? initialAccess;
   final DeviceAlerts? device;
   final Future<ChatProfile?> Function(String) loadProfile;
   final Cloud api;
@@ -57,6 +69,8 @@ class AssistantChat extends StatefulWidget {
     this.submitted, {
     this.loadProfile = ChatProfile.load,
     this.device,
+    this.workspaceChat,
+    this.initialAccess,
     this.onWorkspace,
     this.onClone,
     super.key,
@@ -381,6 +395,7 @@ class _AssistantChatState extends State<AssistantChat> {
     if (!mounted) return;
     input.text = history.current.draft;
     setState(() => loading = false);
+    if (widget.initialAccess case final choice?) grant(choice);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && scroll.hasClients) {
         scroll.jumpTo(scroll.position.maxScrollExtent);
@@ -544,45 +559,6 @@ class _AssistantChatState extends State<AssistantChat> {
   }
 
   final composerFocus = FocusNode();
-
-  bool get desktopComposer => const {
-    TargetPlatform.macOS,
-    TargetPlatform.windows,
-    TargetPlatform.linux,
-  }.contains(defaultTargetPlatform);
-
-  KeyEventResult composerKey(FocusNode _, KeyEvent event) {
-    final key = event.logicalKey;
-    if (key != LogicalKeyboardKey.enter &&
-        key != LogicalKeyboardKey.numpadEnter) {
-      return KeyEventResult.ignored;
-    }
-    final value = input.value;
-    final keyboard = HardwareKeyboard.instance;
-    if (!value.composing.isCollapsed ||
-        keyboard.isControlPressed ||
-        keyboard.isMetaPressed ||
-        keyboard.isAltPressed) {
-      return KeyEventResult.ignored;
-    }
-    if (event is KeyDownEvent && !busy) {
-      if (keyboard.isShiftPressed) {
-        if (!value.selection.isValid) return KeyEventResult.ignored;
-        Actions.invoke(
-          composerFocus.context!,
-          ReplaceTextIntent(
-            value,
-            '\n',
-            value.selection,
-            SelectionChangedCause.keyboard,
-          ),
-        );
-      } else {
-        unawaited(send());
-      }
-    }
-    return KeyEventResult.handled;
-  }
 
   String? failedPrompt;
   bool retrySafe = false;
@@ -773,6 +749,12 @@ class _AssistantChatState extends State<AssistantChat> {
                       ),
               ),
         actions: [
+          if (widget.workspaceChat != null)
+            IconButton(
+              tooltip: 'Workspace chat',
+              onPressed: busy || loading ? null : widget.workspaceChat,
+              icon: const Icon(Icons.cloud_outlined),
+            ),
           if (!wide) newChatButton(),
           if (!widget.api.demo && !narrow && !wide)
             IconButton(
@@ -1025,7 +1007,15 @@ class _AssistantChatState extends State<AssistantChat> {
                           Expanded(
                             child: Focus(
                               canRequestFocus: false,
-                              onKeyEvent: desktopComposer ? composerKey : null,
+                              onKeyEvent: desktopComposer
+                                  ? (_, event) => _composerKey(
+                                      event,
+                                      input,
+                                      composerFocus,
+                                      busy,
+                                      send,
+                                    )
+                                  : null,
                               child: TextField(
                                 controller: input,
                                 focusNode: composerFocus,
@@ -1076,4 +1066,49 @@ class _AssistantChatState extends State<AssistantChat> {
       ),
     );
   }
+}
+
+bool get desktopComposer => const {
+  TargetPlatform.macOS,
+  TargetPlatform.windows,
+  TargetPlatform.linux,
+}.contains(defaultTargetPlatform);
+
+KeyEventResult _composerKey(
+  KeyEvent event,
+  TextEditingController input,
+  FocusNode composerFocus,
+  bool busy,
+  VoidCallback send,
+) {
+  final key = event.logicalKey;
+  if (key != LogicalKeyboardKey.enter &&
+      key != LogicalKeyboardKey.numpadEnter) {
+    return KeyEventResult.ignored;
+  }
+  final value = input.value;
+  final keyboard = HardwareKeyboard.instance;
+  if (!value.composing.isCollapsed ||
+      keyboard.isControlPressed ||
+      keyboard.isMetaPressed ||
+      keyboard.isAltPressed) {
+    return KeyEventResult.ignored;
+  }
+  if (event is KeyDownEvent && !busy) {
+    if (keyboard.isShiftPressed) {
+      if (!value.selection.isValid) return KeyEventResult.ignored;
+      Actions.invoke(
+        composerFocus.context!,
+        ReplaceTextIntent(
+          value,
+          '\n',
+          value.selection,
+          SelectionChangedCause.keyboard,
+        ),
+      );
+    } else {
+      send();
+    }
+  }
+  return KeyEventResult.handled;
 }

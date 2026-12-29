@@ -91,31 +91,6 @@ extension _Members on _HomeState {
         ),
       ),
       const SizedBox(height: 12),
-      const ExpansionTile(
-        title: Text('Project roles'),
-        children: [
-          Text(
-            'The principal investigator leads the project. Administrators can manage members and apply for resources. Members use shared resources.',
-          ),
-        ],
-      ),
-      if (status['invitesUnavailable'] == true)
-        Text('Pending invitations unavailable', style: small),
-      if (status['pendingInvitations'] is List &&
-          (status['pendingInvitations'] as List).isNotEmpty)
-        ExpansionTile(
-          title: const Text('Pending invitations'),
-          children: [
-            for (final v in status['pendingInvitations'])
-              ListTile(
-                title: Text(
-                  v is Map
-                      ? v['recipient'] ?? 'Invitation pending'
-                      : v.toString(),
-                ),
-              ),
-          ],
-        ),
       searchBox(localSearch, localFocus, 'Find username or role'),
       const SizedBox(height: 8),
       Wrap(
@@ -158,6 +133,15 @@ extension _Members on _HomeState {
         ),
       for (final person in shown)
         _memberCard(person['username'], person['role'] ?? ''),
+      const ExpansionTile(
+        key: PageStorageKey('roles'),
+        title: Text('Project roles'),
+        children: [
+          Text(
+            'The principal investigator leads the project. Administrators can manage members and apply for resources. Members use shared resources.',
+          ),
+        ],
+      ),
     ];
   }
 
@@ -426,6 +410,7 @@ extension _Members on _HomeState {
           context,
           inviting ? 'Invitation submitted' : 'Membership updated',
         );
+        if (inviting) sectionRevision++;
         await load(quiet: true);
       }
     } catch (e) {

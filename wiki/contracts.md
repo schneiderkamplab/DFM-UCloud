@@ -5,6 +5,14 @@ description: Source references and protocol boundaries.
 ---
 # Integration notes
 
+## Workspace services in 3.0.0
+
+The read-only reference is the sibling UCloud checkout at `74a8a8aab2`. Resource calls follow the definitions in `provider-integration/shared/pkg/orchestrators`. Project groups and invitations follow `foundation/projects.go`. Separate bulk DELETE requests from retriable reads. Verify the current workspace at confirmation and fetch current dependencies before releasing a resource. File operations use absolute drive paths, reject conflicts by default and do not replay uncertain writes.
+
+The inference API uses `jobs/inference/retrieveModels`, `retrievePlaygroundThreads` and `openPlayground`. The workspace chat client implements the binary UCX model and event subset used by `Inference/Playground.tsx`. Apple platforms use URLSession. The client reads model fields and ignores the remote layout. Keep credentials and message bodies out of logs. Streaming preferences and active streams have different fields. Merge in-progress messages only for the current thread. The protocol fixture validates framing and model updates without contacting a provider.
+
+## Assistant and grants
+
 The in-app renewal tool requires application draft permission, an explicit shared workspace and an eligible role. It reads approved outgoing history and accounting/v2/browseWallets. The current grant giver response can repeat the ID in the title field. Use the description for the visible label and preserve the ID for matching. Convert active quotas with the category accounting scale, exclude free and zero resources and require matching provider, category, units and a common expiry. The app handles UTC midnight boundaries and inclusive end dates. The draft tool ignores numeric zero placeholders and rejects negative or empty requests. The submission contract is unchanged.
 
 The grant eligibility response contains all eligible forms. For a new application, Assistant selects a single eligible provider locally before reading history and sends only the chosen form to the model. The draft must match the reviewed project, provider and revision. Assistant drafting reads outgoing applications through GET grants/v2/browse with SHOW_ALL, includeOutgoingApplications=true and includeIngoingApplications=false. Restrict results to the chosen recipient, accepting newProject only when its assigned projectId matches. Follow up to five pages, using up to three applications and 6,000 characters of text from their current revisions. Exclude comments and old revisions. See the sibling UCloud grants.go and web Grants/index.ts.

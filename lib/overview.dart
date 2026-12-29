@@ -14,6 +14,7 @@ extension _Overview on _HomeState {
             navigate(dest);
             if (tab == dest) {
               updateHome(() {
+                viewMemory.sections.remove(dest);
                 localSearch.clear();
                 if (dest == 1) jobFilter = null;
                 if (dest == 4) {
@@ -48,8 +49,8 @@ extension _Overview on _HomeState {
             navigate(1);
             if (tab == 1) {
               updateHome(() {
-                jobFilter = 'Past';
-                pastSearch.clear();
+                viewMemory.sections[1] = 1;
+                localSearch.clear();
                 viewMemory.history.outcome = 'All outcomes';
               });
             }
@@ -73,6 +74,7 @@ extension _Overview on _HomeState {
               navigate(4);
               if (tab == 4) {
                 updateHome(() {
+                  viewMemory.sections.remove(4);
                   balanceFilter = _BalanceFilter.all;
                   providerFilter = a.provider;
                   localSearch.text = a.name;

@@ -94,3 +94,63 @@ class SettingNotice extends StatelessWidget {
     ),
   );
 }
+
+/// Compact third-level navigation. Never shrink a label below the user's text size.
+class Subtabs extends StatelessWidget {
+  const Subtabs(
+    this.labels,
+    this.index,
+    this.onChanged, {
+    this.short,
+    this.counts,
+    super.key,
+  });
+  final List<String> labels;
+  final List<String>? short, counts;
+  final int index;
+  final ValueChanged<int>? onChanged;
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      final compact =
+          constraints.maxWidth < 500 ||
+          MediaQuery.textScalerOf(context).scale(14) > 17;
+      final titles = compact ? short ?? labels : labels;
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
+        child: Center(
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: SegmentedButton<int>(
+              style: SegmentedButton.styleFrom(
+                minimumSize: const Size(0, 40),
+                padding: EdgeInsets.symmetric(horizontal: compact ? 10 : 19),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+              ),
+              showSelectedIcon: false,
+              segments: [
+                for (final (i, label) in titles.indexed)
+                  ButtonSegment(
+                    value: i,
+                    label: counts == null
+                        ? Text(label)
+                        : Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [Text(label), Text(' ${counts![i]}')],
+                          ),
+                    tooltip: labels[i],
+                  ),
+              ],
+              selected: {index},
+              onSelectionChanged: onChanged == null
+                  ? null
+                  : (values) => onChanged!(values.single),
+            ),
+          ),
+        ),
+      );
+    },
+  );
+}

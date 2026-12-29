@@ -1,3 +1,7 @@
+import 'ucx.dart';
+
+import 'package:package_info_plus/package_info_plus.dart';
+
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:file_selector/file_selector.dart' show openFiles, XFile;
 
@@ -75,6 +79,19 @@ part 'runtime_editor.dart';
 part 'dashboard.dart';
 part 'palette.dart';
 part 'navigation.dart';
+part 'preferences.dart';
+part 'access_pages.dart';
+part 'workspace.dart';
+part 'drives.dart';
+part 'drive_sizes.dart';
+part 'drive_services.dart';
+part 'resources.dart';
+part 'resource_access.dart';
+part 'project.dart';
+part 'catalog.dart';
+part 'workspace_ai.dart';
+part 'playground.dart';
+part 'workspace_tools.dart';
 part 'configuration.dart';
 part 'folder_browser.dart';
 part 'storage_sources.dart';
@@ -338,6 +355,10 @@ class _EntryState extends State<Entry> {
       }
       return;
     }
+    await activateTokens(previous, session);
+  }
+
+  Future<void> activateTokens(Cloud? previous, PlatformCloud session) async {
     if (!mounted || previous != cloud) {
       session.close();
       return;
@@ -449,11 +470,12 @@ class _EntryState extends State<Entry> {
     // Rebuild the custom palette on appearance changes without resetting the session.
     Theme.brightnessOf(context);
     if (cloud != null) {
+      final sessionOwner = cloud;
       return Home(
         cloud!,
         signOut,
         key: ObjectKey(cloud),
-        connectTokens: connectTokens,
+        useTokens: (session) => activateTokens(sessionOwner, session),
       );
     }
     if (restoring) {
@@ -604,13 +626,22 @@ class _EntryState extends State<Entry> {
 class Home extends StatefulWidget {
   final Cloud api;
   final VoidCallback logout;
-  final VoidCallback? connectTokens;
-  const Home(this.api, this.logout, {super.key, this.connectTokens});
+  final ValueChanged<PlatformCloud>? useTokens;
+  const Home(this.api, this.logout, {super.key, this.useTokens});
   @override
   State<Home> createState() => _HomeState();
 }
 
 class _HomeState extends State<Home> {
+  _Hub? hub;
+  int accessTab = 0, settingsTab = 0;
+  int modelPage = 0;
+  bool panelBusy = false;
+  final accessPages = [0, 0, 0, 0];
+  int notificationsPage = 0;
+  _Transfer? transfer;
+  String? selectedFingerprint;
+
   Cloud get api => widget.api;
   late final alerts = DeviceAlerts(api);
   String? project;
@@ -630,24 +661,20 @@ class _HomeState extends State<Home> {
     if (tab == 3) return;
     final v = viewMemory;
     v.search[tab] = localSearch.text;
-    v.past = pastSearch.text;
     v.jobs = jobFilter;
     v.members = memberFilter;
     v.balance = balanceFilter;
     v.provider = providerFilter;
-    v.visited = historyVisited;
     v.tab = tab;
   }
 
   void restoreView() {
     final v = viewMemory;
     localSearch.text = v.search[tab] ?? '';
-    pastSearch.text = v.past;
     jobFilter = v.jobs;
     memberFilter = v.members;
     balanceFilter = v.balance;
     providerFilter = v.provider;
-    historyVisited = v.visited;
   }
 
   bool locationChecked = false;
@@ -840,65 +867,6 @@ class _HomeState extends State<Home> {
     }
   }
 
-  Future<void> agentSettings() async {
-    if (starting) return;
-    if (agent == null && !paused) {
-      final scope = project;
-      final choice = await showDialog<SharingChoice>(
-        context: context,
-        builder: (_) => SharingOptions(
-          title,
-          canSave,
-          current: scope ?? personalId,
-          choices: {
-            if (api.personalAvailable) personalId: 'My workspace',
-            for (final p in projects) p['id']: p['specification']['title'],
-          },
-        ),
-      );
-      if (choice == null || !mounted || scope != project) return;
-      await startSharing(
-        choice.details,
-        choice.launches,
-        choice.lifetime,
-        choice.workspaces,
-        stops: choice.stops,
-        runtime: choice.runtime,
-        grants: choice.grants,
-        waived: choice.waived,
-      );
-    }
-    if (!mounted || agent == null && !paused) return;
-    final server = agent;
-    final grant = saved;
-    final result = await showDialog<SharingAction>(
-      context: context,
-      builder: (_) => SharingStatus(
-        server: server,
-        grant: grant,
-        persistent: canSave,
-        reason: restoreFailed
-            ? 'Keychain could not be read. You can remove the saved access.'
-            : !dashboardReady
-            ? 'Workspace checks are incomplete.'
-            : grant != null &&
-                  !grant.selection.keys.any(
-                    (key) =>
-                        key == personalId ||
-                        projects.any((p) => p['id'] == key),
-                  )
-            ? 'None of the saved workspaces are available.'
-            : 'The saved local port could not be reopened.',
-      ),
-    );
-    if (!mounted || agent != server || saved != grant) return;
-    if (result == SharingAction.stop) {
-      await stopSharing();
-    } else if (result == SharingAction.retry) {
-      await load();
-    }
-  }
-
   Timer? timer;
   @override
   void initState() {
@@ -924,7 +892,6 @@ class _HomeState extends State<Home> {
     if (!api.demo) alerts.dispose();
     board.dispose();
     localSearch.dispose();
-    pastSearch.dispose();
     localFocus.dispose();
     revoke();
     timer?.cancel();
@@ -935,7 +902,7 @@ class _HomeState extends State<Home> {
     final ticket = ++generation, p = project;
     setState(() {
       loading = true;
-      if (tab == 3) board.done = 0;
+      if (tab == 3 || globalJobs) board.done = 0;
       errors = [];
       if (!quiet) {
         dashboardReady = false;
@@ -947,7 +914,7 @@ class _HomeState extends State<Home> {
         status = {};
       }
     });
-    if (tab == 3) {
+    if (tab == 3 || globalJobs) {
       await gather(ticket);
       return;
     }
@@ -1044,26 +1011,6 @@ class _HomeState extends State<Home> {
           (v) => status = {...v['status']},
         ),
     ]);
-    if (mounted &&
-        ticket == generation &&
-        p != null &&
-        tab == 2 &&
-        canManageMembers) {
-      try {
-        final invites = await api.list(
-          'projects/v2/browseInvites',
-          project: p,
-          query: {'filterType': 'OUTGOING'},
-        );
-        if (mounted && generation == ticket) {
-          status['pendingInvitations'] = invites;
-        }
-      } catch (_) {
-        if (mounted && generation == ticket) {
-          status['invitesUnavailable'] = true;
-        }
-      }
-    }
     if (mounted && ticket == generation) {
       setState(() {
         loading = false;
@@ -1088,43 +1035,48 @@ class _HomeState extends State<Home> {
         : null,
   );
 
-  final pastSearch = TextEditingController();
-  bool historyVisited = false;
   void resetSearch() {
     jobFilter = null;
-    historyVisited = false;
     memberFilter = _MemberFilter.all;
     balanceFilter = _BalanceFilter.all;
     providerFilter = null;
     localSearch.clear();
-    pastSearch.clear();
   }
 
+  bool allJobs = false;
+  bool get globalJobs => allJobs && tab == 1 && section <= 1;
   String? jobFilter;
   int historyRefresh = 0;
+  int sectionRevision = 0;
   void refreshWorkspace() {
     if (loading || busy) return;
-    if (tab == 1 && jobFilter == 'Past') {
+    sectionRevision++;
+    if (tab == 1 && section == 1) {
       historyRefresh++;
-      viewMemory.history = _History();
+      for (final view in allJobs ? _views.values : [viewMemory]) {
+        view.history = _History()..outcome = view.history.outcome;
+      }
     }
     load(quiet: true);
   }
 
   bool split = false, paneFits = false;
-  String? selectedJob;
+  String? selectedJob, selectedScope;
   String? submittedId;
   void showSubmission(String? scope, String label, String id) {
     if (!mounted) return;
     board.checked = null;
     rememberView();
     setState(() {
+      allJobs = false;
       project = scope;
       title = label;
       tab = 1;
       restoreView();
       jobFilter = null;
+      viewMemory.sections.remove(1);
       localSearch.clear();
+      selectedScope = scope;
       selectedJob = id;
       submittedId = id;
       rememberLocation();
@@ -1133,11 +1085,19 @@ class _HomeState extends State<Home> {
     load();
   }
 
-  bool get sideBySide => split && tab == 1 && jobFilter != 'Past' && paneFits;
+  bool get sideBySide => split && tab == 1 && section == 0 && paneFits;
   Widget detailPane() {
+    final space = globalJobs ? board.spaces[selectedScope] : null;
+    final scope = globalJobs ? selectedScope : project;
+    final label = space?.name ?? title;
     final active = [
-      ...jobs,
-      ...queue,
+      if (globalJobs) ...[
+        ...?space?.running,
+        ...?space?.waiting,
+      ] else ...[
+        ...jobs,
+        ...queue,
+      ],
     ].where((j) => j['id'] == selectedJob).firstOrNull;
     if (active == null) {
       return Center(
@@ -1152,12 +1112,12 @@ class _HomeState extends State<Home> {
     }
     return JobView(
       api,
-      project,
+      scope,
       active,
-      connectionsFor(active),
-      title,
-      key: ValueKey((project, selectedJob)),
-      onSubmitted: (id) => showSubmission(project, title, id),
+      space?.connection(active) ?? connectionsFor(active),
+      label,
+      key: ValueKey((scope, selectedJob)),
+      onSubmitted: (id) => showSubmission(scope, label, id),
       paneClose: (changed) {
         setState(() => selectedJob = null);
         if (changed) {
@@ -1178,8 +1138,11 @@ class _HomeState extends State<Home> {
     Json job,
     JobConnections info,
   ) async {
-    if (sideBySide && scope == project) {
-      setState(() => selectedJob = job['id']);
+    if (sideBySide && (globalJobs || scope == project)) {
+      setState(() {
+        selectedScope = scope;
+        selectedJob = job['id'];
+      });
       return;
     }
     String? submitted;
@@ -1211,29 +1174,34 @@ class _HomeState extends State<Home> {
   }
 
   void goSpace(String? id, String label, int dest) {
-    if (busy || starting) return;
-    final changed = project != id || tab == 3;
+    if (busy || starting || panelBusy) return;
+    hub = null;
+    final changed = project != id || tab == 3 || allJobs;
+    allJobs = false;
     rememberView();
     setState(() {
       submittedId = null;
-      if (project != id) selectedJob = null;
+      if (project != id || selectedScope != id) selectedJob = null;
       project = id;
       title = label;
       tab = dest;
       rememberLocation();
       restoreView();
     });
-    if (changed) load();
+    if (changed || dest == 2) load();
   }
 
   void navigate(int dest) {
-    if (busy || starting || dest == tab) return;
+    if (busy || starting || panelBusy) return;
+    if (hub != null) closeHub();
+    if (dest == tab) return;
     if (dest != 3) {
       goSpace(project, title, dest);
       return;
     }
     setState(() {
       rememberView();
+      allJobs = false;
       tab = 3;
       rememberLocation();
       resetSearch();
@@ -1274,15 +1242,29 @@ class _HomeState extends State<Home> {
           ),
         ),
       );
-  Future<void> startApp() async {
+  Future<void> startApp({
+    String? application,
+    String? folder,
+    String? file,
+  }) async {
     if (busy) return;
-    final destination = tab == 3 ? await chooseDestination() : null;
-    if (!mounted || (tab == 3 && destination == null)) return;
+    final pick = tab == 3 || globalJobs;
+    final destination = pick ? await chooseDestination() : null;
+    if (!mounted || (pick && destination == null)) return;
     final selected = destination == null ? project : destination.id;
     final name = destination?.name ?? title;
     final id = await Navigator.push<String>(
       context,
-      MaterialPageRoute(builder: (_) => Launch(api, selected, name)),
+      MaterialPageRoute(
+        builder: (_) => Launch(
+          api,
+          selected,
+          name,
+          initialApp: application,
+          initialFolder: folder,
+          initialFile: file,
+        ),
+      ),
     );
     if (mounted && id != null) {
       showSubmission(selected, name, id);
@@ -1291,15 +1273,13 @@ class _HomeState extends State<Home> {
 
   Widget workspacePage(bool wide, bool admin) {
     final q = localSearch.text.trim().toLowerCase();
-    if (tab == 1) return workspaceJobs(wide, q);
+    if (tab != 0) return sectionContent(wide, q, admin);
     return ListView(
       key: PageStorageKey((project, tab)),
       padding: EdgeInsets.all(wide ? 22 : 12),
       children: [
         for (final e in errors) Text(e, style: TextStyle(color: amber)),
         if (tab == 0) workspaceOverview(),
-        if (tab == 4) ...allocationPage(q, admin),
-        if (tab == 2) ...membersPage(q),
       ],
     );
   }
@@ -1315,13 +1295,21 @@ class _HomeState extends State<Home> {
           c.maxWidth < 360 ||
           (compact && MediaQuery.textScalerOf(context).scale(16) > 20);
       final labelled = !global;
-      const tabs = ['Overview', 'Jobs', 'Members', 'Dashboard', 'Allocations'];
+      const tabs = [
+        'Overview',
+        'Jobs',
+        'Project',
+        'Dashboard',
+        'Resources',
+        'Drives',
+      ];
       const icons = [
         Icons.home_outlined,
         Icons.terminal,
         Icons.group_outlined,
         Icons.dashboard_outlined,
         Icons.pie_chart_outline,
+        Icons.folder_open_outlined,
       ];
       final admin = canManageMembers;
       void closeMenu() {
@@ -1331,19 +1319,25 @@ class _HomeState extends State<Home> {
       Widget navItem(int n) => ListTile(
         dense: true,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-        selected: tab == n,
+        selected: hub == null && tab == n,
         selectedTileColor: selectionTint,
         selectedColor: blue,
         contentPadding: const EdgeInsets.symmetric(horizontal: 12),
         horizontalTitleGap: 8,
         minLeadingWidth: 20,
-        leading: Icon(icons[n], size: 18, color: tab == n ? blue : muted),
+        leading: Icon(
+          icons[n],
+          size: 18,
+          color: hub == null && tab == n ? blue : muted,
+        ),
         title: Text(
           tabs[n],
           style: TextStyle(
             fontSize: 14,
-            color: tab == n ? blue : ink,
-            fontWeight: tab == n ? FontWeight.w600 : FontWeight.w400,
+            color: hub == null && tab == n ? blue : ink,
+            fontWeight: hub == null && tab == n
+                ? FontWeight.w600
+                : FontWeight.w400,
           ),
         ),
         onTap: () {
@@ -1372,441 +1366,412 @@ class _HomeState extends State<Home> {
           ),
         ),
       );
-      final nav = Material(
-        color: groupTint,
-        child: Column(
-          children: [
-            Expanded(
-              child: ListView(
-                padding: const EdgeInsets.fromLTRB(10, 18, 10, 12),
-                children: [
-                  Padding(
-                    padding: EdgeInsets.only(left: 9, bottom: 22),
-                    child: Row(
-                      children: [
-                        Icon(Icons.cloud_rounded, size: 29, color: blue),
-                        SizedBox(width: 8),
-                        Text(
-                          'UCloud',
-                          style: TextStyle(
-                            color: ink,
-                            fontSize: 21,
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: -.6,
+      final nav = ListTileTheme(
+        data: ListTileThemeData(
+          minTileHeight: _hitHeight(context, 38),
+          dense: true,
+          minVerticalPadding: 1,
+        ),
+        child: Material(
+          color: groupTint,
+          child: Column(
+            children: [
+              Expanded(
+                child: ListView(
+                  padding: const EdgeInsets.fromLTRB(10, 10, 10, 6),
+                  children: [
+                    Padding(
+                      padding: EdgeInsets.only(left: 9, bottom: 10),
+                      child: Row(
+                        children: [
+                          Icon(Icons.cloud_rounded, size: 29, color: blue),
+                          SizedBox(width: 8),
+                          Text(
+                            'UCloud',
+                            style: TextStyle(
+                              color: ink,
+                              fontSize: 21,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: -.6,
+                            ),
                           ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Padding(
-                    padding: EdgeInsets.only(left: 8, bottom: 4),
-                    child: Text('Across workspaces', style: small),
-                  ),
-                  navItem(3),
-                  ListTile(
-                    dense: true,
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 12),
-                    horizontalTitleGap: 8,
-                    minLeadingWidth: 20,
-                    leading: const Icon(Icons.chat_bubble_outline, size: 18),
-                    title: const Text('Assistant'),
-                    onTap: busy || starting
-                        ? null
-                        : () {
-                            closeMenu();
-                            openChat();
-                          },
-                  ),
-                  const Divider(height: 24),
-                  Padding(
-                    padding: EdgeInsets.only(left: 8),
-                    child: Text('Workspace', style: small),
-                  ),
-                  spacePicker(),
-                  for (final n in [0, 1, 4, if (project != null) 2]) navItem(n),
-                  const Divider(height: 26),
-                  Padding(
-                    padding: EdgeInsets.only(left: 8),
-                    child: Text("Tools and access", style: small),
-                  ),
-                  if (Platform.isMacOS ||
-                      Platform.isLinux ||
-                      Platform.isWindows)
-                    ListTile(
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 10,
+                        ],
                       ),
-                      leading: Icon(
-                        Icons.hub_outlined,
-                        color: agent == null ? muted : sea,
-                        size: 18,
+                    ),
+                    Padding(
+                      padding: EdgeInsets.only(left: 8, bottom: 4),
+                      child: Text('Across workspaces', style: small),
+                    ),
+                    navItem(3),
+                    ListTile(
+                      dense: true,
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 12,
                       ),
                       horizontalTitleGap: 8,
                       minLeadingWidth: 20,
-                      title: const Text('Agent access'),
-                      subtitle: Text(agentLabel, style: small),
-                      onTap: () {
-                        closeMenu();
-                        agentSettings();
-                      },
-                    ),
-                  if (!api.demo)
-                    alerts.tile({
-                      if (api.personalAvailable) personalId: 'My workspace',
-                      for (final p in projects)
-                        p['id']: p['specification']['title'],
-                    }),
-                  if (!api.demo)
-                    ListTile(
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                      ),
-                      leading: Icon(
-                        Icons.vpn_key_outlined,
-                        size: 18,
-                        color: muted,
-                      ),
-                      horizontalTitleGap: 8,
-                      minLeadingWidth: 20,
-                      title: const Text('SSH keys'),
+                      leading: const Icon(Icons.chat_bubble_outline, size: 18),
+                      title: const Text('Assistant'),
                       onTap: busy || starting
                           ? null
                           : () {
                               closeMenu();
-                              Navigator.push<void>(
-                                context,
-                                MaterialPageRoute(
-                                  builder: (_) =>
-                                      KeyManager(api, project, title),
-                                ),
-                              );
+                              openChat();
                             },
                     ),
-                  if (api.canProvision || api is PlatformCloud)
-                    ListTile(
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                      ),
-                      leading: Icon(Icons.qr_code_2, size: 18, color: muted),
-                      horizontalTitleGap: 8,
-                      minLeadingWidth: 20,
-                      title: const Text('Connect another device'),
-                      onTap: busy || starting
-                          ? null
-                          : () {
-                              closeMenu();
-                              Navigator.push<void>(
-                                context,
-                                MaterialPageRoute(
-                                  builder: (_) => ConnectDevice(
-                                    api: api,
-                                    initial: project,
-                                    workspace: title,
-                                    manageTokens: widget.connectTokens,
-                                  ),
-                                ),
-                              );
-                            },
+                    const Divider(height: 14),
+                    Padding(
+                      padding: EdgeInsets.only(left: 8),
+                      child: Text('Workspace', style: small),
                     ),
-                ],
+                    spacePicker(),
+                    for (final n in [0, 1, 5, if (project != null) 2, 4])
+                      navItem(n),
+                  ],
+                ),
               ),
-            ),
-            const Divider(height: 1),
-            ListTile(
-              dense: true,
-              leading: const Icon(Icons.account_circle_outlined),
-              horizontalTitleGap: 8,
-              minLeadingWidth: 20,
-              title: const Text('Account'),
-              subtitle: Text(
-                api.user,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-              trailing: const Icon(Icons.expand_more),
-              onTap: busy || starting
-                  ? null
-                  : () {
-                      closeMenu();
-                      accountMenu();
-                    },
-            ),
-          ],
+              const Divider(height: 1),
+              ...hubItems(closeMenu),
+            ],
+          ),
         ),
       );
       final shortcut = Platform.isMacOS;
-      return CallbackShortcuts(
-        bindings: {
-          if (sideBySide && selectedJob != null)
-            const SingleActivator(LogicalKeyboardKey.escape): () =>
-                setState(() => selectedJob = null),
-          SingleActivator(
-            LogicalKeyboardKey.keyR,
-            meta: shortcut,
-            control: !shortcut,
-          ): () {
-            refreshWorkspace();
-          },
-          SingleActivator(
-            LogicalKeyboardKey.keyF,
-            meta: shortcut,
-            control: !shortcut,
-          ): () {
-            if (tab == 0) navigate(1);
-            (tab == 3 ? board.focus : localFocus).requestFocus();
-          },
-          SingleActivator(
-            LogicalKeyboardKey.digit1,
-            meta: shortcut,
-            control: !shortcut,
-          ): () =>
-              navigate(3),
-          SingleActivator(
-            LogicalKeyboardKey.digit2,
-            meta: shortcut,
-            control: !shortcut,
-          ): () =>
-              navigate(1),
+      return PopScope(
+        canPop: hub == null,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop && hub != null) closeHub();
         },
-        child: Focus(
-          autofocus: true,
-          child: Scaffold(
-            bottomNavigationBar: wide || MediaQuery.sizeOf(context).height < 560
-                ? null
-                : Builder(
-                    builder: (c) => NavigationBar(
-                      height: 64,
-                      selectedIndex: tab == 3
-                          ? 0
-                          : tab == 1
-                          ? 1
-                          : 3,
-                      onDestinationSelected: busy || starting
-                          ? null
-                          : (i) {
-                              switch (i) {
-                                case 0:
-                                  navigate(3);
-                                case 1:
-                                  navigate(1);
-                                case 2:
-                                  openChat();
-                                case 3:
-                                  Scaffold.of(c).openDrawer();
-                              }
-                            },
-                      destinations: const [
-                        NavigationDestination(
-                          icon: Icon(Icons.dashboard_outlined),
-                          label: 'Dashboard',
-                        ),
-                        NavigationDestination(
-                          icon: Icon(Icons.terminal),
-                          label: 'Jobs',
-                        ),
-                        NavigationDestination(
-                          icon: Icon(Icons.chat_bubble_outline),
-                          label: 'Assistant',
-                        ),
-                        NavigationDestination(
-                          icon: Icon(Icons.more_horiz),
-                          label: 'More',
-                        ),
-                      ],
+        child: CallbackShortcuts(
+          bindings: hub != null
+              ? {const SingleActivator(LogicalKeyboardKey.escape): closeHub}
+              : {
+                  if (sideBySide && selectedJob != null)
+                    const SingleActivator(LogicalKeyboardKey.escape): () =>
+                        setState(() => selectedJob = null),
+                  SingleActivator(
+                    LogicalKeyboardKey.keyR,
+                    meta: shortcut,
+                    control: !shortcut,
+                  ): () {
+                    refreshWorkspace();
+                  },
+                  SingleActivator(
+                    LogicalKeyboardKey.keyF,
+                    meta: shortcut,
+                    control: !shortcut,
+                  ): () {
+                    if (tab == 0) navigate(1);
+                    (tab == 3 ? board.focus : localFocus).requestFocus();
+                  },
+                  SingleActivator(
+                    LogicalKeyboardKey.digit1,
+                    meta: shortcut,
+                    control: !shortcut,
+                  ): () =>
+                      navigate(3),
+                  SingleActivator(
+                    LogicalKeyboardKey.digit2,
+                    meta: shortcut,
+                    control: !shortcut,
+                  ): () =>
+                      navigate(1),
+                },
+          child: Focus(
+            autofocus: true,
+            child: Scaffold(
+              bottomNavigationBar:
+                  wide || MediaQuery.sizeOf(context).height < 560
+                  ? null
+                  : Builder(
+                      builder: (c) => NavigationBar(
+                        height: 64,
+                        selectedIndex: hub != null
+                            ? 3
+                            : tab == 3
+                            ? 0
+                            : tab == 1
+                            ? 1
+                            : 3,
+                        onDestinationSelected: busy || starting
+                            ? null
+                            : (i) {
+                                switch (i) {
+                                  case 0:
+                                    navigate(3);
+                                  case 1:
+                                    navigate(1);
+                                  case 2:
+                                    openChat();
+                                  case 3:
+                                    Scaffold.of(c).openDrawer();
+                                }
+                              },
+                        destinations: const [
+                          NavigationDestination(
+                            icon: Icon(Icons.dashboard_outlined),
+                            label: 'Dashboard',
+                          ),
+                          NavigationDestination(
+                            icon: Icon(Icons.terminal),
+                            label: 'Jobs',
+                          ),
+                          NavigationDestination(
+                            icon: Icon(Icons.chat_bubble_outline),
+                            label: 'Assistant',
+                          ),
+                          NavigationDestination(
+                            icon: Icon(Icons.more_horiz),
+                            label: 'More',
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
-            drawer: wide ? null : Drawer(child: SafeArea(child: nav)),
-            body: SafeArea(
-              child: Row(
-                children: [
-                  if (wide) SizedBox(width: 206, child: nav),
-                  Expanded(
-                    child: Column(
-                      children: [
-                        Material(
-                          color: surfaceCard,
-                          child: Padding(
-                            padding: EdgeInsets.symmetric(
-                              horizontal: wide ? 22 : 6,
-                              vertical: 9,
-                            ),
-                            child: Row(
-                              children: [
-                                if (!wide)
-                                  Builder(
-                                    builder: (ctx) => IconButton(
-                                      icon: const Icon(Icons.menu),
-                                      tooltip: 'Navigation',
-                                      onPressed: () =>
-                                          Scaffold.of(ctx).openDrawer(),
-                                    ),
-                                  ),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        tabs[tab],
-                                        style: TextStyle(
-                                          fontSize: wide ? 22 : 17,
-                                          color: ink,
-                                          fontWeight: FontWeight.w700,
-                                          letterSpacing: -.5,
-                                        ),
-                                        overflow: TextOverflow.ellipsis,
+              drawer: wide ? null : Drawer(child: SafeArea(child: nav)),
+              body: SafeArea(
+                child: Row(
+                  children: [
+                    if (wide) SizedBox(width: 206, child: nav),
+                    Expanded(
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          Offstage(
+                            offstage: hub != null,
+                            child: ExcludeFocus(
+                              excluding: hub != null,
+                              child: Column(
+                                children: [
+                                  Material(
+                                    color: surfaceCard,
+                                    child: Padding(
+                                      padding: EdgeInsets.symmetric(
+                                        horizontal: wide ? 22 : 6,
+                                        vertical: 9,
                                       ),
-                                      if (tab == 1 &&
-                                          api.demo &&
-                                          c.maxWidth < 360)
-                                        Text('DEMO', style: small),
-                                      if (!global && tab != 1)
-                                        InkWell(
-                                          onTap: busy || starting
-                                              ? null
-                                              : () => switchWorkspace(() {}),
-                                          child: Tooltip(
-                                            message: title,
-                                            child: Text(
-                                              api.demo &&
-                                                      labelled &&
-                                                      c.maxWidth < 360
-                                                  ? 'DEMO · $title'
-                                                  : title,
-                                              maxLines: smallHeader ? 2 : 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: small,
+                                      child: Row(
+                                        children: [
+                                          if (!wide)
+                                            Builder(
+                                              builder: (ctx) => IconButton(
+                                                icon: const Icon(Icons.menu),
+                                                tooltip: 'Navigation',
+                                                onPressed: () =>
+                                                    Scaffold.of(ctx)
+                                                        .openDrawer(),
+                                              ),
+                                            ),
+                                          Expanded(
+                                            child: Column(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.start,
+                                              children: [
+                                                Text(
+                                                  tabs[tab],
+                                                  style: TextStyle(
+                                                    fontSize: wide ? 22 : 17,
+                                                    color: ink,
+                                                    fontWeight: FontWeight.w700,
+                                                    letterSpacing: -.5,
+                                                  ),
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                ),
+                                                if (tab == 1 &&
+                                                    api.demo &&
+                                                    c.maxWidth < 360)
+                                                  Text('DEMO', style: small),
+                                                if (!global && tab != 1)
+                                                  InkWell(
+                                                    onTap: busy || starting
+                                                        ? null
+                                                        : () => switchWorkspace(
+                                                            () {},
+                                                          ),
+                                                    child: Tooltip(
+                                                      message: title,
+                                                      child: Text(
+                                                        api.demo &&
+                                                                labelled &&
+                                                                c.maxWidth < 360
+                                                            ? 'DEMO · $title'
+                                                            : title,
+                                                        maxLines: smallHeader
+                                                            ? 2
+                                                            : 1,
+                                                        overflow: TextOverflow
+                                                            .ellipsis,
+                                                        style: small,
+                                                      ),
+                                                    ),
+                                                  ),
+                                              ],
                                             ),
                                           ),
-                                        ),
-                                    ],
-                                  ),
-                                ),
-                                if (api.demo &&
-                                    tab != 0 &&
-                                    (!labelled || c.maxWidth >= 360))
-                                  Padding(
-                                    padding: EdgeInsets.only(right: 6),
-                                    child: Text(
-                                      'DEMO',
-                                      style: TextStyle(
-                                        color: sea,
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.bold,
+                                          if (api.demo &&
+                                              tab != 0 &&
+                                              (!labelled || c.maxWidth >= 360))
+                                            Padding(
+                                              padding: EdgeInsets.only(
+                                                right: 6,
+                                              ),
+                                              child: Text(
+                                                'DEMO',
+                                                style: TextStyle(
+                                                  color: sea,
+                                                  fontSize: 11,
+                                                  fontWeight: FontWeight.bold,
+                                                ),
+                                              ),
+                                            ),
+                                          if (!wide &&
+                                              (c.maxWidth >= 450 ||
+                                                  (!labelled &&
+                                                      c.maxWidth >= 360)) &&
+                                              (Platform.isMacOS ||
+                                                  Platform.isLinux ||
+                                                  Platform.isWindows))
+                                            IconButton(
+                                              icon: const Icon(
+                                                Icons.hub_outlined,
+                                                size: 19,
+                                              ),
+                                              tooltip:
+                                                  'Agent access · $agentLabel',
+                                              onPressed: () =>
+                                                  openHub(_Hub.access, 3),
+                                            ),
+                                          if (c.maxWidth >= 1200 &&
+                                              tab == 1 &&
+                                              section == 0)
+                                            IconButton(
+                                              tooltip: split
+                                                  ? 'Single pane'
+                                                  : 'Split view',
+                                              isSelected: split,
+                                              onPressed: () => setState(
+                                                () => split = !split,
+                                              ),
+                                              icon: const Icon(
+                                                Icons.vertical_split_outlined,
+                                              ),
+                                            ),
+                                          IconButton(
+                                            tooltip: shortcut
+                                                ? 'Refresh  ⌘R'
+                                                : 'Refresh',
+                                            onPressed: loading || busy
+                                                ? null
+                                                : refreshWorkspace,
+                                            icon: const Icon(
+                                              Icons.refresh,
+                                              size: 20,
+                                            ),
+                                          ),
+                                          if (tab == 2 && admin && section == 0)
+                                            ConstrainedBox(
+                                              constraints: BoxConstraints(
+                                                maxWidth: c.maxWidth < 360
+                                                    ? 128
+                                                    : 180,
+                                              ),
+                                              child: FilledButton.icon(
+                                                style: FilledButton.styleFrom(
+                                                  padding:
+                                                      const EdgeInsets.symmetric(
+                                                        horizontal: 10,
+                                                      ),
+                                                ),
+                                                icon: const Icon(
+                                                  Icons.add,
+                                                  size: 17,
+                                                ),
+                                                label: const Text(
+                                                  'Invite member',
+                                                ),
+                                                onPressed: busy || loading
+                                                    ? null
+                                                    : invite,
+                                              ),
+                                            ),
+                                          if (tab < 4 &&
+                                              tab != 2 &&
+                                              smallHeader)
+                                            IconButton.filled(
+                                              tooltip: 'Start app',
+                                              onPressed: busy ? null : startApp,
+                                              icon: const Icon(Icons.add),
+                                            )
+                                          else if (tab < 4 && tab != 2)
+                                            ConstrainedBox(
+                                              constraints: BoxConstraints(
+                                                maxWidth: c.maxWidth < 360
+                                                    ? 112
+                                                    : compact
+                                                    ? 150
+                                                    : 250,
+                                              ),
+                                              child: Tooltip(
+                                                message: global
+                                                    ? 'Choose launch workspace'
+                                                    : 'Start app in $title',
+                                                child: FilledButton.icon(
+                                                  onPressed: busy
+                                                      ? null
+                                                      : startApp,
+                                                  icon: const Icon(
+                                                    Icons.add,
+                                                    size: 18,
+                                                  ),
+                                                  label: Text(
+                                                    'Start app',
+                                                    maxLines: 1,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                        ],
                                       ),
                                     ),
                                   ),
-                                if (!wide &&
-                                    (c.maxWidth >= 450 ||
-                                        (!labelled && c.maxWidth >= 360)) &&
-                                    (Platform.isMacOS ||
-                                        Platform.isLinux ||
-                                        Platform.isWindows))
-                                  IconButton(
-                                    icon: const Icon(
-                                      Icons.hub_outlined,
-                                      size: 19,
-                                    ),
-                                    tooltip: 'Agent access · $agentLabel',
-                                    onPressed: agentSettings,
-                                  ),
-                                if (c.maxWidth >= 1200 &&
-                                    tab == 1 &&
-                                    jobFilter != 'Past')
-                                  IconButton(
-                                    tooltip: split
-                                        ? 'Single pane'
-                                        : 'Split view',
-                                    isSelected: split,
-                                    onPressed: () =>
-                                        setState(() => split = !split),
-                                    icon: const Icon(
-                                      Icons.vertical_split_outlined,
-                                    ),
-                                  ),
-                                IconButton(
-                                  tooltip: shortcut ? 'Refresh  ⌘R' : 'Refresh',
-                                  onPressed: loading || busy
-                                      ? null
-                                      : refreshWorkspace,
-                                  icon: const Icon(Icons.refresh, size: 20),
-                                ),
-                                if (tab == 2 && admin)
-                                  ConstrainedBox(
-                                    constraints: BoxConstraints(
-                                      maxWidth: c.maxWidth < 360 ? 128 : 180,
-                                    ),
-                                    child: FilledButton.icon(
-                                      style: FilledButton.styleFrom(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 10,
+                                  if (loading || busy)
+                                    const LinearProgressIndicator(minHeight: 2)
+                                  else
+                                    const SizedBox(height: 2),
+                                  Expanded(
+                                    child: Row(
+                                      children: [
+                                        Expanded(
+                                          flex: 5,
+                                          child: global
+                                              ? activity(compact)
+                                              : workspacePage(
+                                                  wide && !sideBySide,
+                                                  admin,
+                                                ),
                                         ),
-                                      ),
-                                      icon: const Icon(Icons.add, size: 17),
-                                      label: const Text('Invite member'),
-                                      onPressed: busy || loading
-                                          ? null
-                                          : invite,
+                                        if (sideBySide) ...[
+                                          const VerticalDivider(width: 1),
+                                          Expanded(
+                                            flex: 6,
+                                            child: detailPane(),
+                                          ),
+                                        ],
+                                      ],
                                     ),
                                   ),
-                                if (tab != 2 && smallHeader)
-                                  IconButton.filled(
-                                    tooltip: 'Start app',
-                                    onPressed: busy ? null : startApp,
-                                    icon: const Icon(Icons.add),
-                                  )
-                                else if (tab != 2)
-                                  ConstrainedBox(
-                                    constraints: BoxConstraints(
-                                      maxWidth: c.maxWidth < 360
-                                          ? 112
-                                          : compact
-                                          ? 150
-                                          : 250,
-                                    ),
-                                    child: Tooltip(
-                                      message: global
-                                          ? 'Choose launch workspace'
-                                          : 'Start app in $title',
-                                      child: FilledButton.icon(
-                                        onPressed: busy ? null : startApp,
-                                        icon: const Icon(Icons.add, size: 18),
-                                        label: Text(
-                                          'Start app',
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                              ],
+                                ],
+                              ),
                             ),
                           ),
-                        ),
-                        if (loading || busy)
-                          const LinearProgressIndicator(minHeight: 2)
-                        else
-                          const SizedBox(height: 2),
-                        Expanded(
-                          child: Row(
-                            children: [
-                              Expanded(
-                                flex: 5,
-                                child: global
-                                    ? activity(compact)
-                                    : workspacePage(wide && !sideBySide, admin),
-                              ),
-                              if (sideBySide) ...[
-                                const VerticalDivider(width: 1),
-                                Expanded(flex: 6, child: detailPane()),
-                              ],
-                            ],
-                          ),
-                        ),
-                      ],
+                          if (hub != null) hubPage(wide),
+                        ],
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),

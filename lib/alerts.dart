@@ -296,6 +296,8 @@ class DeviceAlerts extends ChangeNotifier {
     update(() => status = 'Open Settings → Notifications → UCloud');
   }
 
+  Widget settings(Map<String, String> spaces, int index) =>
+      _AlertSettings(this, spaces, page: index);
   Widget tile([Map<String, String> spaces = const {}]) => ListenableBuilder(
     listenable: this,
     builder: (context, _) => ListTile(
@@ -319,7 +321,9 @@ class DeviceAlerts extends ChangeNotifier {
 }
 
 class _AlertSettings extends StatefulWidget {
-  const _AlertSettings(this.device, this.spaces);
+  const _AlertSettings(this.device, this.spaces, {this.page});
+  final int? page;
+  bool get tabs => page != null;
   final Map<String, String> spaces;
   final DeviceAlerts device;
   @override
@@ -327,6 +331,52 @@ class _AlertSettings extends StatefulWidget {
 }
 
 class _AlertSettingsState extends State<_AlertSettings> {
+  int get index => widget.page ?? 0;
+  late Future<Json> inbox = fetch();
+  Future<Json> fetch() => widget.device.api.request(
+    'notifications',
+    project: widget.device.api.initialProject,
+    query: const {'itemsPerPage': '250'},
+  );
+  Widget messages() => FutureBuilder<Json>(
+    future: inbox,
+    builder: (c, s) {
+      final entries = rows(s.data?['items']);
+      return Column(
+        children: [
+          OutlinedButton.icon(
+            onPressed: () => setState(() => inbox = fetch()),
+            icon: const Icon(Icons.refresh),
+            label: const Text('Refresh inbox'),
+          ),
+          if (s.connectionState != ConnectionState.done)
+            const LinearProgressIndicator()
+          else if (s.hasError)
+            const SettingNotice('Unable to load the inbox.')
+          else if (entries.isEmpty)
+            const Text('No notifications')
+          else
+            for (final item in entries)
+              ListTile(
+                leading: Icon(
+                  item['read'] == true
+                      ? Icons.drafts_outlined
+                      : Icons.mark_email_unread_outlined,
+                ),
+                title: Text(item['message'] ?? item['type'] ?? 'Notification'),
+                subtitle: item['ts'] is int
+                    ? Text(
+                        DateTime.fromMillisecondsSinceEpoch(item['ts'])
+                            .toString()
+                            .split('.')
+                            .first,
+                      )
+                    : null,
+              ),
+        ],
+      );
+    },
+  );
   bool checking = false, failed = false;
   Json? settings;
   Future<void> check() async {
@@ -365,7 +415,7 @@ class _AlertSettingsState extends State<_AlertSettings> {
   Widget build(BuildContext context) {
     final d = widget.device;
     return Scaffold(
-      appBar: AppBar(title: const Text('System alerts')),
+      appBar: widget.tabs ? null : AppBar(title: const Text('System alerts')),
       body: SafeArea(
         child: Align(
           alignment: Alignment.topCenter,
@@ -374,68 +424,73 @@ class _AlertSettingsState extends State<_AlertSettings> {
             child: ListenableBuilder(
               listenable: d,
               builder: (_, _) => ListView(
+                key: ValueKey(index),
                 padding: const EdgeInsets.all(16),
                 children: [
-                  SettingsSection('This device', [
-                    SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text('Enable system alerts'),
-                      value: d.enabled,
-                      onChanged: d.busy ? null : d.toggle,
-                    ),
-                    SettingDetail(
-                      'Permission',
-                      d.permissionBlocked
-                          ? 'Blocked'
-                          : d.enabled
-                          ? (defaultTargetPlatform == TargetPlatform.iOS ||
-                                    defaultTargetPlatform ==
-                                        TargetPlatform.macOS
-                                ? 'Allowed'
-                                : 'Check system settings')
-                          : 'Not verified',
-                    ),
-                    SettingDetail('Live delivery', d.status),
-                    if (d.permissionBlocked)
-                      OutlinedButton(
-                        onPressed: d.busy ? null : d.openSettings,
-                        child: const Text('Open notification settings'),
+                  if (widget.tabs && index == 0) messages(),
+                  if (!widget.tabs || index == 2)
+                    SettingsSection('This device', [
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text('Enable system alerts'),
+                        value: d.enabled,
+                        onChanged: d.busy ? null : d.toggle,
                       ),
-                    const SettingNotice(
-                      'Alerts require the app to be running with a live connection.',
-                    ),
-                  ]),
-                  _ruleSection(context, d, widget.spaces),
-                  SettingsSection('UCloud email preferences', [
-                    Text(d.api.user),
-                    const Text(
-                      'Event alerts follow your UCloud email preferences. Threshold alerts use the rules above.',
-                    ),
-                    if (failed)
-                      const SettingNotice(
-                        'Could not read preferences. Check your connection and try again.',
-                        warning: true,
+                      SettingDetail(
+                        'Permission',
+                        d.permissionBlocked
+                            ? 'Blocked'
+                            : d.enabled
+                            ? (defaultTargetPlatform == TargetPlatform.iOS ||
+                                      defaultTargetPlatform ==
+                                          TargetPlatform.macOS
+                                  ? 'Allowed'
+                                  : 'Check system settings')
+                            : 'Not verified',
                       ),
-                    if (checking) const LinearProgressIndicator(),
-                    if (settings != null)
-                      for (final e in categories.entries)
-                        SettingDetail(
-                          e.value,
-                          settings![e.key] == true
-                              ? 'On'
-                              : settings![e.key] == false
-                              ? 'Off'
-                              : 'Not reported',
+                      SettingDetail('Live delivery', d.status),
+                      if (d.permissionBlocked)
+                        OutlinedButton(
+                          onPressed: d.busy ? null : d.openSettings,
+                          child: const Text('Open notification settings'),
                         ),
-                    OutlinedButton(
-                      onPressed: checking ? null : check,
-                      child: Text(
-                        settings == null
-                            ? 'Check preferences'
-                            : 'Refresh preferences',
+                      const SettingNotice(
+                        'Alerts require the app to be running with a live connection.',
                       ),
-                    ),
-                  ]),
+                    ]),
+                  if (!widget.tabs || index == 1)
+                    _ruleSection(context, d, widget.spaces),
+                  if (!widget.tabs || index == 2)
+                    SettingsSection('UCloud email preferences', [
+                      Text(d.api.user),
+                      const Text(
+                        'Event alerts follow your UCloud email preferences. Threshold alerts use your configured rules.',
+                      ),
+                      if (failed)
+                        const SettingNotice(
+                          'Could not read preferences. Check your connection and try again.',
+                          warning: true,
+                        ),
+                      if (checking) const LinearProgressIndicator(),
+                      if (settings != null)
+                        for (final e in categories.entries)
+                          SettingDetail(
+                            e.value,
+                            settings![e.key] == true
+                                ? 'On'
+                                : settings![e.key] == false
+                                ? 'Off'
+                                : 'Not reported',
+                          ),
+                      OutlinedButton(
+                        onPressed: checking ? null : check,
+                        child: Text(
+                          settings == null
+                              ? 'Check preferences'
+                              : 'Refresh preferences',
+                        ),
+                      ),
+                    ]),
                 ],
               ),
             ),

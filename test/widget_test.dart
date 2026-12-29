@@ -169,7 +169,7 @@ void main() {
   ) async {
     await t.pumpWidget(MaterialApp(home: Home(Preview(), () {})));
     await t.pumpAndSettle();
-    expect(find.text('Agent access'), findsOneWidget);
+    expect(find.text('Access'), findsOneWidget);
     await t.tap(find.text('Overview'));
     await t.pumpAndSettle();
     await t.tap(find.text('Addresses'));
@@ -327,7 +327,7 @@ void main() {
     expect(find.byIcon(Icons.menu), findsOneWidget);
     await t.tap(find.byIcon(Icons.menu));
     await t.pumpAndSettle();
-    await t.tap(find.text('Allocations'));
+    await t.tap(find.text('Resources'));
     await t.pumpAndSettle();
     expect(find.text('Allocations'), findsOneWidget);
     await t.pumpWidget(const SizedBox());
@@ -404,10 +404,13 @@ void main() {
   testWidgets('Agent access requires confirmation and defaults off', (t) async {
     await t.pumpWidget(const UCloud());
     await t.pumpAndSettle();
-    for (final label in ['Explore offline demo', 'Agent access', 'Cancel']) {
+    for (final label in ['Explore offline demo', 'Access', 'Agent access']) {
+      await t.ensureVisible(find.text(label));
+      await t.pumpAndSettle();
       await t.tap(find.text(label));
       await t.pumpAndSettle();
     }
+    expect(find.text('Off'), findsOneWidget);
     expect(find.text('MCP active'), findsNothing);
     expect(find.text('Agent access'), findsOneWidget);
     await t.pumpWidget(const SizedBox());
@@ -484,7 +487,17 @@ void main() {
     await tap(find.text('My workspace'));
     await tap(find.widgetWithText(ListTile, 'Language lab').last);
     expect(find.text('Model training'), findsNothing);
-    await tap(find.text('Members').first);
+    await tap(find.text('Project').first);
+    final invites = find.textContaining(
+      RegExp(r'^(Pending invitations|Invitations)$'),
+    );
+    await t.ensureVisible(invites);
+    await t.pumpAndSettle();
+    await tap(invites);
+    expect(find.text('Manage'), findsNothing);
+    await t.ensureVisible(find.text('Members').last);
+    await t.pumpAndSettle();
+    await tap(find.text('Members').last);
     await tap(find.text('Manage'));
     await tap(find.text('Change role to Admin'));
     expect(find.text('Member to Admin'), findsOneWidget);
@@ -492,11 +505,12 @@ void main() {
     expect(find.text('Admin'), findsOneWidget);
     await tap(find.text('Jobs'));
     await tap(find.text('Corpus analysis'));
+    await tap(find.text('Telemetry'));
     expect(find.byKey(const ValueKey('chart-1')), findsOneWidget);
     await t.pump(const Duration(seconds: 2));
     await t.pageBack();
     await t.pumpAndSettle();
-    await tap(find.text('Account'));
+    await tap(find.text('Settings'));
     await tap(find.text('Sign out'));
     expect(find.text('Sign in to UCloud'), findsOneWidget);
   });

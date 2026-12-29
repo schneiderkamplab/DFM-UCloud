@@ -7,12 +7,16 @@ class SharingStatus extends StatefulWidget {
   final SavedSharing? grant;
   final String reason;
   final bool persistent;
+  final int? page;
+  final ValueChanged<SharingAction>? onAction;
   const SharingStatus({
     super.key,
     required this.server,
     this.grant,
     this.reason = '',
     this.persistent = false,
+    this.onAction,
+    this.page,
   });
   @override
   State<SharingStatus> createState() => _SharingStatusState();
@@ -71,6 +75,14 @@ class _SharingStatusState extends State<SharingStatus>
     }
   }
 
+  void perform(SharingAction action) {
+    if (widget.onAction == null) {
+      Navigator.pop(context, action);
+    } else {
+      widget.onAction!(action);
+    }
+  }
+
   Future<void> stop() async {
     setState(() => reveal = false);
     final approved = await confirm(
@@ -78,7 +90,7 @@ class _SharingStatusState extends State<SharingStatus>
       widget.server == null ? 'Remove saved access?' : 'Stop agent access?',
       'This revokes the MCP key for all shared workspaces. Connected clients will lose access. Running jobs are unaffected.',
     );
-    if (mounted && approved) Navigator.pop(context, SharingAction.stop);
+    if (mounted && approved) perform(SharingAction.stop);
   }
 
   Widget field(AgentServer server, bool secret) => Row(
@@ -110,6 +122,17 @@ class _SharingStatusState extends State<SharingStatus>
       ),
     ],
   );
+
+  int standalone = 0;
+  int get section => widget.page ?? standalone;
+  @override
+  void didUpdateWidget(SharingStatus oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.page != oldWidget.page) {
+      reveal = false;
+      feedback = '';
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -144,53 +167,78 @@ class _SharingStatusState extends State<SharingStatus>
           ? 'Paused'
           : 'Expired',
       [
-        if (waived.isNotEmpty)
+        if (widget.page == null)
+          Subtabs(
+            const ['Connection', 'Permissions', 'Activity'],
+            section,
+            (v) => setState(() {
+              standalone = v;
+              reveal = false;
+            }),
+          ),
+        if (section == 2)
+          _accessCard('Recent requests', [
+            if (server?.projects?.activity.isNotEmpty != true)
+              const Text('No tool requests in this session.'),
+            for (final entry in server?.projects?.activity ?? [])
+              ListTile(
+                title: Text(entry.tool),
+                subtitle: Text(
+                  '${entry.workspace} · ${TimeOfDay.fromDateTime(entry.time).format(context)}',
+                ),
+              ),
+          ]),
+        if (section != 2 && waived.isNotEmpty)
           SettingNotice(
             'Without confirmation · ${waived.map((k) => AgentJobs.actions[k]).join(", ")}',
             warning: true,
           ),
-        if (active) ...[
-          _accessCard(
-            waived.isNotEmpty
-                ? 'Automatic actions'
-                : _accessMode(launches || grants || runtime, stops),
-            [
+        if (section == 0)
+          if (active) ...[
+            _accessCard(
+              waived.isNotEmpty
+                  ? 'Automatic actions'
+                  : _accessMode(launches || grants || runtime, stops),
+              [
+                Text(
+                  end == null
+                      ? (widget.persistent
+                            ? 'Saved in Keychain. Signing out pauses access.'
+                            : 'Access ends at sign-out or quit.')
+                      : 'Expires ${MaterialLocalizations.of(context).formatShortDate(end)} at ${TimeOfDay.fromDateTime(end).format(context)}',
+                  style: small,
+                ),
+              ],
+              trailing: remaining == null
+                  ? (widget.persistent ? 'Until stopped' : 'This session')
+                  : '$remaining min left',
+            ),
+            _accessCard('Connect your client', [
+              Text('Streamable HTTP · Bearer authentication', style: small),
+              field(server!, false),
+              const Divider(),
+              field(server, true),
+              if (feedback.isNotEmpty)
+                Semantics(
+                  liveRegion: true,
+                  child: Text(feedback, style: small.copyWith(color: sea)),
+                ),
+              const SizedBox(height: 8),
               Text(
-                end == null
-                    ? (widget.persistent
-                          ? 'Saved in Keychain. Signing out pauses access.'
-                          : 'Access ends at sign-out or quit.')
-                    : 'Expires ${MaterialLocalizations.of(context).formatShortDate(end)} at ${TimeOfDay.fromDateTime(end).format(context)}',
-                style: small,
+                'Use the key only in a trusted client’s secure credential field. Clipboard history may retain it.',
+                style: TextStyle(color: amber, fontSize: 13),
               ),
-            ],
-            trailing: remaining == null
-                ? (widget.persistent ? 'Until stopped' : 'This session')
-                : '$remaining min left',
-          ),
-          _accessCard('Connect your client', [
-            Text('Streamable HTTP · Bearer authentication', style: small),
-            field(server!, false),
-            const Divider(),
-            field(server, true),
-            if (feedback.isNotEmpty)
-              Semantics(
-                liveRegion: true,
-                child: Text(feedback, style: small.copyWith(color: sea)),
+            ]),
+          ] else
+            _accessCard(paused ? 'Saved access · Offline' : 'Access ended', [
+              if (paused)
+                for (final e in workspaces.entries)
+                  Text('${e.value} · ${e.key}', style: strong),
+              Text(
+                paused ? widget.reason : 'The server is no longer accepting connections. Close this dialog to set up new access.',
               ),
-            const SizedBox(height: 8),
-            Text(
-              'Use the key only in a trusted client’s secure credential field. Clipboard history may retain it.',
-              style: TextStyle(color: amber, fontSize: 13),
-            ),
-          ]),
-        ] else
-          _accessCard(paused ? 'Saved access · Offline' : 'Access ended', [
-            Text(
-              paused ? widget.reason : 'The server is no longer accepting connections. Close this dialog to set up new access.',
-            ),
-          ]),
-        if ((active || paused) && workspaces.isNotEmpty)
+            ]),
+        if (section == 1 && (active || paused) && workspaces.isNotEmpty)
           _accessCard(paused ? 'Saved permissions' : 'Access summary', [
             for (final e in workspaces.entries)
               Text('${e.value} · ${e.key}', style: strong),
@@ -266,14 +314,16 @@ class _SharingStatusState extends State<SharingStatus>
         const Spacer(),
         if (paused && grant != null)
           TextButton(
-            onPressed: () => Navigator.pop(context, SharingAction.retry),
+            onPressed: () => perform(SharingAction.retry),
             child: const Text('Retry'),
           ),
-        FilledButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Done'),
-        ),
+        if (widget.onAction == null)
+          FilledButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Done'),
+          ),
       ],
+      inline: widget.onAction != null,
     );
   }
 }

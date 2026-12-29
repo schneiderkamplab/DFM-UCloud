@@ -116,24 +116,7 @@ Future<Json> _grantHistory(
     if (page['items'] is! List) throw const FormatException();
     next = page['next'];
     for (final item in rows(page['items'])) {
-      final doc = item['currentRevision']?['document'];
-      if (doc is! Json) continue;
-      final recipient = doc['recipient'];
-      if (recipient is! Json) continue;
-      if (project == null) {
-        if (recipient['type'] != 'personalWorkspace' ||
-            api.user.isEmpty ||
-            recipient['username'] != api.user ||
-            item['projectId'] != null) {
-          continue;
-        }
-      } else if (recipient['type'] == 'newProject') {
-        if (item['projectId'] != project) continue;
-      } else if (recipient['type'] != 'existingProject' ||
-          recipient['id'] != project ||
-          (item['projectId'] != null && item['projectId'] != project)) {
-        continue;
-      }
+      if (!_grantInScope(item, project, api.user)) continue;
       if (approvedOnly && item['status']?['overallState'] != 'APPROVED') {
         continue;
       }
@@ -194,4 +177,26 @@ Future<Json> _grantHistory(
     'previousApplications': history,
     'historyLimited': shortened || remaining == 0 || candidates.length > 3,
   };
+}
+
+bool _grantInScope(Json item, String? project, String user) {
+  final doc = item['currentRevision']?['document'];
+  if (doc is! Json) return false;
+  final recipient = doc['recipient'];
+  if (recipient is! Json) return false;
+  if (project == null) {
+    if (recipient['type'] != 'personalWorkspace' ||
+        user.isEmpty ||
+        recipient['username'] != user ||
+        item['projectId'] != null) {
+      return false;
+    }
+  } else if (recipient['type'] == 'newProject') {
+    if (item['projectId'] != project) return false;
+  } else if (recipient['type'] != 'existingProject' ||
+      recipient['id'] != project ||
+      (item['projectId'] != null && item['projectId'] != project)) {
+    return false;
+  }
+  return true;
 }

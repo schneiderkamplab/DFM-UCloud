@@ -92,6 +92,7 @@ class _Request extends Fake implements HttpClientRequest {
         'id': project,
         'specification': {'title': project == 'm' ? 'Mimir' : 'DFM'},
       },
+      '/api/ssh/browse' ||
       '/api/jobs/browse' ||
       '/api/networkips/browse' ||
       '/api/accounting/v2/browseWallets' => {'items': []},
@@ -285,9 +286,59 @@ void main() {
           ),
           isTrue,
         );
-        await tap('Account');
+        await t.binding.setSurfaceSize(const Size(1080, 620));
+        await t.pumpAndSettle();
+        expect(find.text('Access').hitTestable(), findsOneWidget);
+        await tap('Access');
         await tap('API tokens');
-        expect(find.text('Mimir'), findsOneWidget);
+        expect(find.byTooltip('Revoke token'), findsOneWidget);
+        expect(find.textContaining(fixture(42)), findsNothing);
+        await t.tap(find.byTooltip('Revoke token'));
+        await t.pumpAndSettle();
+        await tap('Cancel');
+        await tap('SSH keys');
+        expect(find.text('Registered on UCloud'), findsOneWidget);
+        expect(find.text('No registered public keys.'), findsOneWidget);
+        expect(find.text('Generate device key'), findsNothing);
+        await tap('On this device');
+        expect(find.text('Register public key'), findsNothing);
+        await tap('Receive SSH key');
+        expect(find.text('Start pairing'), findsOneWidget);
+        await tap('Send from this device');
+        await tap('Workspace access');
+        expect(find.text('Manage sign-in tokens'), findsOneWidget);
+        await tap('Manage sign-in tokens');
+        expect(find.text('Manage'), findsOneWidget);
+        expect(find.byTooltip('Revoke token'), findsNothing);
+        await tap('Connect devices');
+        await tap('Receive on this device');
+        expect(find.text('Enter manually'), findsOneWidget);
+        await tap('Enter manually');
+        expect(find.byTooltip('Show token'), findsOneWidget);
+        await tap('Receive options');
+        await tap('SSH keys');
+        expect(find.text('Receive SSH key'), findsOneWidget);
+        await t.binding.setSurfaceSize(const Size(1240, 880));
+        await t.pumpAndSettle();
+        await tap('Settings');
+        await tap('Notifications');
+        expect(find.text('Inbox'), findsOneWidget);
+        await tap('Preferences');
+        expect(find.text('This device'), findsOneWidget);
+        await t.tap(find.widgetWithText(Tab, 'Assistant'));
+        await t.pumpAndSettle();
+        expect(find.text('Choose how to run your assistant'), findsOneWidget);
+        await tap('Notifications');
+        expect(find.text('This device'), findsOneWidget);
+        await tap('Account');
+        await tap('Sign-in tokens');
+        expect(
+          find.descendant(
+            of: find.byType(TokenLogin),
+            matching: find.text('Mimir'),
+          ),
+          findsOneWidget,
+        );
         await tap('Add a workspace');
         await t.enterText(find.byType(TextField), fixture(44));
         await t.pumpAndSettle();
@@ -299,8 +350,12 @@ void main() {
           t.widget<Home>(find.byType(Home)).api.tokenProjects,
           hasLength(2),
         );
-        await tap('Account');
+        await tap('Settings');
         await tap('Sign out');
+        await tap('Cancel');
+        expect(find.text('Signed in as'), findsOneWidget);
+        await tap('Sign out');
+        await tap('Confirm');
         expect(find.text('Connect with API tokens'), findsOneWidget);
         if (Platform.isMacOS) {
           expect(

@@ -3,7 +3,7 @@
 class Allocation {
   final num? usage, quota;
   final String unit;
-  final String name, provider;
+  final String name, provider, type;
   final DateTime? nextExpiry;
   final bool free;
   Allocation._(
@@ -12,6 +12,7 @@ class Allocation {
     this.unit,
     this.name,
     this.provider,
+    this.type,
     this.free,
     this.nextExpiry,
   );
@@ -41,6 +42,7 @@ class Allocation {
       scale.label,
       category?['name'] ?? 'Unnamed resource',
       category?['provider'] ?? 'Unknown provider',
+      category?['productType'] ?? '',
       category?['freeToUse'] == true,
       expiries.isEmpty
           ? null

@@ -66,7 +66,7 @@ class _Cloud extends Cloud {
         ],
       };
     }
-    if (path == 'jobs/inference/models') {
+    if (path == 'jobs/inference/retrieveModels') {
       return {
         'providerId': 'fixture',
         'server': 'https://example.invalid/v1',
@@ -648,7 +648,9 @@ void main() {
         'https://model.invalid/v1',
       );
       await t.pumpAndSettle();
-      await t.enterText(find.byType(TextField).at(1), 'fixture');
+      await tap('Models');
+      await t.enterText(find.byType(TextField), 'fixture');
+      await tap('Configuration');
       await t.enterText(find.byType(TextField).last, 'synthetic');
       await tap('Use model');
       await t.tap(find.byTooltip('Example prompts'));
@@ -830,13 +832,19 @@ void main() {
       'http://localhost:11434/v1',
     );
     await t.pumpAndSettle();
-    expect(
-      t
-          .widgetList<TextField>(find.byType(TextField))
-          .skip(1)
-          .every((f) => f.controller!.text.isEmpty),
-      true,
-    );
+    for (final section in ['Models', 'Configuration']) {
+      await t.ensureVisible(find.text(section));
+      await t.pumpAndSettle();
+      await t.tap(find.text(section));
+      await t.pumpAndSettle();
+      final field = t.widget<TextField>(find.byType(TextField));
+      expect(
+        field.decoration!.labelText,
+        section == 'Models' ? 'Model ID' : 'API key if required',
+      );
+      expect(field.controller!.text, isEmpty);
+      expect(field.obscureText, section == 'Configuration');
+    }
   });
   for (final name in AgentJobs.actions.keys) {
     testWidgets('Waived $name uses the existing editor and only a fixture', (

@@ -47,20 +47,7 @@ class _AppearancePicker extends StatelessWidget {
             ),
           ),
       ],
-      onSelected: (mode) async {
-        _appearance.value = mode;
-        try {
-          if (await (await SharedPreferences.getInstance()).setString(
-            _appearanceKey,
-            mode.name,
-          )) {
-            return;
-          }
-        } catch (_) {}
-        if (context.mounted) {
-          notice(context, 'Appearance changed for this session only.');
-        }
-      },
+      onSelected: (mode) => _changeAppearance(context, mode),
       child: compact
           ? null
           : ListTile(
@@ -117,3 +104,18 @@ Color get chartPurple =>
 TextStyle get small => TextStyle(fontSize: 12, color: muted);
 TextStyle get strong =>
     TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: ink);
+
+Future<void> _changeAppearance(BuildContext context, ThemeMode mode) async {
+  _appearance.value = mode;
+  try {
+    if (await (await SharedPreferences.getInstance()).setString(
+      _appearanceKey,
+      mode.name,
+    )) {
+      return;
+    }
+  } catch (_) {}
+  if (context.mounted) {
+    notice(context, 'Appearance changed for this session only.');
+  }
+}

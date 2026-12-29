@@ -1,9 +1,16 @@
 part of 'main.dart';
 
 extension _Navigation on _HomeState {
-  Future<void> switchWorkspace(VoidCallback closeMenu) async {
-    final current = project ?? '';
+  Future<void> switchWorkspace(
+    VoidCallback closeMenu, {
+    bool keepHub = false,
+    bool forJobs = false,
+  }) async {
+    if (panelBusy) return;
+    const all = ':all-workspaces:';
+    final current = forJobs && allJobs ? all : project ?? '';
     final spaces = <String, String>{
+      if (forJobs && workspaceCount > 1) all: 'All workspaces',
       if (api.personalAvailable) '': 'My workspace',
       for (final p in projects) p['id']: p['specification']['title'],
     };
@@ -14,6 +21,17 @@ extension _Navigation on _HomeState {
       'Switch workspace',
     );
     if (!mounted || id == null || busy || starting) return;
+    if (forJobs && id == all) {
+      if (!allJobs) {
+        updateHome(() {
+          allJobs = true;
+          selectedJob = null;
+          submittedId = null;
+        });
+        await load();
+      }
+      return;
+    }
     final name = id.isEmpty
         ? (api.personalAvailable ? 'My workspace' : null)
         : projects
@@ -21,6 +39,14 @@ extension _Navigation on _HomeState {
               .firstOrNull?['specification']['title'];
     if (name == null) return;
     closeMenu();
+    final previous = hub;
+    if (forJobs) {
+      final v = _views.putIfAbsent(id.isEmpty ? null : id, _WorkspaceView.new);
+      v.sections[1] = section;
+      v.search[1] = localSearch.text;
+      v.jobs = jobFilter;
+      v.history.outcome = viewMemory.history.outcome;
+    }
     goSpace(
       id.isEmpty ? null : id,
       name,
@@ -30,65 +56,7 @@ extension _Navigation on _HomeState {
           ? 0
           : tab,
     );
-  }
-
-  Future<void> accountMenu() async {
-    final action = await showDialog<String>(
-      context: context,
-      builder: (c) => AlertDialog(
-        scrollable: true,
-        title: const Text('Account'),
-        content: SizedBox(
-          width: 400,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              SettingsSection(api.user, [
-                SettingDetail(
-                  'Access',
-                  api.demo
-                      ? 'Demo'
-                      : api is PlatformCloud
-                      ? 'Workspace tokens'
-                      : 'Browser sign-in',
-                ),
-                SettingDetail('Workspace', title),
-                if (project != null && status['myRole'] != null)
-                  SettingDetail('Role', _roleName(status['myRole'])),
-              ]),
-              const _AppearancePicker(),
-              if (!api.demo && widget.connectTokens != null)
-                ListTile(
-                  leading: const Icon(Icons.key),
-                  title: const Text('API tokens'),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () => Navigator.pop(c, 'tokens'),
-                ),
-              if (!api.demo)
-                const SettingNotice(
-                  'Signing out clears the current sign-in on this device. SSH keys and saved drafts stay on this device. Reopen an editor to discard its draft. Running jobs continue.',
-                ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(c),
-            child: const Text('Close'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(c, 'out'),
-            child: const Text('Sign out'),
-          ),
-        ],
-      ),
-    );
-    if (!mounted || busy || starting) return;
-    if (action == 'tokens') widget.connectTokens?.call();
-    if (action == 'out') {
-      revoke();
-      widget.logout();
-    }
+    if (keepHub && previous != null) openHub(previous);
   }
 }
 

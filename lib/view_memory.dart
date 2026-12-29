@@ -16,13 +16,21 @@ class _History {
 }
 
 class _WorkspaceView {
+  final sections = <int, int>{};
+  final drives = _DriveMemory();
+  String network = 'ingresses';
+  bool threads = false;
+  int usageDays = 7;
+  String? aiProvider;
+  int catalogTab = 0;
+  Json? catalogCategory;
+  String catalogQuery = "";
   final expanded = <String>{};
   final search = <int, String>{};
   var history = _History();
   String group = 'Usage';
   int tab = 0;
-  bool visited = false;
-  String past = '';
+  bool pendingMembers = false;
   String? jobs, provider;
   _MemberFilter members = _MemberFilter.all;
   _BalanceFilter balance = _BalanceFilter.all;
@@ -65,7 +73,7 @@ extension _Location on _HomeState {
       final entries = directory.entries.where(
         (e) => scopeDigest(e.key) == value.first,
       );
-      if (entries.isEmpty || dest == null || dest < 0 || dest > 4) return false;
+      if (entries.isEmpty || dest == null || dest < 0 || dest > 5) return false;
       final entry = entries.first;
       if (dest == 3) {
         updateHome(() {

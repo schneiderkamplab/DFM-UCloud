@@ -1,7 +1,7 @@
 part of 'main.dart';
 
 class Launch extends StatefulWidget {
-  final String? sourceId;
+  final String? sourceId, initialApp, initialFolder, initialFile;
   final bool rerun;
   final Cloud api;
   final String? project;
@@ -13,6 +13,9 @@ class Launch extends StatefulWidget {
     this.project,
     this.title, {
     this.sourceId,
+    this.initialApp,
+    this.initialFolder,
+    this.initialFile,
     this.rerun = false,
     this.proposal,
     this.authorized,
@@ -66,6 +69,27 @@ class _LaunchState extends State<Launch> with _DraftEditor<Launch> {
       cloning
           ? '${widget.rerun ? "Rerun" : "Clone"} #${widget.sourceId}'
           : 'New job',
+    );
+    if (mounted && app == null && widget.initialApp != null) {
+      await search(widget.initialApp);
+    }
+  }
+
+  void includePath() {
+    final path = widget.initialFolder ?? widget.initialFile;
+    if (path == null) return;
+    if (widget.initialFile != null) {
+      openedFile = path;
+    } else if (mountsAllowed) {
+      options.resources.add({'type': 'file', 'path': path, 'readOnly': false});
+    } else {
+      error = 'This app does not support folder mounts.';
+      return;
+    }
+    storage.choose(
+      widget.project ?? '',
+      path,
+      file: widget.initialFile != null,
     );
   }
 
@@ -331,6 +355,7 @@ class _LaunchState extends State<Launch> with _DraftEditor<Launch> {
           apps.first['metadata']['name'] == direct.split(':').first) {
         app = apps.first;
         await options.load(widget.api, widget.project, app!);
+        includePath();
       }
       await loadProducts();
     } catch (e) {
@@ -348,6 +373,7 @@ class _LaunchState extends State<Launch> with _DraftEditor<Launch> {
     if (mounted) {
       setState(() {
         app = selected;
+        includePath();
         busy = false;
       });
     }

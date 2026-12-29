@@ -1,5 +1,22 @@
 # Directory Update Log
 
+## 2026-12-29
+
+* Added [workspace and job subviews](dashboard.md#workspace-jobs) for 3.0.0+29. Active and Past share scope and search. History is paged per workspace with up to three concurrent reads. A regression fixture checks that identical job IDs in different projects open the correct source settings. Job details keep actions visible above Overview, Telemetry and Output.
+* Grouped the application catalog, shares, sync provider views, project invitations, networking, AI and Assistant settings. Ran 309 fixtures on macOS, including Flutter variants for all five targets. Verified the macOS release signature, engine and icon. Replaced the installed app without a backup and verified all 106 files and links and the launched executable. No live service testing or publication.
+
+* Added [segmented navigation](dashboard.md#workspace-layout-in-300) throughout Access and Notifications. Separated registered public keys and issued tokens from local identities and sign-in tokens. Connect devices starts with direction and offers separate workspace and SSH paths. Agent access separates Connection, Permissions and Activity. The SSH shortcut preselects the local identity by fingerprint.
+* Replaced and restarted the local macOS app without a backup. Verified all 106 files and links and the new process path. Jobs navigation changes are proposals only.
+
+* Replaced the height-dependent tools sheet and account dialog with [Access and Settings](dashboard.md#appearance-and-navigation). Embedded existing key, token, device, MCP, notification and model controls. Added visual theme selection and installed package information. Verified independent tabs and workspace return in [five target variants](../test/preferences_test.dart) and account actions with a [synthetic signed-in client](../test/platform_tokens_test.dart).
+* Installed and opened 3.0.0+29 with the redesigned pages in Applications after signature, engine and icon checks. All 106 files and links matched the release build. No backup or publication.
+
+* Extended [size sorting](dashboard.md#folder-sizes) to drives and added a project-specific member files switch. Metadata requests skip hidden drives. Recursive scans remain opt-in.
+* Added [recursive folder sizes](dashboard.md#folder-sizes) with ascending and descending sorting. Missing totals can be calculated from directory metadata on request. Added [fixtures](../test/drive_sizes_test.dart) and kept the installed build unchanged during user testing.
+
+* Replaced the installed macOS 2.1.8 with the audited local 3.0.0 build at the user’s request. Kept no backup. Publication awaits manual testing.
+* Implemented the shared [3.0.0 workspace](dashboard.md), originally scoped as 2.2.0. Kept Jobs independent, added Drives and Project tabs, grouped AI and allocations under Resources and pinned compact access controls. Added scoped file operations, group administration, catalog and resource views, account SSH registrations and workspace AI transport. Recorded the [integration contracts](contracts.md), [fixture results](state.md) and [remaining work](todo.md). No live UCloud operations.
+
 ## 2026-12-28
 
 * Published [2.1.8](state.md) with renewal drafting and context improvements. Verified all eight GitHub asset digests, launched the audited macOS app and confirmed both internal TestFlight groups. External review remains pending due to Apple's daily submission cap.

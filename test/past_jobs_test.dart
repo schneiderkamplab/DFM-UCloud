@@ -8,6 +8,7 @@ class History extends Preview {
   final past = Preview.job('51', 'Experiment', 'Shell', 'SUCCESS');
   final pages = <String?>[];
   Json? submitted;
+  final retrieved = <String?>[];
   bool fail = false;
   History() {
     past['specification'].addAll({
@@ -54,6 +55,7 @@ class History extends Preview {
     }
     if (path == 'jobs/retrieve' && query['id'] == '51') {
       expect(query['includeParameters'], 'true');
+      retrieved.add(project);
       return past;
     }
     if (path == 'jobs') submitted = body!['items'].single;
@@ -84,19 +86,41 @@ void main() {
   }
 
   testWidgets(
-    'Switching tabs preserves loaded history, outcome and independent searches',
+    'All workspaces keeps duplicate job IDs scoped when inspecting settings',
+    (t) async {
+      await t.binding.setSurfaceSize(const Size(1100, 1500));
+      addTearDown(() => t.binding.setSurfaceSize(null));
+      final api = History();
+      await open(t, api);
+      await tap(t, 'Switch workspace');
+      await tap(t, 'All workspaces');
+      expect(find.text('Experiment'), findsAtLeastNWidgets(2));
+      final tile = find.byKey(const ValueKey<(String?, String)>(('nlp', '51')));
+      await t.tap(find.descendant(of: tile, matching: find.text('Settings')));
+      await t.pumpAndSettle();
+      expect(api.retrieved, ['nlp']);
+      expect(api.submitted, isNull);
+      await tap(t, 'Active');
+      expect(find.text('All workspaces'), findsOneWidget);
+      await t.pumpWidget(const SizedBox());
+    },
+  );
+  testWidgets(
+    'Switching tabs preserves loaded history, outcome and shared search',
     (t) async {
       final api = History();
       await open(t, api);
       await t.enterText(find.byType(TextField).first, 'Shell');
       await t.pumpAndSettle();
       await tap(t, 'Load older jobs');
-      await tap(t, 'All outcomes');
-      await t.tap(find.text('Expired').last);
+      await t.ensureVisible(find.text('Expired').first);
+      await t.pumpAndSettle();
+      await t.tap(find.text('Expired').first);
       await t.pumpAndSettle();
       expect(find.text('Timeout'), findsOneWidget);
       expect(find.text('Experiment'), findsNothing);
       await tap(t, 'Active');
+      expect(find.text('Shell'), findsOneWidget);
       await t.enterText(find.byType(TextField).first, '#41');
       await t.pumpAndSettle();
       expect(find.text('Model training'), findsOneWidget);
@@ -105,6 +129,8 @@ void main() {
       await t.pumpAndSettle();
       await tap(t, 'Clear all filters');
       expect(find.text('Data preparation'), findsOneWidget);
+      await t.enterText(find.byType(TextField).first, 'Shell');
+      await t.pumpAndSettle();
       await tap(t, 'Past');
       expect(find.text('Shell'), findsOneWidget);
       expect(find.text('Timeout'), findsOneWidget);

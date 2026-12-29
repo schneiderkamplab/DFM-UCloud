@@ -255,11 +255,7 @@ class _FolderBrowserState extends State<_FolderBrowser> {
     });
     if (target.isEmpty) return;
     try {
-      final page = await widget.config.api.request(
-        'files/browse',
-        project: project,
-        query: {'path': target, 'itemsPerPage': '100', 'next': ?next},
-      );
+      final page = await _readFolder(widget.config.api, project, target, next);
       if (!mounted || ticket != revision) return;
       final String? cursor = page['next'];
       if (cursor != null && cursor.isNotEmpty && seen.contains(cursor)) {
@@ -268,11 +264,6 @@ class _FolderBrowserState extends State<_FolderBrowser> {
       final items = <String, bool>{};
       for (final file in rows(page['items'])) {
         final id = file['id'], type = file['status']?['type'];
-        if (id is! String || !id.startsWith('$target/')) continue;
-        final name = id.substring(target.length + 1);
-        if (name.isEmpty || name.contains('/') || name == '.' || name == '..') {
-          continue;
-        }
         if (type == 'DIRECTORY' || (widget.pickFile && type == 'FILE')) {
           items[id] = type == 'DIRECTORY';
         }

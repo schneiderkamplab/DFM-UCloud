@@ -21,6 +21,18 @@ class _Fixture extends Cloud {
     Json? body,
     Map<String, String> query = const {},
   }) async {
+    if (path == 'ssh/browse' && body == null) {
+      return {
+        'items': [
+          for (final request in sent.where((e) => e['path'] == 'ssh'))
+            {
+              'id': '1',
+              'owner': user,
+              'specification': request['body']['items'].first,
+            },
+        ],
+      };
+    }
     sent.add({'path': path, 'project': project, 'body': body});
     return {
       'responses': [
@@ -78,16 +90,28 @@ void main() {
       await tap('Generate device key');
       await tap('Save key');
       await t.scrollUntilVisible(
-        find.text('Register public key'),
+        find.text('Register on UCloud'),
         -100,
-        scrollable: find.byType(Scrollable).first,
+        scrollable: find
+            .descendant(
+              of: find.byType(ListView),
+              matching: find.byType(Scrollable),
+            )
+            .first,
       );
       await t.pumpAndSettle();
-      await tap('Register public key');
+      await tap('Register on UCloud');
       await tap('Cancel');
       expect(api.sent, isEmpty);
-      await tap('Register public key');
+      await tap('Register on UCloud');
       await tap('Register');
+      expect(find.text('Register on UCloud'), findsNothing);
+      expect(find.text('Send key'), findsOneWidget);
+      await t.tap(find.text('Registered on UCloud').first);
+      await t.pumpAndSettle();
+      expect(find.text('Private key available on this device'), findsOneWidget);
+      expect(find.text('Send key'), findsNothing);
+      expect(find.text('Revoke'), findsOneWidget);
       final key = (await KeyRing('tester').list()).single;
       expect(api.sent.single, {
         'path': 'ssh',

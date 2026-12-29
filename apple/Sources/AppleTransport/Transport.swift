@@ -150,6 +150,20 @@ public final class Transport {
                 sessions[id] = ssh
                 ssh.start(host: host, port: port)
             } catch { reply("key"); return }
+        case "playground":
+            guard let text = args["url"] as? String, let url = URL(string: text),
+                  url.scheme == "wss", url.host != nil, url.user == nil, url.password == nil,
+                  url.path.hasSuffix("/inference/playground"), tasks[id] == nil,
+                  let message = args["text"] as? String else { reply(nil); return }
+            startFeed(id, url, message)
+        case "playgroundFrame":
+            guard let ws = tasks[id] as? URLSessionWebSocketTask,
+                  ws.originalRequest?.url?.path.hasSuffix("/inference/playground") == true,
+                  pending[id] == nil, let encoded = args["frame"] as? String,
+                  let data = Data(base64Encoded: encoded) else { reply(nil); return }
+            ws.send(.data(data)) { [weak self] error in
+                if error != nil { DispatchQueue.main.async { self?.finish(id) } }
+            }
         case "ready":
             guard let ws = tasks[id] as? URLSessionWebSocketTask,
                   ws.originalRequest?.url?.path == "/api/tasks", pending[id] == nil else { reply(nil); return }
@@ -193,7 +207,7 @@ public final class Transport {
                     request.httpMethod = "POST"
                     request.httpBody = data
                 } else if let body = args["body"] as? String {
-                    request.httpMethod = "POST"
+                    request.httpMethod = method == "http" && args["delete"] as? Bool == true ? "DELETE" : "POST"
                     request.httpBody = Data(body.utf8)
                 }
                 let task = session.dataTask(with: request) { [weak self] bytes, response, error in

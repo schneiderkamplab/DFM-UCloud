@@ -5,11 +5,34 @@ description: Find current jobs, inspect resource use and open the correct worksp
 ---
 # Dashboard and workspace navigation
 
-Use **Account → Appearance** or the appearance icon on the sign-in screen. **Automatic** follows the system. **Always light** and **Always dark** override it on this device. The setting persists across sign-outs.
+## Workspace layout in 3.0.0
+
+Dashboard and Assistant work across projects. Choose a workspace, then use **Overview**, **Jobs**, **Drives**, **Project** or **Resources**. Personal workspaces omit Project. On phones use More to open the drawer. Swipe along the tab row for additional sections.
+
+* **Jobs** opens Active, Past, Applications and Stacks. Choose an application and version to configure a launch. Applications groups **Discover**, **Favorites**, **My apps** and **Repositories**. Filter Discover with **All categories**.
+* **Drives** opens Files, Favorites, Shared, Synchronization and Trash. Open a drive and use the row menu for file actions. Select a folder and choose **Start job** to preselect a read/write mount for an application that accepts additional mounts. Select a file to pass it as the file to open. Existing job drafts take precedence when restored. The workspace remembers the folder during this session. Shared separates incoming and outgoing shares. Open a synchronization provider to switch between Devices and Folders.
+* **Project** opens Members, Groups, Subprojects and Settings. Administrators can switch between Members and Pending invitations inside Members. Role and project membership determine the available actions.
+* **Resources** opens Allocations, Usage, Networking, Licenses, AI and Grant applications. Networking separates Public links, IP addresses and Private networks. AI separates Models and Workspace chat. Usage shows 7, 30 or 90 days. Choose an AI model to open a workspace chat. Workspace messages use UCloud storage and allowance. Assistant has separate history, settings and MCP permissions.
+* **Access** opens SSH keys, API tokens, Connect devices and Agent access. Use the segmented control below the tabs to switch views. Each choice is remembered while signed in. SSH keys compares registered public keys with local identities by public key. API tokens separates **Issued by UCloud** in the selected workspace from **On this device** for sign-in tokens. Revocation changes server access. Removing a local copy does not revoke it. Agent access has Connection, Permissions and Activity views. Opening a page grants nothing.
+* **Settings** opens Account, Appearance, Notifications, Assistant and About. Notifications groups Inbox, Rules and Preferences. Assistant separates Provider, Models and Configuration. Set the endpoint under Provider, then select a model under Models. Configuration contains authentication for remote models and the context window for local downloads. About shows the installed version, releases, source and licenses.
+
+## Folder sizes
+
+In **Drives → Files → All drives**, use **Sort** to order drives by name, modification date or total size in either direction. The app checks up to four visible drive roots at once. Choose **Drive size** for exact bytes. Sorting inside folders is independent.
+
+In a project, turn off **Show member files** to hide member drives, including your own, from the drive and trash lists and their recent folder shortcuts. This preference is saved locally per account and project. Access permissions and job folder selection stay unchanged.
+
+Open a drive. A folder marked **total** includes files in subfolders. Its menu includes **Folder size** for the exact byte count. Use **Sort → Size · largest first** or **Size · smallest first** to compare folders and individual files. Unknown sizes appear below measured entries, including empty folders.
+
+If the provider omits a total, choose **Calculate size** on one folder or **Calculate missing sizes** above a size-sorted list. This reads directory listings, including hidden files. UCloud may serve cached totals. The app skips subtrees with reported totals. Cancel stops further reads. Incomplete results stay unavailable. Refresh or leave the folder to discard calculated totals.
+
+## Appearance and navigation
+
+Use **Settings → Appearance** or the appearance icon on the sign-in screen. **Automatic** follows the system. **Always light** and **Always dark** override it on this device. The setting persists across sign-outs.
 
 Use the workspace name in the sidebar or navigation drawer to search by name or project ID. The current workspace appears first. From Dashboard, choosing a workspace opens its Overview. Inside a workspace the app keeps the current tab when available. Job and grant editors stay in their own workspace while open.
 
-**Tools and access** groups device and security controls. The pinned **Account** row shows the signed-in user and opens workspace role details, token management where available, and sign-out. Signing out leaves local SSH keys and running jobs alone.
+**Access** and **Settings** stay pinned above the account identity. On phones use **More**. Each page remembers its own last tab during this session. Choose the identity to open **Settings → Account** directly for workspace role, sign-in tokens and sign-out. Confirming sign-out leaves SSH keys, saved drafts and running jobs alone. Close the page to return to the current workspace view.
 
 Dashboard opens after sign-in. It combines your personal workspace and accessible projects. Agent access has its own [explicit workspace selection](agents.md).
 
@@ -21,7 +44,7 @@ Dashboard opens after sign-in. It combines your personal workspace and accessibl
 
 ## Working with jobs
 
-Use **Details** for the full job view or **Addresses** for connection information. **All jobs** on Overview opens the unfiltered active list. Active and Past keep independent searches. In Past, select an outcome or enter a search term to enable **Search all older jobs**.
+Use **Details** for the full job view or **Addresses** for connection information. **All jobs** on Overview opens the unfiltered active list. Active and Past share the same search and workspace selection. In Past, select an outcome or enter a search term to enable **Search all older jobs**.
 
 Choose **Adjust time** on a running job. Compare the current expiry and proposed expiry in local time. Choose **Extend** or, when supported, **Shorten**. Select a preset or enter positive hours and minutes in **Custom**. Review the resource change before confirming. **Edit** returns to the same selection. If the response is lost, **Check job** rereads the job without sending another adjustment.
 
@@ -62,15 +85,15 @@ Choose a rank on multi-node jobs. Combine **CPU**, **Memory**, **GPU usage** and
 - The summary shows the minimum and maximum compute percentages and summed GPU memory usage. Memory is measured in GiB. The upper chart label shows the scale, not device capacity.
 - **Expand per GPU** draws individual lines with the same device colors on both charts. Select a GPU to highlight it and read its values. Select again to restore the aggregates. **Collapse to summary** returns to the range and total. The app remembers the view for the job and account on this device.
 - Missing readings leave gaps in the affected aggregate. The reporting count compares complete pairs with the GPU columns seen in the retained samples.
-- **Recent output** expands to show logs. **Manage job** separates cloning and confirmed stop actions from connection controls.
+- Open **Output** to read the recent log. The job name, status and available actions stay above the detail views. On small screens scroll the action row sideways to reach additional controls.
 
 On Mac, use ⌘1 for Dashboard, ⌘2 for workspace Jobs, ⌘F to search and ⌘R to refresh. Narrow layouts use the navigation drawer.
 
 ## Workspace Jobs
 
-Use **Switch workspace** above the job filters to search for another workspace. **All workspaces** opens Dashboard with every accessible workspace, running and queued jobs, an empty search and **Mine** off. Select **Running** to hide the queue or **Mine** for your jobs. Your workspace Jobs filters remain separate. The shortcut appears when more than one workspace is available.
+Use **Switch workspace** above the job filters. With multiple workspaces, select **All workspaces** to stay in Jobs and combine the accessible workspaces. This leaves Dashboard filters intact. Details, connections and reruns use the source workspace. Starting a new job in this view asks for a destination.
 
-**Active** combines **Running** and **Queued**. Tab counts cover the workspace. The heading reflects the filtered results. Use the same job controls as Overview. Switching between active and past jobs retains their separate searches and the loaded history pages.
+**Active** shows counts for All, Running and Queued within the search. **Past** filters the loaded pages by outcome. Switching between them preserves the workspace selection, search, separate status filters and loaded history. Open a running job for **Overview**, **Telemetry** and **Output**. Queued jobs show the queue and configuration until they start.
 
 ## Start, clone and review
 
@@ -145,7 +168,7 @@ You can paste an OpenSSH or PEM key and optionally save it in device secure stor
 
 ### SSH keys on all devices
 
-For transfers update **both devices to 1.0.6 or later**. Start in **SSH keys** in the sidebar or **Connect another device → Send or receive a key**. Saved keys appear first. Registration is shown as unchecked until confirmed here. **Key options** removes a local key separately from registration. **Generate device key** creates a P-256 identity on Apple devices or Ed25519 elsewhere. You can also use an unencrypted OpenSSH RSA-4096, OpenSSH Ed25519 or ECDSA PEM private key. Use an external client for passphrase-protected keys.
+For transfers update **both devices to 1.0.6 or later**. Start in **Access → SSH keys → On this device** or **Access → Connect devices → Send / Receive → SSH key**. Choose **Send key** on a local identity to preselect it. The receiver chooses **Start pairing**. On phones the key locations are **UCloud** and **This device**. A failed registration check leaves the status unknown. **Key options** removes a local key separately from registration. **Generate device key** creates a P-256 identity on Apple devices or Ed25519 elsewhere. You can also use an unencrypted OpenSSH RSA-4096, OpenSSH Ed25519 or ECDSA PEM private key. Use an external client for passphrase-protected keys.
 
 1. Choose **Receive SSH key** on the destination. Keep the public pairing code and pairing ID visible.
 2. On the source choose **Send SSH key** on a saved key. On a desktop you can instead choose **Send key file** and pick the private file without saving a second local copy.

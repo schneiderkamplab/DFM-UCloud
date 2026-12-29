@@ -1,0 +1,415 @@
+part of 'main.dart';
+
+enum _Hub {
+  access('Access', Icons.key_outlined, [
+    'SSH keys',
+    'API tokens',
+    'Connect devices',
+    'Agent access',
+  ]),
+  settings('Settings', Icons.settings_outlined, [
+    'Account',
+    'Appearance',
+    'Notifications',
+    'Assistant',
+    'About',
+  ]);
+
+  const _Hub(this.title, this.icon, this.tabs);
+  final String title;
+  final IconData icon;
+  final List<String> tabs;
+}
+
+extension _Preferences on _HomeState {
+  String get signInMethod => api.demo
+      ? 'Demo'
+      : api is PlatformCloud
+      ? 'Workspace tokens'
+      : 'Browser sign-in';
+  Map<String, String> get accountSpaces => {
+    if (api.personalAvailable) personalId: 'My workspace',
+    for (final p in projects) p['id']: p['specification']['title'],
+  };
+
+  void openHub(_Hub target, [int? page]) {
+    if (busy || starting || panelBusy) return;
+    FocusManager.instance.primaryFocus?.unfocus();
+    updateHome(() {
+      if (target != hub || (page != null && page != accessTab)) resetTransfer();
+      hub = target;
+      if (page != null) {
+        if (target == _Hub.access) {
+          accessTab = page;
+        } else {
+          settingsTab = page;
+        }
+      }
+    });
+  }
+
+  void closeHub() {
+    if (!panelBusy && !starting) {
+      updateHome(() {
+        resetTransfer();
+        hub = null;
+      });
+    }
+  }
+
+  List<Widget> hubItems(VoidCallback close) => [
+    for (final item in _Hub.values)
+      ListTile(
+        dense: true,
+        horizontalTitleGap: 8,
+        minLeadingWidth: 20,
+        leading: Icon(item.icon, size: 19),
+        title: Text(item.title),
+        selected: item == hub,
+        selectedTileColor: selectionTint,
+        selectedColor: blue,
+        onTap: () {
+          close();
+          openHub(item);
+        },
+      ),
+    const Divider(height: 1),
+    ListTile(
+      leading: const Icon(Icons.account_circle_outlined),
+      horizontalTitleGap: 8,
+      minLeadingWidth: 20,
+      title: Text(api.user, maxLines: 1, overflow: TextOverflow.ellipsis),
+      subtitle: Text(
+        signInMethod,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
+      onTap: () {
+        close();
+        openHub(_Hub.settings, 0);
+      },
+    ),
+  ];
+
+  Widget hubPage(bool wide) {
+    final current = hub!;
+    final access = current == _Hub.access;
+    final page = access ? accessTab : settingsTab;
+    return Column(
+      children: [
+        Material(
+          color: surfaceCard,
+          child: Padding(
+            padding: EdgeInsets.only(left: wide ? 18 : 4, right: 6, top: 4),
+            child: Row(
+              children: [
+                if (!wide)
+                  Builder(
+                    builder: (c) => IconButton(
+                      tooltip: 'Navigation',
+                      icon: const Icon(Icons.menu),
+                      onPressed: () => Scaffold.of(c).openDrawer(),
+                    ),
+                  ),
+                Expanded(
+                  child: Text(
+                    current.title,
+                    style: strong.copyWith(fontSize: wide ? 22 : 18),
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Return to workspace',
+                  onPressed: panelBusy ? null : closeHub,
+                  icon: const Icon(Icons.close),
+                ),
+              ],
+            ),
+          ),
+        ),
+        _SectionBar(current.tabs, page, (i) => openHub(current, i)),
+        if (access)
+          accessSegments()
+        else if (settingsTab == 2)
+          Subtabs(
+            const ['Inbox', 'Rules', 'Preferences'],
+            notificationsPage,
+            (i) => updateHome(() => notificationsPage = i),
+          ),
+        if (access && accessTab == 1 && accessPages[1] == 0 && !api.demo)
+          ListTile(
+            leading: const Icon(Icons.workspaces_outline),
+            title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
+            trailing: const Icon(Icons.unfold_more),
+            onTap: () => switchWorkspace(() {}, keepHub: true),
+          ),
+        Expanded(
+          child: KeyedSubtree(
+            key: ValueKey((current, page, access ? project : null)),
+            child: access ? accessContent() : settingsContent(),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget settingsContent() => switch (settingsTab) {
+    0 => accountPanel(),
+    1 => const _AppearancePanel(),
+    2 =>
+      api.demo
+          ? _settingList([
+              const SettingNotice(
+                'Sign in to configure notifications for your workspaces.',
+              ),
+            ])
+          : alerts.settings(accountSpaces, notificationsPage),
+    3 => _AssistantPreferences(this),
+    _ => const _AboutPanel(),
+  };
+
+  Widget accountPanel() => _settingList([
+    SettingsSection('Signed in as', [
+      ListTile(
+        contentPadding: EdgeInsets.zero,
+        leading: CircleAvatar(
+          child: Text(
+            api.user.isEmpty ? '?' : api.user.characters.first.toUpperCase(),
+          ),
+        ),
+        title: Text(api.user, style: strong),
+        subtitle: Text(signInMethod),
+      ),
+    ]),
+    SettingsSection('Current workspace', [
+      SettingDetail('Workspace', title),
+      if (project != null && status['myRole'] != null)
+        SettingDetail('Role', _roleName(status['myRole'])),
+      Align(
+        alignment: Alignment.centerLeft,
+        child: OutlinedButton.icon(
+          icon: const Icon(Icons.swap_horiz),
+          label: const Text('Switch workspace'),
+          onPressed: () => switchWorkspace(() {}, keepHub: true),
+        ),
+      ),
+    ]),
+    if (!api.demo)
+      SettingsSection('Sign-in', [
+        if (widget.useTokens != null)
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.key),
+            title: const Text('Sign-in tokens'),
+            subtitle: api is PlatformCloud
+                ? Text('$workspaceCount connected workspace(s)')
+                : const Text('Manage tokens saved on this device'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => localTokens(),
+          ),
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: const Icon(Icons.devices),
+          title: const Text('Connect another device'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => openHub(_Hub.access, 2),
+        ),
+      ]),
+    Align(
+      alignment: Alignment.centerLeft,
+      child: OutlinedButton.icon(
+        style: OutlinedButton.styleFrom(
+          foregroundColor: Theme.of(context).colorScheme.error,
+        ),
+        onPressed: () async {
+          if (busy || starting) return;
+          if (!api.demo &&
+              !await confirm(
+                context,
+                'Sign out?',
+                'This clears the current sign-in on this device. SSH keys and saved drafts stay here. Running jobs continue.',
+              )) {
+            return;
+          }
+          if (!mounted || busy || starting) return;
+          revoke();
+          widget.logout();
+        },
+        icon: const Icon(Icons.logout),
+        label: const Text('Sign out'),
+      ),
+    ),
+  ]);
+}
+
+Widget _settingList(List<Widget> children) => Align(
+  alignment: Alignment.topCenter,
+  child: ConstrainedBox(
+    constraints: const BoxConstraints(maxWidth: 720),
+    child: ListView(padding: const EdgeInsets.all(16), children: children),
+  ),
+);
+
+class _AppearancePanel extends StatelessWidget {
+  const _AppearancePanel();
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder(
+    valueListenable: _appearance,
+    builder: (context, current, _) => _settingList([
+      SettingsSection('Theme', [
+        LayoutBuilder(
+          builder: (context, c) {
+            final width = c.maxWidth < 410 ? c.maxWidth : (c.maxWidth - 24) / 3;
+            return Wrap(
+              spacing: 12,
+              runSpacing: 10,
+              children: [
+                for (final mode in _choices.keys)
+                  SizedBox(
+                    width: width,
+                    child: OutlinedButton(
+                      style: OutlinedButton.styleFrom(
+                        padding: const EdgeInsets.all(10),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        side: BorderSide(
+                          color: current == mode
+                              ? blue
+                              : Theme.of(context).dividerColor,
+                          width: current == mode ? 2 : 1,
+                        ),
+                      ),
+                      onPressed: () => _changeAppearance(context, mode),
+                      child: Column(
+                        children: [
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(6),
+                            child: Row(
+                              children: [
+                                for (final dark in [
+                                  mode == ThemeMode.dark,
+                                  mode != ThemeMode.light,
+                                ])
+                                  Expanded(
+                                    child: Container(
+                                      height: 54,
+                                      color: dark
+                                          ? const Color(0xff202936)
+                                          : const Color(0xffedf2fa),
+                                      padding: const EdgeInsets.all(9),
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Container(
+                                            width: 25,
+                                            height: 6,
+                                            color: dark
+                                                ? Colors.lightBlueAccent
+                                                : Colors.blue,
+                                          ),
+                                          for (int i = 0; i < 2; i++)
+                                            Padding(
+                                              padding: const EdgeInsets.only(
+                                                top: 6,
+                                              ),
+                                              child: Container(
+                                                height: 5,
+                                                color: dark
+                                                    ? Colors.white38
+                                                    : Colors.black26,
+                                              ),
+                                            ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Wrap(
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            spacing: 4,
+                            children: [
+                              Icon(
+                                current == mode
+                                    ? Icons.radio_button_checked
+                                    : Icons.radio_button_off,
+                                size: 16,
+                              ),
+                              Text(_choices[mode]!.$1),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+              ],
+            );
+          },
+        ),
+        if (current == ThemeMode.system)
+          const Padding(
+            padding: EdgeInsets.only(top: 12),
+            child: Text('Follows the system appearance.'),
+          ),
+      ]),
+    ]),
+  );
+}
+
+class _AboutPanel extends StatefulWidget {
+  const _AboutPanel();
+  @override
+  State<_AboutPanel> createState() => _AboutPanelState();
+}
+
+class _AboutPanelState extends State<_AboutPanel> {
+  late final package = PackageInfo.fromPlatform();
+  @override
+  Widget build(BuildContext context) => _settingList([
+    SettingsSection('DFM UCloud', [
+      FutureBuilder(
+        future: package,
+        builder: (_, s) => SettingDetail(
+          'Version',
+          s.hasData
+              ? '${s.data!.version} (build ${s.data!.buildNumber})'
+              : s.hasError
+              ? 'Unavailable'
+              : '…',
+        ),
+      ),
+      for (final (label, suffix) in [
+        ('Releases and updates', '/releases/latest'),
+        ('GitHub', ''),
+      ])
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          title: Text(label),
+          trailing: const Icon(Icons.open_in_new),
+          onTap: () async {
+            try {
+              if (await launchUrl(
+                Uri.parse(
+                  'https://github.com/schneiderkamplab/DFM-UCloud$suffix',
+                ),
+                mode: LaunchMode.externalApplication,
+              )) {
+                return;
+              }
+            } catch (_) {}
+            if (context.mounted) notice(context, 'Could not open GitHub.');
+          },
+        ),
+      ListTile(
+        contentPadding: EdgeInsets.zero,
+        title: const Text('Licenses'),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: () =>
+            showLicensePage(context: context, applicationName: 'DFM UCloud'),
+      ),
+    ]),
+  ]);
+}

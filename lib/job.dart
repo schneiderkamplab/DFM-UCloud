@@ -83,6 +83,7 @@ class _JobViewState extends State<JobView> {
   int? adjustedExpiry;
   String get id => widget.job['id'];
   String get state => metrics.state ?? widget.job['status']['state'];
+  int page = 0;
   int rank = 0, epoch = 0, retries = 0;
   static const delays = [2, 4, 8, 16, 30];
   bool disconnected = false;
@@ -204,31 +205,6 @@ class _JobViewState extends State<JobView> {
     return panel(
       Column(
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 6, 12, 6),
-            child: Row(
-              children: [
-                Expanded(child: Text('Connect', style: strong)),
-                Flexible(
-                  flex: 3,
-                  child: Wrap(
-                    spacing: 8,
-                    children: jobActions(
-                      context,
-                      widget.api,
-                      widget.project,
-                      widget.job,
-                      info,
-                      currentConnections,
-                      detail: true,
-                      rank: rank,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          Divider(height: 1, color: line),
           ExpansionTile(
             key: ValueKey(('connections', id)),
             tilePadding: const EdgeInsets.symmetric(horizontal: 12),
@@ -250,82 +226,6 @@ class _JobViewState extends State<JobView> {
     );
   }
 
-  Widget management(BuildContext context) => panel(
-    Padding(
-      padding: const EdgeInsets.all(12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _ConnectionRow('Job ID', id),
-          if ((widget.job['specification']['hostname'] ?? '')
-              .toString()
-              .isNotEmpty)
-            _ConnectionRow('Hostname', widget.job['specification']['hostname']),
-          const Divider(),
-          Text('Manage job', style: strong),
-          const SizedBox(height: 8),
-          Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            spacing: 8,
-            children: [
-              if (state == 'RUNNING' || state == 'IN_QUEUE')
-                OutlinedButton.icon(
-                  icon: const Icon(Icons.copy_all_outlined, size: 17),
-                  label: const Text('Clone job'),
-                  onPressed: () async {
-                    final result = await cloneJob(
-                      context,
-                      widget.api,
-                      widget.project,
-                      widget.title,
-                      widget.job,
-                    );
-                    if (context.mounted && result != null) {
-                      widget.onSubmitted?.call(result);
-                      if (widget.paneClose != null) {
-                        if (widget.onSubmitted == null) widget.paneClose!(true);
-                      } else {
-                        Navigator.pop(context, true);
-                      }
-                    }
-                  },
-                ),
-              if (state == 'RUNNING' || state == 'IN_QUEUE')
-                OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(foregroundColor: danger),
-                  icon: const Icon(Icons.stop_circle_outlined),
-                  label: Text(
-                    state == 'RUNNING' ? 'Stop job' : 'Cancel queued job',
-                  ),
-                  onPressed: () async {
-                    final result = await reviewStop(
-                      context,
-                      widget.api,
-                      widget.project,
-                      widget.title,
-                      id,
-                      authorized: () => mounted && !widget.api.closed,
-                    );
-                    if (context.mounted && result != null) {
-                      notice(
-                        context,
-                        '${state == "IN_QUEUE" ? "Cancellation" : "Stop"} requested for job $id. Check Jobs for the final state.',
-                      );
-                      if (widget.paneClose != null) {
-                        widget.paneClose!(true);
-                      } else {
-                        Navigator.pop(context, true);
-                      }
-                    }
-                  },
-                ),
-            ],
-          ),
-        ],
-      ),
-    ),
-  );
-
   @override
   Widget build(BuildContext context) {
     final spec = widget.job['specification'];
@@ -336,6 +236,94 @@ class _JobViewState extends State<JobView> {
         : queued
         ? amber
         : muted;
+
+    final actions = <Widget>[
+      if (running)
+        ...jobActions(
+          context,
+          widget.api,
+          widget.project,
+          widget.job,
+          widget.connections,
+          currentConnections,
+          detail: true,
+          rank: rank,
+        ),
+      if (running)
+        OutlinedButton(
+          onPressed: () => reviewRuntime(
+            context,
+            widget.api,
+            widget.project,
+            widget.title,
+            id,
+            authorized: () =>
+                mounted && state == 'RUNNING' && !widget.api.closed,
+            onExpiry: (value) {
+              if (mounted) setState(() => adjustedExpiry = value);
+            },
+          ),
+          child: const Text('Adjust time'),
+        ),
+      if (state == 'RUNNING' || state == 'IN_QUEUE')
+        OutlinedButton.icon(
+          icon: const Icon(Icons.copy_all_outlined, size: 17),
+          label: const Text('Clone job'),
+          onPressed: () async {
+            final result = await cloneJob(
+              context,
+              widget.api,
+              widget.project,
+              widget.title,
+              widget.job,
+            );
+            if (context.mounted && result != null) {
+              widget.onSubmitted?.call(result);
+              if (widget.paneClose != null) {
+                if (widget.onSubmitted == null) widget.paneClose!(true);
+              } else {
+                Navigator.pop(context, true);
+              }
+            }
+          },
+        ),
+      if (state == 'RUNNING' || state == 'IN_QUEUE')
+        OutlinedButton.icon(
+          style: OutlinedButton.styleFrom(foregroundColor: danger),
+          icon: const Icon(Icons.stop_circle_outlined),
+          label: Text(state == 'RUNNING' ? 'Stop job' : 'Cancel queued job'),
+          onPressed: () async {
+            final result = await reviewStop(
+              context,
+              widget.api,
+              widget.project,
+              widget.title,
+              id,
+              authorized: () => mounted && !widget.api.closed,
+            );
+            if (context.mounted && result != null) {
+              notice(
+                context,
+                '${state == "IN_QUEUE" ? "Cancellation" : "Stop"} requested for job $id. Check Jobs for the final state.',
+              );
+              if (widget.paneClose != null) {
+                widget.paneClose!(true);
+              } else {
+                Navigator.pop(context, true);
+              }
+            }
+          },
+        ),
+    ];
+    final details = SettingsSection('Configuration', [
+      _ConnectionRow('Job ID', id),
+      if ((widget.job['specification']['hostname'] ?? '').toString().isNotEmpty)
+        _ConnectionRow('Hostname', widget.job['specification']['hostname']),
+
+      _ConnectionRow('Nodes', count.toString()),
+      if (spec['application']['version'] != null)
+        _ConnectionRow('Version', spec['application']['version'].toString()),
+    ]);
     final summary = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -362,38 +350,13 @@ class _JobViewState extends State<JobView> {
                 ),
                 style: small,
               ),
-              TextButton(
-                onPressed: () => reviewRuntime(
-                  context,
-                  widget.api,
-                  widget.project,
-                  widget.title,
-                  id,
-                  authorized: () =>
-                      mounted && state == 'RUNNING' && !widget.api.closed,
-                  onExpiry: (value) {
-                    if (mounted) setState(() => adjustedExpiry = value);
-                  },
-                ),
-                child: const Text('Adjust time'),
-              ),
             ],
-            if (running && count > 1)
-              DropdownButton<int>(
-                value: rank,
-                items: [
-                  for (int i = 0; i < count; i++)
-                    DropdownMenuItem(value: i, child: Text('Rank $i')),
-                ],
-                onChanged: (v) {
-                  rank = v!;
-                  connect();
-                },
-              ),
           ],
         ),
         const SizedBox(height: 12),
         if (running) connectPanel(),
+        const SizedBox(height: 12),
+        details,
         if (state == 'IN_QUEUE') ...[
           heading('Queue'),
           Text(queuedHardware(widget.job)),
@@ -407,77 +370,14 @@ class _JobViewState extends State<JobView> {
         ],
       ],
     );
-    final monitor = Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (!queued) ...[
-          Row(
-            children: [
-              Expanded(
-                child: Text('Telemetry', style: strong.copyWith(fontSize: 17)),
-              ),
-              Text(
-                widget.api.demo
-                    ? 'Simulated data'
-                    : !running
-                    ? 'Final samples'
-                    : disconnected
-                    ? 'Disconnected'
-                    : metrics.samples.isEmpty
-                    ? 'Waiting'
-                    : 'Live',
-                style: small,
-              ),
-            ],
-          ),
-          if (metrics.samples.isEmpty && !disconnected && running)
-            Text('Waiting for provider metrics…', style: small)
-          else if (metrics.samples.isNotEmpty && !widget.api.demo)
-            Text(
-              'Last sample · ${DateTime.fromMillisecondsSinceEpoch(metrics.samples.last.first.toInt()).toLocal()} · ${math.max(0, (DateTime.now().millisecondsSinceEpoch - metrics.samples.last.first) ~/ 1000)} s ago',
-              style: small,
-            ),
-          TelemetryCharts(
-            metrics.samples,
-            key: ValueKey((id, rank)),
-            preferences: widget.api.demo
-                ? null
-                : JobChoices(widget.api.user, id, 'gpu-view'),
-          ),
-        ],
-        if (disconnected && (running || queued))
-          OutlinedButton(
-            onPressed: connect,
-            child: Text(
-              timer?.isActive == true
-                  ? 'Retry scheduled • Reconnect now'
-                  : 'Stream ended • Reconnect',
-            ),
-          ),
-        const SizedBox(height: 12),
-        panel(
-          ExpansionTile(
-            key: ValueKey(('logs', widget.project, id, rank)),
-            leading: const Icon(Icons.terminal, size: 19),
-            title: const Text('Recent output'),
-            children: [
-              Container(
-                width: double.infinity,
-                color: const Color(0xff122841),
-                padding: const EdgeInsets.all(16),
-                child: SelectableText(
-                  metrics.logs.isEmpty ? 'No output yet' : metrics.logs.join(),
-                  style: const TextStyle(
-                    fontFamily: 'monospace',
-                    color: Colors.white,
-                    fontSize: 12,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ],
+
+    Widget content(int index, List<Widget> children) => SingleChildScrollView(
+      key: ValueKey((widget.project, id, rank, index)),
+      padding: const EdgeInsets.all(14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: children,
+      ),
     );
     return Scaffold(
       appBar: AppBar(
@@ -522,49 +422,127 @@ class _JobViewState extends State<JobView> {
           ),
         ],
       ),
-      body: LayoutBuilder(
-        builder: (_, constraints) {
-          final wide = constraints.maxWidth >= 900 && running;
-          final manage = running || queued
-              ? management(context)
-              : const SizedBox.shrink();
-          return SingleChildScrollView(
-            padding: const EdgeInsets.all(14),
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 1120),
-                child: wide
-                    ? Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          SizedBox(
-                            width: 350,
-                            child: Column(
-                              children: [
-                                summary,
-                                const SizedBox(height: 14),
-                                manage,
-                              ],
+
+      body: SafeArea(
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 1120),
+            child: Column(
+              children: [
+                if (actions.isNotEmpty)
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    child: Row(spacing: 8, children: actions),
+                  ),
+                Row(
+                  children: [
+                    if (!queued)
+                      Expanded(
+                        child: Subtabs(
+                          const ['Overview', 'Telemetry', 'Output'],
+                          page,
+                          (i) => setState(() => page = i),
+                        ),
+                      ),
+                    if (running && count > 1)
+                      DropdownButton<int>(
+                        value: rank,
+                        items: [
+                          for (int i = 0; i < count; i++)
+                            DropdownMenuItem(value: i, child: Text('Rank $i')),
+                        ],
+                        onChanged: (v) {
+                          rank = v!;
+                          connect();
+                        },
+                      ),
+                  ],
+                ),
+                if (disconnected && (running || queued))
+                  OutlinedButton(
+                    onPressed: connect,
+                    child: Text(
+                      timer?.isActive == true
+                          ? 'Retry scheduled • Reconnect now'
+                          : 'Stream ended • Reconnect',
+                    ),
+                  ),
+
+                Expanded(
+                  child: IndexedStack(
+                    index: queued ? 0 : page,
+                    sizing: StackFit.expand,
+                    children: [
+                      content(0, [summary]),
+                      if (!queued)
+                        content(1, [
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  'Metrics',
+                                  style: strong.copyWith(fontSize: 17),
+                                ),
+                              ),
+                              Text(
+                                widget.api.demo
+                                    ? 'Simulated data'
+                                    : !running
+                                    ? 'Final samples'
+                                    : disconnected
+                                    ? 'Disconnected'
+                                    : metrics.samples.isEmpty
+                                    ? 'Waiting'
+                                    : 'Live',
+                                style: small,
+                              ),
+                            ],
+                          ),
+                          if (metrics.samples.isEmpty &&
+                              !disconnected &&
+                              running)
+                            Text('Waiting for provider metrics…', style: small)
+                          else if (metrics.samples.isNotEmpty &&
+                              !widget.api.demo)
+                            Text(
+                              'Last sample · ${DateTime.fromMillisecondsSinceEpoch(metrics.samples.last.first.toInt()).toLocal()} · ${math.max(0, (DateTime.now().millisecondsSinceEpoch - metrics.samples.last.first) ~/ 1000)} s ago',
+                              style: small,
+                            ),
+                          TelemetryCharts(
+                            metrics.samples,
+                            key: ValueKey((id, rank)),
+                            preferences: widget.api.demo
+                                ? null
+                                : JobChoices(widget.api.user, id, 'gpu-view'),
+                          ),
+                        ]),
+                      if (!queued)
+                        content(2, [
+                          Container(
+                            width: double.infinity,
+                            color: const Color(0xff122841),
+                            padding: const EdgeInsets.all(16),
+                            child: SelectableText(
+                              metrics.logs.isEmpty
+                                  ? 'No output yet'
+                                  : metrics.logs.join(),
+                              style: const TextStyle(
+                                fontFamily: 'monospace',
+                                color: Colors.white,
+                                fontSize: 12,
+                              ),
                             ),
                           ),
-                          const SizedBox(width: 18),
-                          Expanded(child: monitor),
-                        ],
-                      )
-                    : Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          summary,
-                          const SizedBox(height: 16),
-                          monitor,
-                          const SizedBox(height: 14),
-                          manage,
-                        ],
-                      ),
-              ),
+                        ]),
+                    ],
+                  ),
+                ),
+              ],
             ),
-          );
-        },
+          ),
+        ),
       ),
     );
   }

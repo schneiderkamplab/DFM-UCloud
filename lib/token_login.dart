@@ -2,11 +2,17 @@ part of 'main.dart';
 
 class TokenLogin extends StatefulWidget {
   final PlatformCloud? current;
+  final ValueChanged<PlatformCloud>? onUse;
+  final ValueChanged<bool>? onCommit;
+  final VoidCallback? onClose;
   final bool switching, scan, add;
   final Future<String?> Function(BuildContext) scanner;
   const TokenLogin({
     super.key,
     this.current,
+    this.onUse,
+    this.onClose,
+    this.onCommit,
     this.switching = false,
     this.scan = false,
     this.add = false,
@@ -116,8 +122,10 @@ class _TokenLoginState extends State<TokenLogin> {
     if (!mounted) return;
     if (input != null) {
       receive(input);
-    } else if (widget.scan && adding && api.total == 0) {
-      Navigator.of(context).pop();
+    } else if (widget.scan &&
+        adding &&
+        (widget.onClose != null || api.total == 0)) {
+      close();
     }
   }
 
@@ -214,7 +222,11 @@ class _TokenLoginState extends State<TokenLogin> {
       }
       api.remembered = save;
       transferred = true;
-      Navigator.pop(context, api);
+      if (widget.onUse != null) {
+        widget.onUse!(api);
+      } else {
+        Navigator.pop(context, api);
+      }
     });
     committing = false;
   }
@@ -233,12 +245,26 @@ class _TokenLoginState extends State<TokenLogin> {
       await CredentialStore.workspaces.delete();
       api.remembered = save = false;
       widget.current?.remembered = false;
-      if (mounted) Navigator.pop(context);
+      if (mounted) close();
     });
     committing = false;
   }
 
-  bool committing = false;
+  void close() {
+    if (widget.onClose != null) {
+      widget.onClose!();
+    } else {
+      Navigator.pop(context);
+    }
+  }
+
+  bool _committing = false;
+  bool get committing => _committing;
+  set committing(bool value) {
+    _committing = value;
+    if (mounted) widget.onCommit?.call(value);
+  }
+
   Future<void> remove(String title, VoidCallback change) async {
     final last = api.total == 1 && api.remembered;
     if (!await confirm(
@@ -355,6 +381,15 @@ class _TokenLoginState extends State<TokenLogin> {
                 fontSize: 16,
               ),
             ),
+          if (widget.onUse != null && api.total > 0 && !api.storageUnavailable)
+            Text(
+              received > 0
+                  ? 'Review the workspaces before switching access.'
+                  : api.remembered
+                  ? 'Saved on this device'
+                  : 'In this session only',
+              style: small,
+            ),
           if (api.storageUnavailable)
             const Text(
               'Secure storage unavailable. Unlock your device to access saved tokens.',
@@ -388,6 +423,13 @@ class _TokenLoginState extends State<TokenLogin> {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (widget.onUse != null &&
+              !widget.add &&
+              api.total == 0 &&
+              !api.storageUnavailable)
+            const SettingNotice(
+              'No sign-in tokens on this device. Add a workspace below or receive access from another device.',
+            ),
           if (api.storageUnavailable)
             _accessError(
               'Secure storage unavailable. You can connect without saving.',
@@ -549,11 +591,18 @@ class _TokenLoginState extends State<TokenLogin> {
     return PopScope(
       canPop: !backToReview && !committing,
       onPopInvokedWithResult: (popped, _) {
-        if (!popped && backToReview) review();
+        if (!popped && backToReview && widget.onUse == null) review();
       },
       child: Scaffold(
         appBar: AppBar(
-          title: Text(adding ? 'Add a workspace' : 'Workspace access'),
+          automaticallyImplyLeading: widget.onUse == null,
+          title: Text(
+            adding
+                ? 'Add a workspace'
+                : widget.onUse == null
+                ? 'Workspace access'
+                : 'Sign-in tokens',
+          ),
           actions: [
             if (!adding && !busy && api.remembered)
               PopupMenuButton<String>(

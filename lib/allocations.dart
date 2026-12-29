@@ -15,6 +15,27 @@ enum _BalanceFilter {
 }
 
 extension _AllocationPage on _HomeState {
+  Widget grantButton(String? scope) => FilledButton.tonalIcon(
+    icon: const Icon(Icons.note_add_outlined, size: 17),
+    label: const Text('Apply for resources'),
+    onPressed: busy
+        ? null
+        : () => Navigator.of(context).push(
+            MaterialPageRoute(
+              builder: (_) => GrantApplication(
+                api,
+                scope,
+                title,
+                () =>
+                    mounted &&
+                    project == scope &&
+                    !api.closed &&
+                    (scope == null ||
+                        ['PI', 'ADMIN'].contains(status['myRole'])),
+              ),
+            ),
+          ),
+  );
   List<Widget> allocationPage(String query, bool admin) {
     final scope = project;
     final providers = balances.map((a) => a.provider).toSet().toList()..sort();
@@ -58,28 +79,7 @@ extension _AllocationPage on _HomeState {
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
           Text(workspaceStamp, style: small),
-          if (scope == null || admin)
-            FilledButton.tonalIcon(
-              icon: const Icon(Icons.note_add_outlined, size: 17),
-              label: const Text('Apply for resources'),
-              onPressed: busy
-                  ? null
-                  : () => Navigator.of(context).push(
-                      MaterialPageRoute(
-                        builder: (_) => GrantApplication(
-                          api,
-                          scope,
-                          title,
-                          () =>
-                              mounted &&
-                              project == scope &&
-                              !api.closed &&
-                              (scope == null ||
-                                  ['PI', 'ADMIN'].contains(status['myRole'])),
-                        ),
-                      ),
-                    ),
-            ),
+          if (scope == null || admin) grantButton(scope),
         ],
       ),
       const SizedBox(height: 8),
@@ -178,7 +178,10 @@ extension _AllocationPage on _HomeState {
                     if (group != 'Usage' &&
                         (i == 0 || by(a) != by(shown[i - 1])))
                       SizedBox(width: c.maxWidth, child: heading(by(a))),
-                    SizedBox(width: width, child: _BalanceCard(a)),
+                    SizedBox(
+                      width: width,
+                      child: _BalanceCard(a, action: balanceAction(a)),
+                    ),
                   ],
                 ],
               );
@@ -202,7 +205,8 @@ extension _AllocationPage on _HomeState {
 
 class _BalanceCard extends StatelessWidget {
   final Allocation a;
-  const _BalanceCard(this.a);
+  final Widget? action;
+  const _BalanceCard(this.a, {this.action});
   @override
   Widget build(BuildContext context) {
     final ratio = a.free ? null : a.fraction;
@@ -283,6 +287,7 @@ class _BalanceCard extends StatelessWidget {
                   muted,
                 ),
               ),
+              ?action,
             ],
           ),
         ),

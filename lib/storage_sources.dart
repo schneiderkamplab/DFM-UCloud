@@ -25,14 +25,23 @@ class StorageSources {
       });
   }
 
-  Future<void> read(String key) async {
+  Future<void> read(
+    String key, {
+    bool details = false,
+    bool showMembers = true,
+  }) async {
     if (agent && key != (compute ?? '')) {
       throw Problem('Outside request scope.');
     }
     final list = await api.list(
       'files/collections/browse',
       project: key == '' ? null : key,
-      query: const {'filterMemberFiles': 'all'},
+      query: {
+        'filterMemberFiles': showMembers
+            ? 'DONT_FILTER_COLLECTIONS'
+            : 'SHOW_ONLY_MINE',
+        if (details) ...{'includeOthers': 'true', 'includeSupport': 'true'},
+      },
     );
     listings[key] = {
       for (final d in list)
@@ -53,7 +62,7 @@ class StorageSources {
       final list = await api.list(
         'files/collections/browse',
         project: project,
-        query: {'filterMemberFiles': 'true'},
+        query: {'filterMemberFiles': 'SHOW_ONLY_MEMBER_FILES'},
       );
       final drives = listings.putIfAbsent(key, () => {});
       final result = <String, bool>{};

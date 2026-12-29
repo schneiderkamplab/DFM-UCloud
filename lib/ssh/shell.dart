@@ -768,7 +768,7 @@ class _EmbeddedShellState extends State<EmbeddedShell>
             SettingNotice(credentialHint!, warning: true),
           if (useKey && !stored && selected == null) ...[
             const Text(
-              'Generate or import a key from SSH keys in the sidebar.',
+              'Generate or import a key under Access → SSH keys → On this device.',
             ),
             OutlinedButton.icon(
               focusNode: credentialFocus,

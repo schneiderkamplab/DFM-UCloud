@@ -64,6 +64,8 @@ void main() {
         ),
       );
       await t.pump();
+      await t.tap(find.text('Telemetry'));
+      await t.pump();
       expect(find.textContaining('Last sample'), findsOneWidget);
       expect(find.textContaining('Retry scheduled'), findsOneWidget);
       await t.pump(const Duration(seconds: 2));

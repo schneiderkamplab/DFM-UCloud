@@ -168,6 +168,8 @@ void main() {
       await t.pumpAndSettle();
       await t.tap(find.text('On device · llama.cpp').last);
       await t.pumpAndSettle();
+      await t.tap(find.text("Models"));
+      await t.pumpAndSettle();
       expect(find.text(defaultFile.repo), findsOneWidget);
       expect(find.text('API base URL'), findsNothing);
       Future<void> tap(Finder what) async {
@@ -182,9 +184,11 @@ void main() {
         await tap(find.text(preset.title).last);
       }
 
+      await tap(find.text("Configuration"));
       await tap(find.byType(DropdownButtonFormField<int>));
       await tap(find.text('64K').last);
       expect(find.text('64K'), findsOneWidget);
+      await tap(find.text('Models'));
       await tap(find.text('Download 3.11 GB'));
       expect(find.text('Download model?'), findsOneWidget);
       await tap(find.text('Cancel'));
