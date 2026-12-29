@@ -4,7 +4,7 @@
 
 [Scope](#scope-310) · [Access](#access-310) · [Drives](#drives-310) · [Jobs and resources](#jobs-310) · [Spending and grants](#usage-310) · [AI comparison](#ai-310) · [Acceptance](#acceptance-310) · [Elevated roles](#roles-310)
 
-**Review hold.** Local implementation in progress. See [the implementation review](#implementation-310). Wait for the owner's review and explicit go-ahead before publishing, submitting to TestFlight or resuming any release automation. The existing GitHub release and internal TestFlight distribution are unchanged. The external submission retry is paused.
+**[3.1.0 released](https://github.com/schneiderkamplab/DFM-UCloud/releases/tag/v3.1.0).** Both internal TestFlight groups are testing. Both external groups are awaiting Apple review. See [the implementation review](#implementation-310) for remaining coverage gaps.
 
 **Verdict as of 2026-12-29.** 3.0.0 has useful advantages for multi-workspace jobs, SSH, alerts and assisted work. It still sends ordinary users back to the web for common tasks such as editing a file, importing a job setup, configuring a firewall or replying to a grant reviewer. The local fork misses major upstream accounting and AI changes.
 

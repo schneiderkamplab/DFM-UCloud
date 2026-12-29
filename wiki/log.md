@@ -2,6 +2,8 @@
 
 ## 2026-12-29
 
+* Published [3.1.0](state.md) for all five platforms after owner approval. Verified the tag and all eight digests. Replaced and restarted the Mac app. Confirmed both internal groups are testing and both external groups are waiting for Apple review.
+
 * Updated embedded tmux control-mode tabs in the shared terminal. White on navy identifies other windows and a mint tab with bold navy text marks the selected window. The [terminal fixture](../test/embedded_terminal_test.dart) checks contrast under light and dark themes and verifies pane selection.
 * Installed the earlier sorting update in /Applications without a backup. The relaunched process used that bundle and all 126 files and links matched the audited build. This installation predates the tab contrast change.
 

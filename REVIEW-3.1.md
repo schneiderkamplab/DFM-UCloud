@@ -2,7 +2,7 @@
 
 [Full acceptance criteria and upstream links](TODO.md#scope-310) · [AI comparison](AI-COMPARISON.md) · [Build evidence](wiki/state.md)
 
-This is the local 3.1.0+30 candidate as of 2026-12-29. No action has owner sign-off. The reference is [upstream webclient 490faeb63f](https://github.com/SDU-eScience/UCloud/tree/490faeb63faaa2da519df168fa3206895dc00d12/frontend-web/webclient/app). Source paths in column three are relative to that directory. The five Flutter target variants exercise shared code on macOS. Native builds and hardware coverage are recorded separately. All sample accounts, jobs, files, grants, streams and decisions in tests are synthetic.
+This review covers 3.1.0+30, released on 2026-12-29. Remaining verification gaps are tracked below. The reference is [upstream webclient 490faeb63f](https://github.com/SDU-eScience/UCloud/tree/490faeb63faaa2da519df168fa3206895dc00d12/frontend-web/webclient/app). Source paths in column three are relative to that directory. The five Flutter target variants exercise shared code on macOS. Native builds and hardware coverage are recorded separately. All sample accounts, jobs, files, grants, streams and decisions in tests are synthetic.
 
 Review conditions identify the role or capability to check. They do not assert that every enabled and disabled combination was exercised. Each row names a control to try, what a relevant fixture actually demonstrated, and the next missing check or capability. Test names are relative to [test](test) with the suffix `_test.dart` omitted. No row implies a verified live provider, an enabled deployment flag or approval to publish.
 
