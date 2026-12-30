@@ -2,6 +2,8 @@
 
 ## 2026-12-30
 
+* Published [3.3.0](state.md) with [interface modes and compact job cards](interface-modes.md) for all five platforms. Verified all downloads and launched the installed Mac app. Uploaded iOS build 2612.30.3 to TestFlight.
+
 * Installed and restarted the [compact job cards](interface-modes.md#job-cards) build locally without backup. Verified the installed app and process. No publication.
 
 * Simplified [job cards](interface-modes.md#job-cards) in Beginner and Advanced. Added five fixture variants and verified the local build.

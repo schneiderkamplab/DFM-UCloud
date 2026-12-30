@@ -7,6 +7,8 @@ description: Ordered work and acceptance checks.
 
 ## Product roadmap
 
+- [x] Publish [3.3.0](state.md) for five platforms, verify package checksums, launch the installed Mac build and upload to TestFlight.
+
 - [x] Simplify [job cards](interface-modes.md#job-cards) while keeping SSH, Web and job details accessible in one step.
 
 - [x] Refine [interface modes](interface-modes.md), group additional controls by level and preserve required or selected launch inputs.
