@@ -7,6 +7,12 @@ description: Ordered work and acceptance checks.
 
 ## Product roadmap
 
+- [ ] Review [renewals](guides.md#prepare-a-renewal) with overlapping awards, missing expiry, multiple periods, Back and Cancel. Verify the draft before any submission.
+- [x] Add optional [guided applications, launches and transfers](guides.md#guided-tasks) with editable steps and separate review.
+- [ ] Review the three guided paths on the installed Mac. Check new-project applications from the personal workspace, workspace changes before app selection, SSH readiness, read-only destinations and conflict handling. Cancel at review when testing.
+
+- [ ] Review the [3.2.0 guides](guides.md) on the installed Mac before distribution. Check automatic setup with an existing user, dismissal and replay. Verify Windows and Linux native layouts, an Android handset and iOS hardware with large text, screen readers and rotation using disposable fixture profiles.
+
 - [ ] Test [startup authentication](sign-in.md#startup-lock) on five real OS profiles with synthetic credentials. Verify cancel, retry, unavailable device security, persisted opt-out, resume and cold start. Check the installed Linux unlock policy. Test protected PEM everywhere and protected OpenSSH on Mac, Windows, Linux and Android via paste and file. Check system OpenSSH prompts on supported macOS versions. On iOS verify the protected OpenSSH guidance, encrypted QR receipt and backup restore. Restart and verify ordinary SSH reuse without a passphrase. Review export compliance against the final signed artifacts before upload.
 - [ ] Follow up on [SSH key management](dashboard.md#ssh-keys-on-all-devices) after the disposable Windows and Linux runner checks. On all five systems exercise the actual OS authentication prompt with synthetic keys, including cancellation, unavailable credentials, a second export and ordinary SSH use without a prompt. Test installed Linux polkit policy, Windows Hello, both mobile share sheets and file-picker restore, and a cross-device backup round trip. Keep production credentials and workloads out of these checks.
 

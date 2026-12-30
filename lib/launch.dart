@@ -2,7 +2,8 @@ part of 'main.dart';
 
 class Launch extends StatefulWidget {
   final String? sourceId, initialApp, initialFolder, initialFile;
-  final bool rerun, openWith;
+  final bool rerun, openWith, guided;
+  final VoidCallback? changeWorkspace;
   final String? archiveFormat;
   final Cloud api;
   final String? project;
@@ -20,6 +21,8 @@ class Launch extends StatefulWidget {
     this.initialFolder,
     this.initialFile,
     this.rerun = false,
+    this.guided = false,
+    this.changeWorkspace,
     this.proposal,
     this.authorized,
     super.key,
@@ -30,6 +33,41 @@ class Launch extends StatefulWidget {
 
 class _LaunchState extends State<Launch> with _DraftEditor<Launch> {
   bool sending = false, accepted = false;
+  late int? guideStep = widget.guided ? 1 : null;
+  Future<KeyReadiness>? readiness;
+  void showJobStep(int? step) {
+    FocusScope.of(context).unfocus();
+    setState(() {
+      guideStep = step;
+      if (step == 2) {
+        readiness = _keyReadiness(widget.api, widget.project, () => mounted);
+      }
+    });
+  }
+
+  Widget guidedActions(bool enabled) => Wrap(
+    spacing: 6,
+    children: [
+      if (guideStep! > 1)
+        OutlinedButton(
+          onPressed: busy ? null : () => showJobStep(guideStep! - 1),
+          child: const Text('Back'),
+        ),
+      FilledButton(
+        onPressed: !enabled
+            ? null
+            : guideStep == 3
+            ? submit
+            : () => showJobStep(guideStep! + 1),
+        child: Text(switch (guideStep) {
+          1 => 'Job access',
+          2 => 'Folders',
+          _ => 'Review launch',
+        }),
+      ),
+    ],
+  );
+
   @override
   Json? snapshot() {
     final meta = app?['metadata'];
@@ -625,6 +663,14 @@ class _LaunchState extends State<Launch> with _DraftEditor<Launch> {
     if (!mounted) return;
     if (action != 'start') {
       if (action != null) {
+        if (guideStep != null) {
+          showJobStep(switch (action) {
+            'resources' => 1,
+            'job' => 2,
+            _ => 3,
+          });
+          return;
+        }
         if (action == 'settings') {
           settingsController.expand();
         }
@@ -1040,6 +1086,7 @@ class _LaunchState extends State<Launch> with _DraftEditor<Launch> {
       return;
     }
     setState(() {
+      if (guideStep != null) guideStep = 1;
       query = app!['metadata']['name'];
       app = null;
       product = null;
@@ -1133,12 +1180,17 @@ class _LaunchState extends State<Launch> with _DraftEditor<Launch> {
                   : p == null
                   ? 'Choose a machine'
                   : '${p["name"]} · $replicas node(s) · $durationLabel',
-              FilledButton(
-                onPressed: busy || p == null || n < 1 || runtimeSeconds == null
-                    ? null
-                    : submit,
-                child: const Text('Review launch'),
-              ),
+              guideStep != null
+                  ? guidedActions(
+                      !busy && p != null && n > 0 && runtimeSeconds != null,
+                    )
+                  : FilledButton(
+                      onPressed:
+                          busy || p == null || n < 1 || runtimeSeconds == null
+                          ? null
+                          : submit,
+                      child: const Text('Review launch'),
+                    ),
               warning: feedback.isNotEmpty,
             ),
       body: preparing
@@ -1223,12 +1275,49 @@ class _LaunchState extends State<Launch> with _DraftEditor<Launch> {
                       const LinearProgressIndicator(),
                     if (error.isNotEmpty && app == null)
                       _launchNote(error, warning: true),
+                    if (!cloning && widget.proposal == null && !providerForm)
+                      if (guideStep == null)
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: OutlinedButton.icon(
+                            onPressed: busy ? null : () => showJobStep(1),
+                            icon: const Icon(Icons.auto_awesome_outlined),
+                            label: const Text('Guided launch'),
+                          ),
+                        )
+                      else
+                        _FlowHeading(
+                          configured ? guideStep! : 0,
+                          _jobSteps,
+                          switch (configured ? guideStep : 0) {
+                            0 =>
+                              '${widget.title} will pay for this run. Check the workspace before choosing an app.',
+                            1 => 'Choose a machine, nodes and duration. Check the estimated usage against your quota.',
+                            2 => 'Name the job and decide whether you need remote terminal access.',
+                            _ => 'Attach only the folders the job needs. Check write access and required settings before review.',
+                          },
+                          exit: () => showJobStep(null),
+                        ),
+                    if (guideStep != null &&
+                        app == null &&
+                        widget.changeWorkspace != null)
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: OutlinedButton.icon(
+                          onPressed: busy ? null : widget.changeWorkspace,
+                          icon: const Icon(Icons.swap_horiz),
+                          label: const Text('Change workspace'),
+                        ),
+                      ),
                     if (!cloning && app == null) ...discovery(),
                     if (providerForm)
                       providerFormNotice()
                     else if (app != null)
                       ...editor(),
-                    if (!providerForm && app != null && widget.proposal == null)
+                    if (guideStep == null &&
+                        !providerForm &&
+                        app != null &&
+                        widget.proposal == null)
                       Wrap(
                         spacing: 8,
                         children: [
@@ -1247,7 +1336,7 @@ class _LaunchState extends State<Launch> with _DraftEditor<Launch> {
                         ],
                       ),
                   ],
-                  scrollKey: ValueKey(configured),
+                  scrollKey: ValueKey((configured, guideStep)),
                   summary: !configured
                       ? null
                       : _launchCard('Current request', [

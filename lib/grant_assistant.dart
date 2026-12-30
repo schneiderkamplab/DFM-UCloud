@@ -85,6 +85,7 @@ Future<Json> _grantHistory(
   String? project,
   bool Function() live, {
   bool approvedOnly = false,
+  bool interactive = false,
 }) async {
   final history = <Json>[];
   final candidates = <Json>[];
@@ -124,7 +125,8 @@ Future<Json> _grantHistory(
     }
     if (next == null || next.isEmpty) break;
     if (!seen.add(next)) throw const FormatException();
-    if ((!approvedOnly && candidates.length >= 3) || seen.length >= 5) {
+    if (!interactive &&
+        ((!approvedOnly && candidates.length >= 3) || seen.length >= 5)) {
       shortened = true;
       break;
     }
@@ -134,7 +136,8 @@ Future<Json> _grantHistory(
       (a['updatedAt'] as num?) ?? 0,
     ),
   );
-  for (final item in candidates.take(3)) {
+  for (final item in interactive ? candidates : candidates.take(3)) {
+    if (interactive) remaining = 6000;
     final doc = item['currentRevision']['document'];
     final form = doc['form'];
     history.add({
@@ -153,6 +156,7 @@ Future<Json> _grantHistory(
               },
       ],
       if (approvedOnly) ...{
+        if (item['id'] != null) 'id': item['id'].toString(),
         'priorRequests': [
           for (final r in rows(doc['allocationRequests']))
             if (r['provider'] is String &&
@@ -161,6 +165,7 @@ Future<Json> _grantHistory(
               {
                 'key': '${r["provider"]}/${r["category"]}',
                 'raw': r['balanceRequested'],
+                if (interactive) 'end': r['period']?['end'],
                 'giver': r['grantGiver'],
               },
         ],

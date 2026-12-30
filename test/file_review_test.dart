@@ -119,7 +119,57 @@ class _Files extends Preview with TaskFeed {
   );
 }
 
+void registerGuidedTransfer({bool native = false}) {
+  testWidgets(
+    'Guided transfer recovers from a read-only destination and reviews conflicts',
+    (t) async {
+      final api = _Files()
+        ..destination = 'north'
+        ..locked = true
+        ..conflict = true;
+      if (!native) {
+        await t.binding.setSurfaceSize(const Size(980, 1080));
+        addTearDown(() => t.binding.setSurfaceSize(null));
+      }
+      await t.pumpWidget(MaterialApp(home: Home(api, () {})));
+      await t.pumpAndSettle();
+      final dynamic home = t.state(find.byType(Home));
+      home.goSpace('nlp', 'Language lab', 5);
+      await t.pumpAndSettle();
+      Future<void> tap(String label) => t.tapControl(find.text(label).last);
+      await tap('Research data');
+      await t.tapControl(
+        find.descendant(
+          of: find.widgetWithText(Card, 'Training'),
+          matching: find.byTooltip('Actions'),
+        ),
+      );
+      await tap('Select');
+      await tap('Guided transfer');
+      await tap('Copy to folder');
+      await tap('Browse folders in · Language lab');
+      await tap('Medical imaging');
+      await tap('Archive drive');
+      await tap('Use entire drive');
+      expect(find.textContaining('no longer writable'), findsOneWidget);
+      api.locked = false;
+      await tap('Change destination');
+      await tap('Use entire drive');
+      await tap('Keep both · rename incoming item');
+      await tap('Review transfer');
+      expect(find.textContaining('To Medical imaging'), findsOneWidget);
+      await tap('Cancel');
+      expect(api.writes, isEmpty);
+      await t.pumpWidget(const SizedBox());
+    },
+    variant: native
+        ? const DefaultTestVariant()
+        : TargetPlatformVariant.all(excluding: {TargetPlatform.fuchsia}),
+  );
+}
+
 void main() {
+  registerGuidedTransfer();
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
   registerArchiveReview();
   for (final change in [

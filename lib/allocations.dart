@@ -149,26 +149,41 @@ extension _AllocationPage on _HomeState {
     );
   }
 
-  Widget grantButton(String? scope) => FilledButton.tonalIcon(
-    icon: const Icon(Icons.note_add_outlined, size: 17),
-    label: const Text('Apply for resources'),
-    onPressed: busy
-        ? null
-        : () => Navigator.of(context).push(
-            MaterialPageRoute(
-              builder: (_) => GrantApplication(
-                api,
-                scope,
-                title,
-                () =>
-                    mounted &&
-                    project == scope &&
-                    !api.closed &&
-                    (scope == null ||
-                        ['PI', 'ADMIN'].contains(status['myRole'])),
-              ),
-            ),
-          ),
+  Widget grantButton(String? scope) => Wrap(
+    spacing: 8,
+    runSpacing: 6,
+    children: [
+      FilledButton.tonalIcon(
+        icon: const Icon(Icons.note_add_outlined, size: 17),
+        label: const Text('Apply for resources'),
+        onPressed: busy ? null : () => applyForResources(scope),
+      ),
+      OutlinedButton.icon(
+        icon: const Icon(Icons.auto_awesome_outlined, size: 17),
+        label: const Text('Guided application'),
+        onPressed: busy ? null : guidedGrant,
+      ),
+    ],
+  );
+  void applyForResources(
+    String? scope, {
+    bool guided = false,
+    String? newProject,
+  }) => Navigator.of(context).push(
+    MaterialPageRoute(
+      builder: (_) => GrantApplication(
+        api,
+        scope,
+        newProject == null ? title : 'New project · $newProject',
+        guided: guided,
+        newProject: newProject,
+        () =>
+            mounted &&
+            project == scope &&
+            !api.closed &&
+            (scope == null || ['PI', 'ADMIN'].contains(status['myRole'])),
+      ),
+    ),
   );
   List<Widget> allocationPage(String query, bool admin) {
     final scope = project;
@@ -243,6 +258,13 @@ extension _AllocationPage on _HomeState {
         ],
       ),
       const SizedBox(height: 8),
+      if (widget.automaticGuides &&
+          !api.demo &&
+          balances.isEmpty &&
+          !loading &&
+          errors.isEmpty &&
+          (scope == null || admin))
+        tip(Guide.apply),
       if (scope != null && !admin)
         Text(
           status['myRole'] == null

@@ -96,6 +96,9 @@ Future<Json> _renewalBrief(
   String id,
   bool Function() live, {
   _ReportedExpiry? reported,
+  Future<_RenewalPlan?> Function(List<Json>, List<Json>, List<_GrantGiver>)?
+  plan,
+
   Future<String?> Function(String, Map<String, String>)? choose,
   Future<Map<String, num>?> Function(
     String,
@@ -117,26 +120,22 @@ Future<Json> _renewalBrief(
   check();
   final options = await _grantOptions(api, project, agent: true);
   check();
-  final history = await _grantHistory(api, project, live, approvedOnly: true);
+  final history = await _grantHistory(
+    api,
+    project,
+    live,
+    approvedOnly: true,
+    interactive: plan != null,
+  );
   check();
   final approved = rows(history['previousApplications']);
   if (approved.isEmpty) {
     return {
-      'error': 'No approved application found for this workspace. Which grant provider should a new application use?',
+      'error': comparison
+          ? 'No approved application was found for this workspace. Start a new application to select a grant provider.'
+          : 'No approved application found for this workspace. Which grant provider should a new application use?',
     };
   }
-  final previous = approved.first;
-  final ids = (previous['giverIds'] as List).cast<String>();
-  final matches = options.where((g) => ids.contains(g.id)).toList();
-  if (matches.isEmpty ||
-      matches.length != ids.length ||
-      (!comparison && ids.length != 1)) {
-    return {
-      'error': 'The previous grant does not identify a single eligible provider. Choose a provider in Apply for resources.',
-    };
-  }
-  final byResource = <String, Map<_GrantGiver, num>>{};
-  final periods = <String, DateTime>{};
   final wallets = await api.list(
     'accounting/v2/browseWallets',
     project: project,
@@ -156,11 +155,58 @@ Future<Json> _renewalBrief(
       );
     }
   }
+  final identified = approved.where((g) => g['id'] != null).toList();
+  _RenewalPlan? selectedPlan;
+  if (plan != null && identified.isNotEmpty) {
+    selectedPlan = await plan(identified, wallets, options);
+    check();
+    if (selectedPlan == null) return {'cancelled': true};
+  }
+  final previous = selectedPlan?.grant ?? approved.first;
+  final selectedLines = <String, List<_RenewalLine>>{};
+  if (selectedPlan != null) {
+    for (final l in selectedPlan.lines) {
+      (selectedLines[l.key] ??= []).add(l);
+    }
+  }
+  for (final entry in selectedLines.entries) {
+    final unit = AccountingScale.from(entry.value.first.category);
+    if (entry.value.any((line) {
+      final other = AccountingScale.from(line.category);
+      return unit.label != other.label || unit.factor != other.factor;
+    })) {
+      throw Problem(
+        'Selected periods for ${entry.key} use different accounting units. Renew them separately.',
+      );
+    }
+  }
+  final inputs = selectedPlan == null
+      ? wallets
+      : [
+          for (final entry in selectedLines.entries)
+            {
+              'paysFor': entry.value.first.category,
+              'activeQuota': entry.value.fold<num>(0, (n, l) => n + l.raw),
+            },
+        ];
+  final ids = (previous['giverIds'] as List).cast<String>();
+  final matches = selectedPlan == null
+      ? options.where((g) => ids.contains(g.id)).toList()
+      : options;
+  if (matches.isEmpty ||
+      (selectedPlan == null && matches.length != ids.length) ||
+      (!comparison && ids.length != 1)) {
+    return {
+      'error': 'The previous grant does not identify a single eligible provider. Choose a provider in Apply for resources.',
+    };
+  }
+  final byResource = <String, Map<_GrantGiver, num>>{};
+  final periods = <String, DateTime>{};
   final comparisonRows = <Json>[];
   final amounts = <String, num>{};
   final starts = <DateTime>{};
   final now = DateTime.now().millisecondsSinceEpoch;
-  for (final wallet in wallets) {
+  for (final wallet in inputs) {
     if (reported != null &&
         (wallet['paysFor'] is! Json ||
             _usageProduct(wallet['paysFor']) != reported.product)) {
@@ -180,35 +226,34 @@ Future<Json> _renewalBrief(
         .where((r) => r['key'] == key)
         .map((r) => r['giver'])
         .toSet();
-    final possible = matches
-        .where(
-          (g) =>
-              (owners.isEmpty || owners.contains(g.id)) &&
-              g.categories.any((c) => g.resourceKey(c) == key),
-        )
-        .toList();
-    var selected = possible.singleOrNull;
     final unit = AccountingScale.from(wallet['paysFor']);
-    final eligible = possible.where((g) {
-      final c = g.categories.where((c) => g.resourceKey(c) == key).singleOrNull;
-      if (c == null) return false;
-      final scale = AccountingScale.from(c);
-      return scale.label == unit.label && scale.factor == unit.factor;
-    }).toList();
-    if (possible.length > 1 && choose != null) {
-      final choice = await choose('Renew $key through', {
-        for (final g in possible) g.id: g.title,
-        if (eligible.length > 1 && divide != null)
-          '': 'Split quota between funders',
-      });
+    final eligible = matches
+        .where((g) => _supportsRenewal(g, key, unit))
+        .toList();
+    final preferred = eligible
+        .where((g) => owners.isEmpty || owners.contains(g.id))
+        .toList();
+    final replacement = selectedPlan != null && preferred.isEmpty;
+    final possible = replacement ? eligible : preferred;
+    var selected = possible.singleOrNull;
+    if ((possible.length > 1 || replacement && possible.isNotEmpty) &&
+        choose != null) {
+      final choice = await choose(
+        replacement ? 'Choose a new funder for $key' : 'Renew $key through',
+        {
+          for (final g in possible) g.id: g.title,
+          if (possible.length > 1 && divide != null)
+            '': 'Split quota between funders',
+        },
+      );
       check();
       if (choice == null) return {'cancelled': true};
       if (choice.isEmpty && divide != null) {
-        final split = await divide(key, eligible, quota, unit);
+        final split = await divide(key, possible, quota, unit);
         check();
         if (split == null) return {'cancelled': true};
         byResource[key] = {
-          for (final g in eligible)
+          for (final g in possible)
             if (split.containsKey(g.id)) g: split[g.id]!,
         };
         selected = byResource[key]!.keys.first;
@@ -224,18 +269,13 @@ Future<Json> _renewalBrief(
     }
     final giver = selected;
     byResource[key] ??= {selected: quota};
-    final categories = giver.categories.where(
-      (c) => giver.resourceKey(c) == key,
-    );
-    if (categories.length != 1 ||
-        AccountingScale.from(categories.single).label != allocation.unit ||
-        amounts.containsKey(key)) {
+    if (amounts.containsKey(key)) {
       return {
         'error':
-            'Cannot uniquely match the current allocation for $key to ${giver.title}. Which resources should be renewed?',
+            'Cannot uniquely match the current allocation for $key to ${giver.title}. Choose resources manually in a new application.',
       };
     }
-    final expiries = <DateTime>{};
+    final expiries = <DateTime>{if (selectedPlan != null) selectedPlan.start};
     for (final group in rows(wallet['allocationGroups'])) {
       for (final a in rows(group['group']?['allocations'])) {
         if (a['retired'] == true || a['quota'] == 0) continue;
@@ -246,9 +286,22 @@ Future<Json> _renewalBrief(
           };
         }
         if (a['endDate'] is int && a['endDate'] > now) {
+          if (a['grantedIn'] != null &&
+              previous['id'] != null &&
+              a['grantedIn'].toString() != previous['id']) {
+            return {
+              'error': 'Active funding belongs to another application. Choose an application in Prepare renewal.',
+            };
+          }
           expiries.add(_nextUtcDay(a['endDate']));
         }
       }
+    }
+    if (expiries.length != 1 && comparison) {
+      return {
+        'error':
+            'The funding periods for $key are missing application identifiers. Choose the amounts and dates manually in a new application.',
+      };
     }
     if (expiries.length != 1) {
       return {
@@ -260,6 +313,9 @@ Future<Json> _renewalBrief(
     periods[key] = expiries.single;
     amounts[key] = quota == quota.round() ? quota.round() : quota;
     if (comparison) {
+      final line = selectedLines[key]?.first;
+      final total = line == null ? quota : line.workspaceQuota;
+      final used = line == null ? allocation.usage : line.usage;
       for (final share in byResource[key]!.entries) {
         final old = rows(previous['priorRequests'])
             .where((r) => r['key'] == key && r['giver'] == share.key.id)
@@ -270,11 +326,9 @@ Future<Json> _renewalBrief(
           'provider': share.key.title,
           'prior': old == null ? null : old['raw'] * unit.factor,
           'proposed': share.value,
-          'quota': quota,
-          'used': allocation.usage,
-          'remaining': allocation.usage == null
-              ? null
-              : quota - allocation.usage!,
+          'quota': total,
+          'used': used,
+          'remaining': total == null || used == null ? null : total - used,
         });
       }
     }
@@ -293,7 +347,9 @@ Future<Json> _renewalBrief(
   }
   if (amounts.isEmpty || starts.length != 1) {
     return {
-      'error': 'The active allocations have no common expiry. Which period and resources should the renewal cover?',
+      'error': comparison
+          ? 'No eligible resources were found. Choose a period and resources in a new application.'
+          : 'The active allocations have no common expiry. Which period and resources should the renewal cover?',
     };
   }
   final groups = {
@@ -324,6 +380,18 @@ Future<Json> _renewalBrief(
   return {
     if (comparison) ...{
       'comparison': comparisonRows,
+      if (selectedPlan != null) ...{
+        'sourceId': previous['id'],
+        'periods': [
+          for (final l in selectedPlan.lines)
+            {
+              'key': l.key,
+              'end': l.end,
+              'requested': l.requested,
+              'raw': l.raw,
+            },
+        ],
+      },
       'groups': [
         for (final g in groups.entries)
           {'giver': g.key.schema, 'amounts': g.value},
@@ -334,7 +402,7 @@ Future<Json> _renewalBrief(
     'start': start.toIso8601String(),
     'months': months,
     'previousApplications': [
-      for (final a in approved)
+      for (final a in selectedPlan == null ? approved : [previous])
         {
           for (final k in ['text', 'answers'])
             if (a[k] != null) k: a[k],
@@ -345,7 +413,11 @@ Future<Json> _renewalBrief(
 }
 
 extension _DirectRenewal on _HomeState {
-  Future<void> startRenewal(String? scope, {_ReportedExpiry? reported}) async {
+  Future<void> startRenewal(
+    String? scope, {
+    _ReportedExpiry? reported,
+    String? applicationId,
+  }) async {
     final source = api, workspace = title;
     bool valid() =>
         mounted && source == api && !source.closed && project == scope;
@@ -357,6 +429,29 @@ extension _DirectRenewal on _HomeState {
         scope ?? personalId,
         valid,
         reported: reported,
+        plan: (grants, wallets, options) async {
+          if (!mounted || !valid()) return null;
+          final sources = {
+            for (final grant in grants)
+              grant: _creditsFor(grant, wallets, options, reported),
+          };
+          if (reported != null) {
+            sources.removeWhere((_, lines) => lines.isEmpty);
+          }
+          if (sources.isEmpty ||
+              applicationId != null &&
+                  !sources.keys.any((g) => g['id'] == applicationId)) {
+            throw Problem(
+              'No approved application matches the selected funding period. Check the workspace and funding periods.',
+            );
+          }
+          return showDialog<_RenewalPlan>(
+            context: context,
+            barrierDismissible: false,
+            builder: (_) =>
+                _RenewalWizard(workspace, sources, options, applicationId),
+          );
+        },
         divide: (key, eligible, quota, scale) =>
             _divideQuota(context, key, eligible, quota, scale),
         choose: (label, options) async {
@@ -392,7 +487,29 @@ extension _DirectRenewal on _HomeState {
         ),
       );
     } catch (e) {
-      if (mounted && valid()) notice(context, message(e));
+      if (!mounted || !valid()) return;
+      final create = await showDialog<bool>(
+        context: context,
+        builder: (c) => AlertDialog(
+          scrollable: true,
+          title: const Text('Could not prepare renewal'),
+          content: Text(message(e)),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(c),
+              child: const Text('Close'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(c, true),
+              child: const Text('Apply for resources'),
+            ),
+          ],
+        ),
+      );
+      if (mounted && valid() && create == true) {
+        updateHome(() => busy = false);
+        applyForResources(scope);
+      }
     } finally {
       if (mounted && busy) updateHome(() => busy = false);
     }
@@ -403,8 +520,10 @@ Widget renewalSummary(Json basis) {
   final previous = rows(basis['previousApplications']).first;
   return ExpansionTile(
     title: const Text('Compare renewal with current usage'),
-    subtitle: const Text(
-      'Prefilled using active quotas. Review the new dates and write updated answers.',
+    subtitle: Text(
+      basis['sourceId'] == null
+          ? 'Prefilled using active quotas. Review the new dates and write updated answers.'
+          : 'Application #${basis["sourceId"]} · Selected periods only. Usage and remaining balances cover the whole workspace.',
     ),
     children: [
       for (final r in rows(basis['comparison']))
@@ -425,7 +544,7 @@ Widget renewalSummary(Json basis) {
         ),
       if (previous['text'] != null || rows(previous['answers']).isNotEmpty)
         ExpansionTile(
-          title: const Text('Last approved application · excerpts'),
+          title: const Text('Selected application · excerpts'),
           children: [
             if (previous['text'] != null) SelectableText(previous['text']),
             for (final a in rows(previous['answers']))

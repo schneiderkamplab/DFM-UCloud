@@ -261,81 +261,98 @@ extension _LaunchEditor on _LaunchState {
           ? null
           : TextButton(onPressed: changeApp, child: const Text('Change app')),
     ),
-    _launchCard('Resources', key: sections['resources'], [
-      if (widget.proposal == null)
-        Align(
-          alignment: Alignment.centerLeft,
-          child: OutlinedButton.icon(
-            onPressed: busy || sending ? null : connectProviders,
-            icon: const Icon(Icons.cloud_outlined),
-            label: const Text('Provider connections'),
+    if (guideStep == null || guideStep == 1)
+      _launchCard('Resources', key: sections['resources'], [
+        if (widget.proposal == null)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: OutlinedButton.icon(
+              onPressed: busy || sending ? null : connectProviders,
+              icon: const Icon(Icons.cloud_outlined),
+              label: const Text('Provider connections'),
+            ),
+          ),
+        MachinePicker(
+          key: ObjectKey(products),
+          api: widget.api,
+          project: widget.project,
+          workspace: widget.title,
+          products: products,
+          selected: product,
+          replicas: replicas,
+          impact: impact,
+          onNodes: (v) => updateEditor(() => replicas = v),
+          onSelected: (v) => updateEditor(() {
+            options.changeMachine(product, v);
+            product = v;
+            error = '';
+          }),
+          duration: Padding(
+            padding: const EdgeInsets.only(top: 14),
+            child: Row(
+              children: [
+                number('Hours', hours, (v) => hours = v),
+                const SizedBox(width: 8),
+                number('Minutes', minutes, (v) => minutes = v),
+                const SizedBox(width: 8),
+                number('Seconds', seconds, (v) => seconds = v),
+              ],
+            ),
           ),
         ),
-      MachinePicker(
-        key: ObjectKey(products),
-        api: widget.api,
-        project: widget.project,
-        workspace: widget.title,
-        products: products,
-        selected: product,
-        replicas: replicas,
-        impact: impact,
-        onNodes: (v) => updateEditor(() => replicas = v),
-        onSelected: (v) => updateEditor(() {
-          options.changeMachine(product, v);
-          product = v;
-          error = '';
-        }),
-        duration: Padding(
-          padding: const EdgeInsets.only(top: 14),
-          child: Row(
-            children: [
-              number('Hours', hours, (v) => hours = v),
-              const SizedBox(width: 8),
-              number('Minutes', minutes, (v) => minutes = v),
-              const SizedBox(width: 8),
-              number('Seconds', seconds, (v) => seconds = v),
-            ],
-          ),
-        ),
-      ),
-    ]),
-    _launchCard('Job and access', key: sections['job'], [
-      TextFormField(
-        initialValue: name,
-        onChanged: (v) => name = v,
-        decoration: const InputDecoration(labelText: 'Job name (optional)'),
-      ),
-      if (cloning) ...[
-        const SizedBox(height: 14),
+      ]),
+    if (guideStep == null || guideStep == 2)
+      _launchCard('Job and access', key: sections['job'], [
         TextFormField(
-          initialValue: host,
-          onChanged: (v) => host = v,
-          decoration: const InputDecoration(labelText: 'Hostname (optional)'),
+          initialValue: name,
+          onChanged: (v) => name = v,
+          decoration: const InputDecoration(labelText: 'Job name (optional)'),
         ),
-        if (draft?.spec['openedFile']?.isNotEmpty == true) ...[
+        if (cloning) ...[
           const SizedBox(height: 14),
           TextFormField(
-            initialValue: openedFile,
-            onChanged: (v) => openedFile = v,
-            decoration: const InputDecoration(labelText: 'File to open'),
+            initialValue: host,
+            onChanged: (v) => host = v,
+            decoration: const InputDecoration(labelText: 'Hostname (optional)'),
           ),
+          if (draft?.spec['openedFile']?.isNotEmpty == true) ...[
+            const SizedBox(height: 14),
+            TextFormField(
+              initialValue: openedFile,
+              onChanged: (v) => openedFile = v,
+              decoration: const InputDecoration(labelText: 'File to open'),
+            ),
+          ],
         ],
-      ],
-      SwitchListTile(
-        contentPadding: EdgeInsets.zero,
-        title: const Text('Enable SSH'),
-        value: ssh,
-        onChanged: (v) => updateEditor(() => ssh = v),
-      ),
-    ]),
-    if (product != null)
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Enable SSH'),
+          value: ssh,
+          onChanged: (v) => updateEditor(() => ssh = v),
+        ),
+        if (guideStep == 2 && ssh)
+          FutureBuilder<KeyReadiness>(
+            future: readiness,
+            builder: (c, s) {
+              final status = s.data;
+              if (status == null) return const LinearProgressIndicator();
+              return SettingNotice(
+                status == KeyReadiness.ready
+                    ? status.label
+                    : '${status.label}. Check Access → SSH keys before connecting. You can still use a key from another device.',
+                warning: status != KeyReadiness.ready,
+              );
+            },
+          ),
+      ]),
+    if (product != null && (guideStep == null || guideStep == 3))
       _launchCard('', key: sections['settings'], [
         ExpansionTile(
           controller: settingsController,
           tilePadding: EdgeInsets.zero,
           maintainState: true,
           initiallyExpanded:
+              guideStep == 3 ||
               cloning ||
               widget.proposal != null ||
               options.warning.isNotEmpty ||

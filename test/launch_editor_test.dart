@@ -274,7 +274,55 @@ void registerIpLaunch() {
   );
 }
 
+void registerGuidedLaunch({bool native = false}) {
+  testWidgets(
+    'Guided launch keeps access and machine through review',
+    (t) async {
+      if (!native) {
+        t.view.devicePixelRatio = 1;
+        t.view.physicalSize = const Size(340, 780);
+        addTearDown(t.view.reset);
+      }
+      final api = _LaunchFixture();
+      await t.pumpWidget(MaterialApp(home: Launch(api, 'lab', 'Example lab')));
+      await t.pumpAndSettle();
+      await tap(t, 'Guided launch');
+      await tap(t, 'Terminal Ubuntu · terminal-ubuntu');
+      await tap(t, 'Compare machines');
+      await tap(t, 'ucloud / uc / uc-4');
+      await tap(t, 'Use machine');
+      await t.enterText(find.widgetWithText(TextFormField, 'Hours'), '5');
+      await tap(t, 'Job access');
+      await tap(t, 'Enable SSH');
+      expect(find.textContaining('Check Access'), findsOneWidget);
+      await tap(t, 'Folders');
+      await tap(t, 'Back');
+      expect(
+        t
+            .widget<SwitchListTile>(
+              find.widgetWithText(SwitchListTile, 'Enable SSH'),
+            )
+            .value,
+        isTrue,
+      );
+      await tap(t, 'Folders');
+      await tap(t, 'Review launch');
+      expect(find.textContaining('5h 0m 0s'), findsWidgets);
+      expect(find.text('SSH on'), findsOneWidget);
+      await tap(t, 'Edit');
+      await tap(t, 'Full editor');
+      expect(find.text('Enable SSH'), findsOneWidget);
+      expect(api.jobs, isEmpty);
+      await t.pumpWidget(const SizedBox());
+    },
+    variant: native
+        ? const DefaultTestVariant()
+        : TargetPlatformVariant.all(excluding: {TargetPlatform.fuchsia}),
+  );
+}
+
 void main() {
+  registerGuidedLaunch();
   registerIpLaunch();
   testWidgets('A provider form cannot use standard submission', (t) async {
     final api = _LaunchFixture()..providerForm = true;

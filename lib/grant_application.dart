@@ -45,6 +45,7 @@ Future<List<_GrantGiver>> _grantOptions(
 class GrantApplication extends StatefulWidget {
   final Cloud api;
   final JobRequest? proposal;
+  final bool guided;
   final ValueChanged<Json>? onPreview;
   final Json? revision, renewal;
   final String? project, newProject;
@@ -56,6 +57,7 @@ class GrantApplication extends StatefulWidget {
     this.title,
     this.current, {
     this.proposal,
+    this.guided = false,
     this.newProject,
     this.revision,
     this.renewal,
@@ -264,7 +266,9 @@ class _GrantApplicationState extends State<GrantApplication>
           widget.project,
           widget.title,
           basis != null
-              ? 'Renewal'
+              ? basis['sourceId'] == null
+                    ? 'Renewal'
+                    : 'Renewal ${basis["sourceId"]} ${jsonEncode(basis["periods"])}'
               : widget.revision != null
               ? 'Revision ${widget.revision!["id"]} · ${widget.revision!["currentRevision"]["revisionNumber"]}'
               : widget.newProject == null
@@ -314,7 +318,10 @@ class _GrantApplicationState extends State<GrantApplication>
 
   final periodKey = GlobalKey();
   void warn(String text, [GlobalKey? anchor]) {
-    setState(() => error = text);
+    setState(() {
+      error = text;
+      if (step != null && anchor != null) step = 2;
+    });
     if (anchor != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         final field = anchor.currentContext;
@@ -327,6 +334,45 @@ class _GrantApplicationState extends State<GrantApplication>
         }
       });
     }
+  }
+
+  late int? step = widget.guided ? 1 : null;
+  void jump(int? value) {
+    FocusScope.of(context).unfocus();
+    setState(() {
+      step = value;
+      error = null;
+    });
+  }
+
+  (Json, List<Json>)? validateResources(List<_GrantGiver> chosen) {
+    for (final g in chosen) {
+      final max = termsFor(g).maxMonths;
+      if (max != null && end.isAfter(_periodEnd(start, max))) {
+        warn('Choose at most $max months for this request.', periodKey);
+        return null;
+      }
+    }
+    final period = {
+      'start': start.millisecondsSinceEpoch,
+      'end': end.add(const Duration(days: 1)).millisecondsSinceEpoch - 1,
+    };
+    if (period['end']! < DateTime.now().millisecondsSinceEpoch) {
+      warn('Choose a period ending today or later.', periodKey);
+      return null;
+    }
+    final requests = <Json>[];
+    for (final g in chosen) {
+      try {
+        requests.addAll(g.requests(period));
+      } on Problem catch (e) {
+        final i = g.invalidAmount;
+        if (i != null) collapsed.remove(g.categories[i]['provider']);
+        warn(e.text, i == null ? anchors[1] : g.amountKey(i));
+        return null;
+      }
+    }
+    return (period, requests);
   }
 
   Future<void> review() async {
@@ -343,32 +389,9 @@ class _GrantApplicationState extends State<GrantApplication>
       warn('Choose a grant giver.');
       return;
     }
-    for (final g in chosen) {
-      final max = termsFor(g).maxMonths;
-      if (max != null && end.isAfter(_periodEnd(start, max))) {
-        warn('Choose at most $max months for this request.', periodKey);
-        return;
-      }
-    }
-    final period = {
-      'start': start.millisecondsSinceEpoch,
-      'end': end.add(const Duration(days: 1)).millisecondsSinceEpoch - 1,
-    };
-    if (period['end']! < DateTime.now().millisecondsSinceEpoch) {
-      warn('Choose a period ending today or later.', periodKey);
-      return;
-    }
-    final requests = <Json>[];
-    for (final g in chosen) {
-      try {
-        requests.addAll(g.requests(period));
-      } on Problem catch (e) {
-        final i = g.invalidAmount;
-        if (i != null) collapsed.remove(g.categories[i]['provider']);
-        warn(e.text, i == null ? anchors[1] : g.amountKey(i));
-        return;
-      }
-    }
+    final validated = validateResources(chosen);
+    if (validated == null) return;
+    final (period, requests) = validated;
     final project = widget.project;
     final original = widget.revision;
     final doc = original?['currentRevision']?['document'];
@@ -628,7 +651,8 @@ class _GrantApplicationState extends State<GrantApplication>
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (chosen.isNotEmpty &&
+            if (step == null &&
+                chosen.isNotEmpty &&
                 MediaQuery.viewInsetsOf(context).bottom == 0)
               SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
@@ -686,10 +710,31 @@ class _GrantApplicationState extends State<GrantApplication>
                         : saveProposal,
                     child: const Text('Save local draft'),
                   ),
-                FilledButton(
-                  onPressed: busy || chosen.isEmpty || !allowed ? null : review,
-                  child: Text(busy ? 'Working…' : 'Review application'),
-                ),
+                if (step != null && step! > 1)
+                  OutlinedButton(
+                    onPressed: busy ? null : () => jump(step! - 1),
+                    child: const Text('Back'),
+                  ),
+                if (step == 1 || step == 2)
+                  FilledButton(
+                    onPressed: busy || chosen.isEmpty || !allowed
+                        ? null
+                        : () {
+                            if (step == 2 &&
+                                validateResources(chosen) == null) {
+                              return;
+                            }
+                            jump(step! + 1);
+                          },
+                    child: Text(step == 1 ? 'Set amounts' : 'Answer questions'),
+                  )
+                else
+                  FilledButton(
+                    onPressed: busy || chosen.isEmpty || !allowed
+                        ? null
+                        : review,
+                    child: Text(busy ? 'Working…' : 'Review application'),
+                  ),
               ],
             ),
           ],
@@ -727,6 +772,7 @@ class _GrantApplicationState extends State<GrantApplication>
                 if (busy) const LinearProgressIndicator(),
                 Expanded(
                   child: SingleChildScrollView(
+                    key: ValueKey(step),
                     padding: const EdgeInsets.all(16),
                     child: Form(
                       key: form,
@@ -795,6 +841,17 @@ class _GrantApplicationState extends State<GrantApplication>
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [
+                                  if (step != null)
+                                    _FlowHeading(
+                                      step!,
+                                      _grantSteps,
+                                      '${widget.title} · ${switch (step) {
+                                        1 => 'Select one or more eligible grant givers and check the conditions.',
+                                        2 => 'Choose dates and request totals for each grant giver.',
+                                        _ => 'Complete the required answers. You can still edit before submitting.',
+                                      }}',
+                                      exit: () => jump(null),
+                                    ),
                                   if (widget.renewal != null)
                                     renewalSummary(widget.renewal!),
                                   if (widget.proposal != null)
@@ -816,15 +873,17 @@ class _GrantApplicationState extends State<GrantApplication>
                                         termsFor(g).notice,
                                         warning: true,
                                       ),
-                                  KeyedSubtree(
-                                    key: periodKey,
-                                    child: periodCard,
-                                  ),
+                                  if (step == null || step == 2)
+                                    KeyedSubtree(
+                                      key: periodKey,
+                                      child: periodCard,
+                                    ),
                                   _GrantInputs(
                                     givers!,
                                     collapsed,
                                     edit,
                                     anchors,
+                                    step: step,
                                   ),
                                 ],
                               ),

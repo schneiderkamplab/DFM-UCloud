@@ -3,22 +3,46 @@ part of 'key_manager.dart';
 String _keyIdentity(String key) =>
     key.trim().split(RegExp(r'\s+')).take(2).join(' ');
 
+Future<List<Json>> registeredKeys(Cloud api, String? project) async {
+  final account = api.user;
+  final entries = await api.list('ssh/browse', project: project);
+  return entries
+      .where(
+        (e) =>
+            e['owner'] == account &&
+            e['id'] is String &&
+            e['specification']?['key'] is String,
+      )
+      .toList();
+}
+
+enum KeyReadiness {
+  ready('Matching SSH key registered'),
+  local('No private key on this device'),
+  remote('No public key registered on UCloud'),
+  both('Set up your first SSH key'),
+  mismatch('No matching SSH key'),
+  unknown('Could not check SSH keys');
+
+  const KeyReadiness(this.label);
+  final String label;
+  static KeyReadiness compare(
+    Iterable<String> device,
+    Iterable<String> registered,
+  ) {
+    if (device.isEmpty) return registered.isEmpty ? both : local;
+    if (registered.isEmpty) return remote;
+    final ids = registered.map(_keyIdentity).toSet();
+    return device.any((v) => ids.contains(_keyIdentity(v))) ? ready : mismatch;
+  }
+}
+
 extension _CloudKeys on _KeyManagerState {
   Future<void> readCloud() async {
     try {
-      final entries = await widget.api.list(
-        'ssh/browse',
-        project: widget.project,
-      );
+      final items = await registeredKeys(widget.api, widget.project);
       if (!mounted || account != widget.api.user) return;
-      remote = entries
-          .where(
-            (e) =>
-                e['owner'] == account &&
-                e['id'] is String &&
-                e['specification']?['key'] is String,
-          )
-          .toList();
+      remote = items;
       registered
         ..clear()
         ..addAll(remote!.map((e) => _keyIdentity(e['specification']['key'])));

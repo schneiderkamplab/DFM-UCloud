@@ -36,6 +36,11 @@ bool _validName(String name) =>
     name != '..' &&
     !name.contains('/') &&
     !name.contains('\u0000');
+String? _fileNameError(String value, {String? previous}) => !_validName(value)
+    ? 'Use a name without slashes, other than . or ..'
+    : value == previous
+    ? 'Choose a different name.'
+    : null;
 bool _validPath(String path) =>
     path.startsWith('/') && path.substring(1).split('/').every(_validName);
 Future<Json> _readFolder(
@@ -342,12 +347,8 @@ class _DrivesState extends State<_Drives> {
 
   Future<void> create(String kind) async {
     final dest = path;
-    final name = await _input(context, kind, 'Name');
+    final name = await _input(context, kind, 'Name', validate: _fileNameError);
     if (!mounted || name == null || !active) return;
-    if (!_validName(name)) {
-      notice(context, 'Choose a valid name.');
-      return;
-    }
     final id = '$dest/$name';
     await run(kind, id, () async {
       if (kind == 'New folder') {
@@ -473,7 +474,14 @@ class _DrivesState extends State<_Drives> {
         final picked = rename ? null : await destination(action, source: id);
         if (!active || !mounted) return;
         final value = rename
-            ? await _input(context, action, 'Name', initial: id.split('/').last)
+            ? await _input(
+                context,
+                action,
+                'Name',
+                initial: id.split('/').last,
+                validate: (v) =>
+                    _fileNameError(v, previous: id.split('/').last),
+              )
             : picked?.path;
         if (!mounted || !active || value == null) return;
         final target = rename
@@ -940,6 +948,8 @@ class _DrivesState extends State<_Drives> {
                     'Go to folder',
                     'UCloud path',
                     initial: path,
+                    validate: (v) =>
+                        _validPath(v) ? null : 'Enter an absolute UCloud path.',
                   );
                   if (result != null) browse(result);
                 },
@@ -1015,6 +1025,14 @@ class _DrivesState extends State<_Drives> {
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               Text('${selected.length} selected', style: strong),
+              if (mode == 0)
+                OutlinedButton.icon(
+                  onPressed: home.busy || reviewingFiles != null
+                      ? null
+                      : guidedTransfer,
+                  icon: const Icon(Icons.drive_file_move_outline),
+                  label: const Text('Guided transfer'),
+                ),
               _actions([
                 'Copy paths',
                 if (mode == 4) ...[

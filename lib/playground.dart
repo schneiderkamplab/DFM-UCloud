@@ -670,6 +670,21 @@ class _PlaygroundState extends State<_Playground> with WidgetsBindingObserver {
         open: () async {
           Navigator.pop(context);
           final key = 'chat.$field';
+          String? validate(String v) {
+            final parsed = providerSetting(field, v);
+            if (parsed == null || parsed is num && !parsed.isFinite) {
+              return 'Enter a valid number.';
+            }
+            final room = availableOutput(data, selectedModel?['contextWindow']);
+            if (field == 'maxCompletionTokens' &&
+                parsed is int &&
+                room != null &&
+                parsed > room) {
+              return 'The current context has room for at most $room more tokens.';
+            }
+            return null;
+          }
+
           final value = await _input(
             context,
             'Chat settings',
@@ -677,26 +692,16 @@ class _PlaygroundState extends State<_Playground> with WidgetsBindingObserver {
             initial: '${data[key] ?? ''}',
             lines: field == 'systemPrompt' ? 4 : 1,
             allowEmpty: field == 'systemPrompt',
+            validate: validate,
           );
-          if (!mounted || value == null) return;
+          if (!mounted || value == null || !valid(key)) return;
+          final error = validate(value);
+          if (error != null) {
+            notice(context, error);
+            return;
+          }
           final parsed = providerSetting(field, value);
-          if (parsed == null || parsed is num && !parsed.isFinite) {
-            notice(context, 'Enter a valid number.');
-            return;
-          }
-          if (!valid(key)) return;
-          final room = availableOutput(data, selectedModel?['contextWindow']);
-          if (field == 'maxCompletionTokens' &&
-              parsed is int &&
-              room != null &&
-              parsed > room) {
-            notice(
-              context,
-              'The current context has room for at most $room more tokens.',
-            );
-            return;
-          }
-          transmit(ucx.input(key, parsed));
+          if (parsed != null) transmit(ucx.input(key, parsed));
         },
       );
 

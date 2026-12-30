@@ -307,8 +307,10 @@ Future<String?> _input(
   Widget? introduction,
   int lines = 1,
   bool allowEmpty = false,
+  String? Function(String)? validate,
 }) async {
   var value = initial;
+  String? error;
   return showDialog<String>(
     context: context,
     builder: (c) => StatefulBuilder(
@@ -328,9 +330,14 @@ Future<String?> _input(
                 maxLines: lines,
                 decoration: InputDecoration(
                   labelText: label,
+                  errorText: error,
+                  errorMaxLines: 3,
                   border: const OutlineInputBorder(),
                 ),
-                onChanged: (v) => update(() => value = v),
+                onChanged: (v) => update(() {
+                  value = v;
+                  error = null;
+                }),
               ),
             ],
           ),
@@ -343,7 +350,14 @@ Future<String?> _input(
           FilledButton(
             onPressed: !allowEmpty && value.trim().isEmpty
                 ? null
-                : () => Navigator.pop(c, value.trim()),
+                : () {
+                    final message = validate?.call(value.trim());
+                    if (message != null) {
+                      update(() => error = message);
+                      return;
+                    }
+                    Navigator.pop(c, value.trim());
+                  },
             child: Text(action),
           ),
         ],

@@ -29,12 +29,14 @@ class KeyManager extends StatefulWidget {
     this.project,
     this.workspace, {
     this.pane,
+    this.missingKeyHelp,
     this.authenticate = authenticateKeyCopy,
     this.onTransfer,
     this.selectedFingerprint,
     super.key,
   });
   final KeyPane? pane;
+  final Widget? missingKeyHelp;
   final DeviceAuthentication authenticate;
   final String? selectedFingerprint;
   final void Function(String? fingerprint)? onTransfer;
@@ -362,6 +364,14 @@ class _KeyManagerState extends State<KeyManager> {
                   children: [
                     if (busy) const Text('Working…'),
                     if (status != null) SettingNotice(status!),
+                    if (!busy &&
+                        localKnown &&
+                        remote != null &&
+                        !keys.any(
+                          (key) =>
+                              registered.contains(_keyIdentity(key.public)),
+                        ))
+                      ?widget.missingKeyHelp,
                     if (pane == KeyPane.cloud) ...[
                       SettingDetail('Public keys', account),
                       const Text(

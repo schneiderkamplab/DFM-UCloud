@@ -120,6 +120,17 @@ extension _WorkspaceJobs on _HomeState {
         ),
         const SizedBox(height: 12),
         for (final e in errors) Text(e, style: TextStyle(color: amber)),
+        if (widget.automaticGuides &&
+            !api.demo &&
+            !past &&
+            !loading &&
+            !partial &&
+            workspaceUpdated != null &&
+            localSearch.text.isEmpty)
+          if (sources.every((s) => s.running.isEmpty && s.waiting.isEmpty))
+            tip(Guide.launch)
+          else if (n > 0)
+            tip(Guide.connect),
         if (past)
           _PastJobs(
             {

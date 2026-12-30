@@ -139,7 +139,14 @@ class _GrantInputs extends StatelessWidget {
   final Set<String> collapsed;
   final StateSetter changed;
   final List<GlobalKey> anchors;
-  const _GrantInputs(this.givers, this.collapsed, this.changed, this.anchors);
+  final int? step;
+  const _GrantInputs(
+    this.givers,
+    this.collapsed,
+    this.changed,
+    this.anchors, {
+    this.step,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -158,96 +165,109 @@ class _GrantInputs extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        KeyedSubtree(key: anchors[0], child: heading('Grant givers')),
-        for (final giver in givers)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 6),
-            child: panel(
-              CheckboxListTile(
-                contentPadding: const EdgeInsets.symmetric(horizontal: 14),
-                value: giver.selected,
-                title: Text(giver.title, style: strong),
-                subtitle: Text(
-                  [
-                    if (giver.description.isNotEmpty &&
-                        giver.description != giver.title)
-                      giver.description,
-                    giver.categories
-                        .map((c) => c['provider'])
-                        .toSet()
-                        .join(' · '),
-                  ].join('\n'),
-                  style: small,
+        if (step == null || step == 1) ...[
+          KeyedSubtree(key: anchors[0], child: heading('Grant givers')),
+          for (final giver in givers)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: panel(
+                CheckboxListTile(
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 14),
+                  value: giver.selected,
+                  title: Text(giver.title, style: strong),
+                  subtitle: Text(
+                    [
+                      if (giver.description.isNotEmpty &&
+                          giver.description != giver.title)
+                        giver.description,
+                      giver.categories
+                          .map((c) => c['provider'])
+                          .toSet()
+                          .join(' · '),
+                    ].join('\n'),
+                    style: small,
+                  ),
+                  onChanged: (v) => changed(() => giver.selected = v!),
                 ),
-                onChanged: (v) => changed(() => giver.selected = v!),
               ),
             ),
-          ),
+        ],
         if (chosen.isNotEmpty) ...[
-          KeyedSubtree(
-            key: anchors[1],
-            child: heading('Resources by provider'),
-          ),
-          Text(
-            'Enter totals for the whole period. Request at least one resource per grant giver. Leave other amounts blank.',
-            style: small,
-          ),
-          const SizedBox(height: 10),
-          for (final name in names)
-            provider(name, providers[name]!, chosen.length > 1),
-          if (chosen.any((g) => g.fields.isNotEmpty))
+          if (step == null || step == 2) ...[
             KeyedSubtree(
-              key: anchors[2],
-              child: heading('Application questions'),
+              key: anchors[1],
+              child: heading('Resources by provider'),
             ),
-          for (final giver in chosen)
-            if (giver.fields.isNotEmpty)
-              Padding(
-                key: ValueKey(giver.id),
-                padding: const EdgeInsets.only(bottom: 10),
-                child: panel(
-                  Padding(
-                    padding: const EdgeInsets.all(14),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Text(giver.title, style: strong.copyWith(color: blue)),
-                        for (final (i, f) in giver.fields.indexed) ...[
-                          const SizedBox(height: 12),
+            Text(
+              'Enter totals for the whole period. Request at least one resource per grant giver. Leave other amounts blank.',
+              style: small,
+            ),
+            const SizedBox(height: 10),
+            for (final name in names)
+              provider(name, providers[name]!, chosen.length > 1),
+          ],
+          if (step == null || step == 3) ...[
+            if (step == 3 && chosen.every((g) => g.fields.isEmpty))
+              const SettingNotice(
+                'No provider questions. Review your application when ready.',
+              ),
+            if (chosen.any((g) => g.fields.isNotEmpty))
+              KeyedSubtree(
+                key: anchors[2],
+                child: heading('Application questions'),
+              ),
+            for (final giver in chosen)
+              if (giver.fields.isNotEmpty)
+                Padding(
+                  key: ValueKey(giver.id),
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: panel(
+                    Padding(
+                      padding: const EdgeInsets.all(14),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
                           Text(
-                            "${f['title']}${f['optional'] == true ? ' (optional)' : ''}",
-                            style: strong,
+                            giver.title,
+                            style: strong.copyWith(color: blue),
                           ),
-                          if ((f['description'] ?? '') != '')
-                            Text(f['description'], style: small),
-                          const SizedBox(height: 6),
-                          TextFormField(
-                            key: ValueKey(('answer', giver.id, i)),
-                            initialValue: giver.answers[i],
-                            minLines: ((f['rows'] as int?) ?? 2).clamp(1, 5),
-                            maxLines: 10,
-                            maxLength: (f['maxLength'] ?? 0) > 0
-                                ? f['maxLength']
-                                : null,
-                            decoration: const InputDecoration(
-                              border: OutlineInputBorder(),
+                          for (final (i, f) in giver.fields.indexed) ...[
+                            const SizedBox(height: 12),
+                            Text(
+                              "${f['title']}${f['optional'] == true ? ' (optional)' : ''}",
+                              style: strong,
                             ),
-                            autovalidateMode:
-                                AutovalidateMode.onUserInteraction,
-                            validator: (s) =>
-                                f['optional'] != true &&
-                                    (s ?? '').trim().isEmpty
-                                ? 'Required'
-                                : null,
-                            onChanged: (v) =>
-                                changed(() => giver.answers[i] = v),
-                          ),
+                            if ((f['description'] ?? '') != '')
+                              Text(f['description'], style: small),
+                            const SizedBox(height: 6),
+                            TextFormField(
+                              key: ValueKey(('answer', giver.id, i)),
+                              initialValue: giver.answers[i],
+                              minLines: ((f['rows'] as int?) ?? 2).clamp(1, 5),
+                              maxLines: 10,
+                              maxLength: (f['maxLength'] ?? 0) > 0
+                                  ? f['maxLength']
+                                  : null,
+                              decoration: const InputDecoration(
+                                border: OutlineInputBorder(),
+                              ),
+                              autovalidateMode:
+                                  AutovalidateMode.onUserInteraction,
+                              validator: (s) =>
+                                  f['optional'] != true &&
+                                      (s ?? '').trim().isEmpty
+                                  ? 'Required'
+                                  : null,
+                              onChanged: (v) =>
+                                  changed(() => giver.answers[i] = v),
+                            ),
+                          ],
                         ],
-                      ],
+                      ),
                     ),
                   ),
                 ),
-              ),
+          ],
         ],
       ],
     );

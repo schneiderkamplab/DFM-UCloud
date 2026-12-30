@@ -6,7 +6,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:ucloud_app/main.dart';
-import 'package:ucloud_app/cloud.dart' show Problem;
+import 'package:ucloud_app/cloud.dart' show Problem, Preview;
+import 'package:ucloud_app/guides/catalog.dart';
+import 'package:ucloud_app/guides/progress.dart';
 import 'package:ucloud_app/ssh/identities.dart';
 import 'package:ucloud_app/ssh/key_backup.dart';
 import 'package:ucloud_app/ssh/portable_keys.dart';
@@ -15,6 +17,9 @@ import 'package:ucloud_app/credential_store.dart';
 
 import '../test/chat_results_test.dart' as results;
 import '../test/clone_test.dart' as clone;
+import '../test/allocations_test.dart' show registerGuidedGrant;
+import '../test/launch_editor_test.dart' show registerGuidedLaunch;
+import '../test/file_review_test.dart' show registerGuidedTransfer;
 import '../test/terminal_surface.dart';
 import '../test/thresholds_test.dart' as thresholds;
 
@@ -25,6 +30,33 @@ void main() {
   thresholds.main();
   results.resultTests(native: true);
   if (const bool.fromEnvironment('UCLOUD_DISPOSABLE_DEVICE')) {
+    registerGuidedTransfer(native: true);
+    registerGuidedLaunch(native: true);
+    registerGuidedGrant(native: true);
+    testWidgets('Explore the offline spotlight and save a reminder', (t) async {
+      final book = GuideBook('demo');
+      await book.load();
+      await book.reset();
+      await t.pumpWidget(
+        UCloud(home: Home(Preview(), () {}, automaticGuides: true)),
+      );
+      await t.pumpAndSettle();
+      for (final label in ['Start tour', 'Next', 'Back']) {
+        await t.tap(find.text(label).last);
+        await t.pumpAndSettle();
+        await t.pump(const Duration(milliseconds: 450));
+        await t.pumpAndSettle();
+      }
+      expect(find.text('Example · Dashboard'), findsNothing);
+      await t.tap(find.byTooltip('Tour options'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Remind me later'));
+      await t.pumpAndSettle();
+      expect(book.due(Guide.discover), isFalse);
+      expect(book.state(Guide.discover), endsWith('/0'));
+      await t.pumpWidget(const SizedBox());
+      await book.reset();
+    });
     test(
       'Transfer and save a disposable SSH identity on this platform',
       () async {

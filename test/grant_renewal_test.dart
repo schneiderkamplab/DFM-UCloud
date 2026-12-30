@@ -13,6 +13,7 @@ const _fund = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
 
 class _Renewal extends Preview {
   bool staggered = false, ambiguous = false, sharedGpu = false;
+  bool linked = false, missing = false, multiple = false;
   Json? extraPeriod;
   final reads = <String>[];
   final expiry = DateTime.utc(DateTime.now().year + 1, 5, 1);
@@ -77,6 +78,7 @@ class _Renewal extends Preview {
         };
       case 'grants/v2/browse':
         Json item(String recipient, String status, String giver, int time) => {
+          if (linked) 'id': 'A$time',
           'updatedAt': time,
           'status': {'overallState': status},
           'currentRevision': {
@@ -115,6 +117,9 @@ class _Renewal extends Preview {
           'items': [
             item('elsewhere', 'APPROVED', 'other', 10),
             item('nlp', 'REJECTED', 'other', 9),
+            if (multiple)
+              for (final time in [3, 4, 5, 6])
+                item('nlp', 'APPROVED', 'other', time),
             item('nlp', 'APPROVED', 'other', 1),
             item('nlp', 'APPROVED', _fund, 2),
           ],
@@ -125,19 +130,47 @@ class _Renewal extends Preview {
             for (final (i, c) in categories.indexed)
               {
                 'paysFor': c,
-                'activeQuota': [1800000, 1500000, 50000, 50000000000, 0][i],
+                'activeQuota': linked && i == 1
+                    ? multiple
+                          ? 1500000
+                          : 1200000
+                    : [1800000, 1500000, 50000, 50000000000, 0][i],
                 'activeUsage': 700,
                 'allocationGroups': [
                   {
                     'group': {
                       'allocations': [
-                        if (i == 0 && extraPeriod != null) extraPeriod!,
-                        {
-                          'startDate': 1,
-                          'endDate':
-                              expiry.millisecondsSinceEpoch +
-                              (i == 0 ? (staggered ? 86400000 : -1) : 0),
-                        },
+                        if (linked && i == 1) ...[
+                          {
+                            'grantedIn': 'A1',
+                            'quota': 600000,
+                            'startDate': 1,
+                            'endDate': expiry.millisecondsSinceEpoch + 86400000,
+                          },
+                          if (multiple)
+                            {
+                              'grantedIn': 'A2',
+                              'quota': 300000,
+                              'startDate': 1,
+                              'endDate':
+                                  expiry.millisecondsSinceEpoch + 86400000,
+                            },
+                          {
+                            'grantedIn': 'A2',
+                            'quota': 600000,
+                            'startDate': 1,
+                            if (!missing)
+                              'endDate': expiry.millisecondsSinceEpoch,
+                          },
+                        ] else ...[
+                          if (i == 0 && extraPeriod != null) extraPeriod!,
+                          {
+                            'startDate': 1,
+                            'endDate':
+                                expiry.millisecondsSinceEpoch +
+                                (i == 0 ? (staggered ? 86400000 : -1) : 0),
+                          },
+                        ],
                       ],
                     },
                   },
@@ -276,6 +309,167 @@ class _RenewalHome extends Preview {
 }
 
 void main() {
+  Future<void> tapLabel(WidgetTester t, String label) async {
+    final f = find.text(label).last;
+    await t.ensureVisible(f);
+    // The workspace activity bar continues animating behind modal dialogs.
+    await t.pump(const Duration(milliseconds: 400));
+    await t.tap(f);
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 400));
+    await t.pump(const Duration(milliseconds: 400));
+  }
+
+  Future<_RenewalHome> begin(
+    WidgetTester t, {
+    bool missing = false,
+    bool multiple = false,
+  }) async {
+    final api = _RenewalHome();
+    api.fixture
+      ..linked = true
+      ..multiple = multiple
+      ..missing = missing;
+    await t.pumpWidget(MaterialApp(home: Home(api, () {})));
+    await t.pumpAndSettle();
+    final dynamic home = t.state(find.byType(Home));
+    home.goSpace('nlp', 'Orchard', 4);
+    await t.pumpAndSettle();
+    await tapLabel(t, 'Prepare renewal');
+    expect(find.text('Choose an application'), findsOneWidget);
+    expect(find.text('Application #A1'), findsOneWidget);
+    expect(find.text('Application #A2'), findsOneWidget);
+    expect(find.text('Application #A9'), findsNothing);
+    return api;
+  }
+
+  testWidgets(
+    'Find an older grant and remove a single overlapping period before drafting',
+    (t) async {
+      final api = await begin(t, multiple: true);
+      final search = find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.byType(TextFormField),
+      );
+      await t.enterText(search, '#A2');
+      await t.pump();
+      expect(find.text('Application #A1'), findsNothing);
+      await tapLabel(t, 'Application #A2');
+      final checkboxes = find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.byType(CheckboxListTile),
+      );
+      expect(checkboxes, findsNWidgets(2));
+      await tapLabel(t, 'Choose date');
+      expect(
+        t
+            .widget<FilledButton>(
+              find.widgetWithText(FilledButton, 'Open draft'),
+            )
+            .onPressed,
+        isNull,
+      );
+      final day = api.fixture.expiry.toIso8601String().substring(0, 10);
+      await tapLabel(t, '$day UTC');
+      expect(find.textContaining('overlaps a selected'), findsOneWidget);
+      await tapLabel(t, 'Back');
+      await t.tap(checkboxes.first);
+      await t.pump();
+      await tapLabel(t, 'Choose date');
+      await tapLabel(t, 'Open draft');
+      final draft = t
+          .widget<GrantApplication>(find.byType(GrantApplication))
+          .renewal!;
+      expect(draft['amounts'], {'alpha/GPU': 10000});
+      expect(draft['sourceId'], 'A2');
+      expect(draft['start'], api.fixture.expiry.toIso8601String());
+      expect(api.fixture.reads, isNot(contains('grants/v2/submitRevision')));
+      await t.pumpWidget(const SizedBox());
+    },
+  );
+  testWidgets(
+    'A renewal takes only the selected grant and keeps the editor editable',
+    (t) async {
+      final api = await begin(t);
+      await tapLabel(t, 'Application #A1');
+      await tapLabel(t, 'Back');
+      await tapLabel(t, 'Application #A2');
+      expect(find.text('alpha/GPU'), findsOneWidget);
+      await tapLabel(t, 'Choose date');
+      final date = api.fixture.expiry.toIso8601String().substring(0, 10);
+      expect(find.text('Start · $date UTC'), findsOneWidget);
+      await tapLabel(t, 'Open draft');
+      final draft = t
+          .widget<GrantApplication>(find.byType(GrantApplication))
+          .renewal!;
+      expect(draft['sourceId'], 'A2');
+      expect(draft['amounts'], {'alpha/GPU': 10000});
+      expect(draft['start'], api.fixture.expiry.toIso8601String());
+      expect(draft['comparison'].single['quota'], 20000);
+      final field = find.byKey(const ValueKey(('amount', _fund, 1)));
+      await t.ensureVisible(field);
+      await t.enterText(field, '8000');
+      await t.pumpAndSettle();
+      expect(find.text('8000'), findsOneWidget);
+      expect(api.fixture.reads, isNot(contains('grants/v2/submitRevision')));
+      await t.pumpWidget(const SizedBox());
+    },
+    variant: TargetPlatformVariant.all(),
+  );
+  testWidgets(
+    'Missing expiry waits for a custom date and cancellation sends nothing',
+    (t) async {
+      t.view.devicePixelRatio = 1;
+      t.view.physicalSize = const Size(375, 780);
+      addTearDown(t.view.reset);
+      final api = await begin(t, missing: true);
+      await tapLabel(t, 'Application #A2');
+      expect(find.textContaining('No expiry reported'), findsWidgets);
+      await tapLabel(t, 'Choose date');
+      await t.pump(const Duration(seconds: 12));
+      expect(
+        t
+            .widget<FilledButton>(
+              find.widgetWithText(FilledButton, 'Open draft'),
+            )
+            .onPressed,
+        isNull,
+      );
+      await tapLabel(t, 'Custom start date');
+      expect(find.byType(DatePickerDialog), findsOneWidget);
+      await tapLabel(t, 'OK');
+      expect(find.textContaining('Start ·'), findsWidgets);
+      await tapLabel(t, 'Cancel');
+      expect(find.byType(GrantApplication), findsNothing);
+      expect(api.fixture.reads, isNot(contains('grants/v2/submitRevision')));
+      await t.pumpWidget(const SizedBox());
+    },
+  );
+  testWidgets('Invalid drive path stays in its input dialog for correction', (
+    t,
+  ) async {
+    await t.pumpWidget(MaterialApp(home: Home(Preview(), () {})));
+    await t.pumpAndSettle();
+    final dynamic home = t.state(find.byType(Home));
+    home.goSpace('nlp', 'Orchard', 5);
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('Go to path'));
+    await t.pumpAndSettle();
+    final field = find.descendant(
+      of: find.byType(AlertDialog),
+      matching: find.byType(TextFormField),
+    );
+    await t.enterText(field, 'relative');
+    await tapLabel(t, 'Continue');
+    expect(find.text('Enter an absolute UCloud path.'), findsOneWidget);
+    expect(find.text('relative'), findsOneWidget);
+    await t.enterText(field, '/folder');
+    await t.pumpAndSettle();
+    expect(find.text('Enter an absolute UCloud path.'), findsNothing);
+    await tapLabel(t, 'Cancel');
+    await t.pumpWidget(const SizedBox());
+  });
+
   testWidgets(
     'Renewal lets a user narrow a staggered grant and choose a funder',
     (t) async {

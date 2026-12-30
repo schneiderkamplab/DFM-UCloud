@@ -36,6 +36,7 @@ extension _ReviewTransfers on _DrivesState {
     bool exact = false,
     String? to,
     String? destinationLabel,
+    VoidCallback? chooseAgain,
   }) async {
     if (ids.isEmpty || !active || home.busy || reviewingFiles != null) return;
     final generation = ++reviewGeneration;
@@ -75,6 +76,20 @@ extension _ReviewTransfers on _DrivesState {
       final List<FileReview> reviews;
       try {
         reviews = await FilePlan.prepare(plans);
+      } catch (e) {
+        if (chooseAgain == null) rethrow;
+        if (mounted &&
+            ids.every(valid) &&
+            await checkTransfer(
+                  [],
+                  {},
+                  '$destLabel · $destination',
+                  error: message(e),
+                ) ==
+                false) {
+          chooseAgain();
+        }
+        return;
       } finally {
         if (generation == reviewGeneration) reviewProgress(null);
       }
@@ -85,6 +100,7 @@ extension _ReviewTransfers on _DrivesState {
           choices[r.plan.source] = FileDecision.keepBoth;
           continue;
         }
+        if (chooseAgain != null) continue;
         if (!mounted) return;
         final choice = await showDialog<FileDecision>(
           context: context,
@@ -121,6 +137,15 @@ extension _ReviewTransfers on _DrivesState {
         );
         if (choice == null || !ids.every(valid)) return;
         choices[r.plan.source] = choice;
+      }
+      if (chooseAgain != null) {
+        final result = await checkTransfer(
+          reviews,
+          choices,
+          '$destLabel · $destination',
+        );
+        if (result == false) chooseAgain();
+        if (result != true || !ids.every(valid)) return;
       }
       final ready = reviews
           .where((r) => choices[r.plan.source] != FileDecision.skip)

@@ -43,6 +43,12 @@ import 'context_window.dart';
 import 'model_files.dart';
 import 'system_chat.dart';
 import 'ssh/key_manager.dart';
+import 'ssh/identities.dart' show KeyRing;
+import 'guides/catalog.dart';
+import 'guides/progress.dart';
+import 'guides/wizard.dart';
+import 'guides/spotlight.dart';
+import 'guides/terminal_preview.dart';
 import 'startup_lock.dart';
 import 'apple_transport.dart';
 import 'status.dart';
@@ -90,6 +96,9 @@ import 'package:flutter/services.dart';
 
 part 'token_login.dart';
 part 'access_start.dart';
+part 'guides.dart';
+part 'guided_flows.dart';
+part 'onboarding.dart';
 part 'token_entry.dart';
 part 'job.dart';
 part 'archive_target.dart';
@@ -117,6 +126,7 @@ part 'grant_history.dart';
 part 'grant_form.dart';
 part 'grant_assistant.dart';
 part 'grant_renewal.dart';
+part 'renewal_wizard.dart';
 part 'quota_split.dart';
 part 'telemetry.dart';
 part 'stop_job.dart';
@@ -275,7 +285,10 @@ Widget panel(Widget child) => Container(
 );
 
 class UCloud extends StatelessWidget {
-  const UCloud({super.key, this.home = const StartupGate(child: Entry())});
+  const UCloud({
+    super.key,
+    this.home = const StartupGate(child: Entry(automaticGuides: true)),
+  });
   final Widget home;
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -357,13 +370,17 @@ class UCloud extends StatelessWidget {
 }
 
 class Entry extends StatefulWidget {
-  const Entry({super.key});
+  final bool automaticGuides;
+  const Entry({super.key, this.automaticGuides = false});
   @override
   State<Entry> createState() => _EntryState();
 }
 
 class _EntryState extends State<Entry> {
   Cloud? cloud;
+  bool prompted = false;
+  final deviceBook = GuideBook(null);
+  void exploreDemo() => setState(() => cloud = Preview());
   bool waiting = false, cancelled = false;
   String? error;
   bool keep = false, restoring = false, stored = false, readFailed = false;
@@ -412,6 +429,7 @@ class _EntryState extends State<Entry> {
   }
 
   Future<void> signOut({bool explicitRemoval = false}) async {
+    prompted = true;
     final tokenSession = cloud is PlatformCloud;
     final forgetTokens = tokenSession && cloud!.remembered;
     cloud?.close();
@@ -590,6 +608,7 @@ class _EntryState extends State<Entry> {
         cloud!,
         signOut,
         key: ObjectKey(cloud),
+        automaticGuides: widget.automaticGuides,
         useTokens: (session) => activateTokens(sessionOwner, session),
       );
     }
@@ -676,6 +695,7 @@ class _EntryState extends State<Entry> {
                     _AccessStart(
                       key: ValueKey(accessRevision),
                       connect: connectTokens,
+                      onChecked: checkWelcome,
                       institution: stored ? null : _institution(),
                       canResume: !stored && !readFailed,
                     ),
@@ -683,10 +703,15 @@ class _EntryState extends State<Entry> {
                       Padding(
                         padding: const EdgeInsets.only(top: 6),
                         child: TextButton(
-                          onPressed: () => setState(() => cloud = Preview()),
+                          onPressed: exploreDemo,
                           child: const Text('Explore offline demo'),
                         ),
                       ),
+                    TextButton.icon(
+                      icon: const Icon(Icons.help_outline),
+                      label: const Text('Help & guides'),
+                      onPressed: () => welcome(manual: true),
+                    ),
                   ],
                 ],
               ),
@@ -697,87 +722,114 @@ class _EntryState extends State<Entry> {
     );
   }
 
-  Widget _institution() => _accessPanel([
-    Row(
-      children: [
-        const Expanded(
-          child: Text('Use your institutional account at cloud.sdu.dk.'),
+  Widget _institution({VoidCallback? beforeStart, VoidCallback? refresh}) =>
+      _accessPanel([
+        Row(
+          children: [
+            const Expanded(
+              child: Text('Use your institutional account at cloud.sdu.dk.'),
+            ),
+            IconButton(
+              tooltip: 'Registration and verification help',
+              icon: const Icon(Icons.help_outline),
+              onPressed: () => _details(
+                context,
+                'Registration and verification',
+                {
+                  'New account': 'Choose Sign in to UCloud and complete registration in the sign-in window. Your institution supplies the registration session.',
+                  'Verify email': 'Open the verification link in your inbox. After UCloud confirms the address, return here and sign in again.',
+                  'Link expired': 'Restart sign-in and request a new email on the registration page. Do not paste a verification link into this app.',
+                },
+                actions: [
+                  _action('UCloud documentation', Icons.open_in_new, () async {
+                    try {
+                      await openWeb('https://docs.cloud.sdu.dk/');
+                    } catch (_) {
+                      if (mounted) {
+                        notice(
+                          context,
+                          'Open docs.cloud.sdu.dk in your browser.',
+                        );
+                      }
+                    }
+                  }),
+                ],
+              ),
+            ),
+          ],
         ),
-        IconButton(
-          tooltip: 'Registration and verification help',
-          icon: const Icon(Icons.help_outline),
-          onPressed: () => _details(
-            context,
-            'Registration and verification',
-            {
-              'New account': 'Choose Sign in to UCloud and complete registration in the sign-in window. Your institution supplies the registration session.',
-              'Verify email': 'Open the verification link in your inbox. After UCloud confirms the address, return here and sign in again.',
-              'Link expired': 'Restart sign-in and request a new email on the registration page. Do not paste a verification link into this app.',
+        CheckboxListTile(
+          contentPadding: EdgeInsets.zero,
+          controlAffinity: ListTileControlAffinity.leading,
+          title: const Text('Keep me signed in'),
+          subtitle: keep
+              ? const Text('Save this session until sign-out or expiry.')
+              : null,
+          value: keep,
+          onChanged: readFailed
+              ? null
+              : (v) {
+                  setState(() => keep = v ?? false);
+                  refresh?.call();
+                },
+        ),
+        FilledButton.icon(
+          onPressed: () {
+            beforeStart?.call();
+            start();
+          },
+          label: const Text('Sign in to UCloud'),
+          icon: const Icon(Icons.arrow_forward),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          'WAYF opens in the app. Your password and verification codes are never saved.',
+          style: small,
+        ),
+        if (registration != null) ...[
+          const Divider(),
+          if (Platform.isIOS)
+            OutlinedButton(
+              onPressed: () {
+                beforeStart?.call();
+                start(external: true, edge: true);
+              },
+              child: const Text('Sign in with Microsoft Edge'),
+            ),
+          OutlinedButton(
+            onPressed: () {
+              beforeStart?.call();
+              start(external: true);
             },
-            actions: [
-              _action('UCloud documentation', Icons.open_in_new, () async {
-                try {
-                  await openWeb('https://docs.cloud.sdu.dk/');
-                } catch (_) {
-                  if (mounted) {
-                    notice(context, 'Open docs.cloud.sdu.dk in your browser.');
-                  }
-                }
-              }),
-            ],
+            child: const Text('Sign in with system browser'),
           ),
-        ),
-      ],
-    ),
-    CheckboxListTile(
-      contentPadding: EdgeInsets.zero,
-      controlAffinity: ListTileControlAffinity.leading,
-      title: const Text('Keep me signed in'),
-      subtitle: keep
-          ? const Text('Save this session until sign-out or expiry.')
-          : null,
-      value: keep,
-      onChanged: readFailed ? null : (v) => setState(() => keep = v ?? false),
-    ),
-    FilledButton.icon(
-      onPressed: () => start(),
-      label: const Text('Sign in to UCloud'),
-      icon: const Icon(Icons.arrow_forward),
-    ),
-    const SizedBox(height: 8),
-    Text(
-      'WAYF opens in the app. Your password and verification codes are never saved.',
-      style: small,
-    ),
-    if (registration != null) ...[
-      const Divider(),
-      if (Platform.isIOS)
-        OutlinedButton(
-          onPressed: () => start(external: true, edge: true),
-          child: const Text('Sign in with Microsoft Edge'),
-        ),
-      OutlinedButton(
-        onPressed: () => start(external: true),
-        child: const Text('Sign in with system browser'),
-      ),
-      Text(
-        'External browser sign-in lasts for this app session.',
-        style: small,
-      ),
-    ],
-  ]);
+          Text(
+            'External browser sign-in lasts for this app session.',
+            style: small,
+          ),
+        ],
+      ]);
 }
 
 class Home extends StatefulWidget {
   final Cloud api;
   final VoidCallback logout;
   final ValueChanged<PlatformCloud>? useTokens;
-  const Home(this.api, this.logout, {super.key, this.useTokens});
+  final bool automaticGuides;
+  const Home(
+    this.api,
+    this.logout, {
+    super.key,
+    this.useTokens,
+    this.automaticGuides = false,
+  });
   @override
   State<Home> createState() => _HomeState();
 }
 
 class _HomeState extends State<Home> {
+  late final guideBook = GuideBook(api.demo ? "demo" : api.user);
+  final guideScaffold = GlobalKey<ScaffoldState>();
   final priorPages = <_PageLocation>[], laterPages = <_PageLocation>[];
   bool traversing = false;
   _Hub? hub;
@@ -1020,11 +1072,17 @@ class _HomeState extends State<Home> {
   @override
   void initState() {
     super.initState();
-    if (!api.demo) unawaited(alerts.restore());
+    final notifications = api.demo ? Future<void>.value() : alerts.restore();
     project = api.initialProject;
     projects = api.tokenProjects ?? [];
     if (project != null) title = projects.first['specification']['title'];
-    initializeSharing();
+    final startup = initializeSharing();
+    if (widget.automaticGuides) {
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        await Future.wait([startup, notifications]);
+        if (mounted) await onboard();
+      });
+    }
     timer = Timer.periodic(const Duration(seconds: 45), (_) {
       if (!loading && !busy && ModalRoute.of(context)?.isCurrent == true) {
         if (tab != 3 ||
@@ -1166,6 +1224,12 @@ class _HomeState extends State<Home> {
         workspaceUpdated = DateTime.now();
         dashboardReady = errors.every((e) => e.startsWith('Public IPs •'));
       });
+      if (widget.automaticGuides &&
+          !api.demo &&
+          (jobs.isNotEmpty || queue.isNotEmpty) &&
+          guideBook.state(Guide.launch).isEmpty) {
+        unawaited(guideBook.markExperienced(Guide.launch));
+      }
       await resumeSharing();
     }
   }
@@ -1408,6 +1472,7 @@ class _HomeState extends State<Home> {
         ),
       );
   Future<void> startApp({
+    bool guided = false,
     String? application,
     String? folder,
     String? file,
@@ -1418,20 +1483,57 @@ class _HomeState extends State<Home> {
     final pick = !openWith && (tab == 3 || globalJobs);
     final destination = pick ? await chooseDestination() : null;
     if (!mounted || (pick && destination == null)) return;
-    final selected = destination == null ? project : destination.id;
-    final name = destination?.name ?? title;
+    var selected = destination == null ? project : destination.id;
+    var name = destination?.name ?? title;
+    final owner = api.user;
     final id = await Navigator.push<String>(
       context,
       MaterialPageRoute(
-        builder: (_) => Launch(
-          api,
-          selected,
-          name,
-          initialApp: application,
-          openWith: openWith,
-          archiveFormat: archiveFormat,
-          initialFolder: folder,
-          initialFile: file,
+        builder: (_) => StatefulBuilder(
+          builder: (c, rebuild) {
+            final spaces = accountSpaces;
+            return Launch(
+              api,
+              selected,
+              name,
+              key: ValueKey(selected),
+              initialApp: application,
+              guided: guided,
+              openWith: openWith,
+              archiveFormat: archiveFormat,
+              initialFolder: folder,
+              initialFile: file,
+              changeWorkspace:
+                  spaces.length < 2 ||
+                      file != null ||
+                      folder != null ||
+                      openWith ||
+                      application != null
+                  ? null
+                  : () async {
+                      final choice = await _workspacePicker(
+                        c,
+                        spaces,
+                        selected ?? personalId,
+                        'Where should it run?',
+                      );
+                      if (!mounted ||
+                          !c.mounted ||
+                          choice == null ||
+                          choice == (selected ?? personalId) ||
+                          api.closed ||
+                          api.user != owner ||
+                          !accountSpaces.containsKey(choice)) {
+                        return;
+                      }
+                      rebuild(() {
+                        selected = choice == personalId ? null : choice;
+                        name = accountSpaces[choice]!;
+                        guided = true;
+                      });
+                    },
+            );
+          },
         ),
       ),
     );
@@ -1485,34 +1587,37 @@ class _HomeState extends State<Home> {
         if (!wide) Navigator.pop(context);
       }
 
-      Widget navItem(int n) => ListTile(
-        dense: true,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-        selected: hub == null && tab == n,
-        selectedTileColor: selectionTint,
-        selectedColor: blue,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 12),
-        horizontalTitleGap: 8,
-        minLeadingWidth: 20,
-        leading: Icon(
-          icons[n],
-          size: 18,
-          color: hub == null && tab == n ? blue : muted,
-        ),
-        title: Text(
-          tabs[n],
-          style: TextStyle(
-            fontSize: 14,
-            color: hub == null && tab == n ? blue : ink,
-            fontWeight: hub == null && tab == n
-                ? FontWeight.w600
-                : FontWeight.w400,
+      Widget navItem(int n) => GuideAnchor(
+        tabs[n],
+        ListTile(
+          dense: true,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+          selected: hub == null && tab == n,
+          selectedTileColor: selectionTint,
+          selectedColor: blue,
+          contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+          horizontalTitleGap: 8,
+          minLeadingWidth: 20,
+          leading: Icon(
+            icons[n],
+            size: 18,
+            color: hub == null && tab == n ? blue : muted,
           ),
+          title: Text(
+            tabs[n],
+            style: TextStyle(
+              fontSize: 14,
+              color: hub == null && tab == n ? blue : ink,
+              fontWeight: hub == null && tab == n
+                  ? FontWeight.w600
+                  : FontWeight.w400,
+            ),
+          ),
+          onTap: () {
+            closeMenu();
+            navigate(n);
+          },
         ),
-        onTap: () {
-          closeMenu();
-          navigate(n);
-        },
       );
       Widget spacePicker() => Tooltip(
         message: 'Switch workspace',
@@ -1566,6 +1671,8 @@ class _HomeState extends State<Home> {
                               ),
                             ),
                           ),
+                          if (c.maxWidth < 480 && hub == null)
+                            guideButton(close: closeMenu),
                           IconButton(
                             tooltip: 'Quick find',
                             icon: const Icon(Icons.search),
@@ -1606,11 +1713,12 @@ class _HomeState extends State<Home> {
                     spacePicker(),
                     for (final n in [0, 1, 5, if (project != null) 2, 4])
                       navItem(n),
+                    if (c.maxHeight < 670) ...hubItems(closeMenu),
                   ],
                 ),
               ),
               const Divider(height: 1),
-              ...hubItems(closeMenu),
+              if (c.maxHeight >= 670) ...hubItems(closeMenu),
             ],
           ),
         ),
@@ -1674,6 +1782,7 @@ class _HomeState extends State<Home> {
           child: Focus(
             autofocus: true,
             child: Scaffold(
+              key: guideScaffold,
               bottomNavigationBar:
                   wide || MediaQuery.sizeOf(context).height < 560
                   ? null
@@ -1850,6 +1959,7 @@ class _HomeState extends State<Home> {
                                                 Icons.vertical_split_outlined,
                                               ),
                                             ),
+                                          if (c.maxWidth >= 480) guideButton(),
                                           IconButton(
                                             tooltip: shortcut
                                                 ? 'Refresh  ⌘R'

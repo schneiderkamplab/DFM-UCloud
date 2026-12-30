@@ -1,7 +1,7 @@
 part of 'main.dart';
 
 extension _HomeChat on _HomeState {
-  void openChat({String? draft, SharingChoice? initialAccess}) {
+  void openChat({int? tourStart, String? draft, SharingChoice? initialAccess}) {
     if (panelBusy) return;
     Navigator.push<void>(
       context,
@@ -15,6 +15,8 @@ extension _HomeChat on _HomeState {
           project ?? personalId,
           agent,
           submitted,
+          tourStart: tourStart,
+          book: widget.automaticGuides || tourStart != null ? guideBook : null,
           device: api.demo ? null : alerts,
           initialAccess: initialAccess,
           draft: draft,
@@ -56,6 +58,8 @@ class AssistantChat extends StatefulWidget {
   final VoidCallback? workspaceChat;
   final String? draft;
   final SharingChoice? initialAccess;
+  final int? tourStart;
+  final GuideBook? book;
   final DeviceAlerts? device;
   final Future<ChatProfile?> Function(String) loadProfile;
   final Cloud api;
@@ -69,6 +73,8 @@ class AssistantChat extends StatefulWidget {
     this.current,
     this.server,
     this.submitted, {
+    this.tourStart,
+    this.book,
     this.loadProfile = ChatProfile.load,
     this.device,
     this.workspaceChat,
@@ -548,6 +554,7 @@ class _AssistantChatState extends State<AssistantChat> {
       });
     }
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && widget.tourStart != null) showTour();
       if (mounted && scroll.hasClients) {
         scroll.jumpTo(scroll.position.maxScrollExtent);
       }
@@ -900,6 +907,12 @@ class _AssistantChatState extends State<AssistantChat> {
                       ),
               ),
         actions: [
+          if (wide)
+            IconButton(
+              icon: const Icon(Icons.help_outline),
+              tooltip: 'Assistant tour',
+              onPressed: loading ? null : showTour,
+            ),
           if (widget.workspaceChat != null)
             IconButton(
               tooltip: 'Workspace chat',
@@ -934,6 +947,12 @@ class _AssistantChatState extends State<AssistantChat> {
     );
   }
 
+  void showTour() => spotlight(
+    context,
+    widget.book ?? GuideBook(widget.api.user),
+    Guide.assistant,
+    from: widget.tourStart,
+  );
   Widget conversation() {
     final v = profile, p = access;
     return SafeArea(
@@ -951,6 +970,21 @@ class _AssistantChatState extends State<AssistantChat> {
                     if (loading)
                       const LinearProgressIndicator()
                     else ...[
+                      if (v == null &&
+                          widget.book != null &&
+                          !widget.api.demo &&
+                          widget.tourStart == null)
+                        GuideTip(widget.book!, Guide.model, () async {
+                          if (await walkThrough(
+                                    context,
+                                    widget.book!,
+                                    Guide.model,
+                                  ) !=
+                                  null &&
+                              mounted) {
+                            await settings();
+                          }
+                        }),
                       if (v != null && p != null)
                         ListTile(
                           contentPadding: EdgeInsets.zero,

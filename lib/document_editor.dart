@@ -200,12 +200,13 @@ class _DocumentEditorState extends State<_DocumentEditor> {
     if (busy) return;
     String dest = widget.path;
     if (copy) {
-      final name = await _input(context, 'Save a copy', 'New filename');
+      final name = await _input(
+        context,
+        'Save a copy',
+        'New filename',
+        validate: (v) => _fileNameError(v, previous: dest.split('/').last),
+      );
       if (!mounted || name == null) return;
-      if (!_validName(name) || name == dest.split('/').last) {
-        notice(context, 'Choose a different valid filename.');
-        return;
-      }
       dest = dest.substring(0, dest.lastIndexOf('/') + 1) + name;
     }
     if (!await confirm(

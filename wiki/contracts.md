@@ -5,6 +5,10 @@ description: Source references and protocol boundaries.
 ---
 # Integration notes
 
+## Interactive renewals
+
+For the [renewal wizard](guides.md#prepare-a-renewal), match approved outgoing applications by workspace and application ID. In wallet allocation groups, use each allocation’s `grantedIn` to identify its originating application. Keep separate periods selectable even within one provider and product. Convert with the category accounting scale. Aggregate only selected amounts when preparing the form. Workspace quota is context and can include unrelated awards. Distinguish previous requests from linked credits and require opt-in for unlinked amounts. The interactive date choice is independent of the assistant’s automatic expiry checks. Opening a draft does not submit a request.
+
 ## Local 3.1.0 review
 
 The [ordinary-user ledger](../REVIEW-3.1.md) uses upstream 490faeb63f. Fixture evidence covers local behavior only. Read-only retries must never resubmit a grant revision, job or provider prompt. Leave-share uses the same removal contract as upstream core2 ShareReject. Re-read the approved share and match the recipient, owner, source, target and active workspace first. Individual trash deletion requires a drive trash marker and a fresh check of the reviewed item and write access. These checks cannot eliminate changes between read and write.

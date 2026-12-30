@@ -2,13 +2,14 @@ part of 'main.dart';
 
 class _FolderBrowser extends StatefulWidget {
   final Configuration config;
-  final bool pickFile, transfer, storageOnly, showMembers;
+  final bool pickFile, transfer, storageOnly, showMembers, guided;
   final String? sourceProvider;
   final String initial;
   const _FolderBrowser(
     this.config, {
     this.pickFile = false,
     this.transfer = false,
+    this.guided = false,
     this.sourceProvider,
     this.showMembers = true,
     this.storageOnly = false,
@@ -354,6 +355,7 @@ class _FolderBrowserState extends State<_FolderBrowser> {
               ),
             if (!root &&
                 !widget.transfer &&
+                !widget.guided &&
                 storage?.agent == false &&
                 !config.api.demo)
               PopupMenuButton<String>(
@@ -389,7 +391,13 @@ class _FolderBrowserState extends State<_FolderBrowser> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
-                              if (widget.transfer)
+                              if (widget.guided)
+                                _FlowHeading(
+                                  1,
+                                  _fileSteps,
+                                  'From ${config.workspace} · Switch workspaces below and choose a writable folder. Permissions will be checked before review.',
+                                )
+                              else if (widget.transfer)
                                 Text(
                                   'Transfer from · ${config.workspace}',
                                   style: strong,

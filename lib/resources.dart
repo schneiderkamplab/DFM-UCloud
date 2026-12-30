@@ -64,6 +64,16 @@ extension _Resources on _HomeState {
                 _action('Check credited allocations', Icons.date_range, () {
                   if (mounted && project == scope) showPeriods(grant: v['id']);
                 }),
+              if (v['id'] is String &&
+                  state == 'APPROVED' &&
+                  _grantInScope(v, scope, api.user) &&
+                  (scope == null || canManageMembers))
+                _action('Renew this application', Icons.event_repeat, () {
+                  Navigator.pop(context);
+                  if (mounted && project == scope) {
+                    startRenewal(scope, applicationId: v['id']);
+                  }
+                }),
               _action('Ask Assistant', Icons.chat_outlined, () {
                 Navigator.pop(context);
                 openChat(

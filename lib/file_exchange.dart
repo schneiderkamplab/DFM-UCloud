@@ -101,6 +101,7 @@ Future<String?> _pickStorageFile(
   StorageSources source, {
   bool folder = false,
   bool transfer = false,
+  bool guided = false,
   String? sourceProvider,
   bool showMembers = true,
 }) => Navigator.push<String>(
@@ -117,6 +118,7 @@ Future<String?> _pickStorageFile(
       ),
       pickFile: !folder,
       transfer: transfer,
+      guided: guided,
       sourceProvider: sourceProvider,
       showMembers: showMembers,
       storageOnly: true,

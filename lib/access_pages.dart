@@ -61,6 +61,7 @@ extension _AccessPages on _HomeState {
           key: ValueKey(pane),
           pane: pane,
           onTransfer: transferKey,
+          missingKeyHelp: widget.automaticGuides ? tip(Guide.ssh) : null,
         );
       case 1:
         return accessPages[1] == 0 ? _Tokens(this) : deviceTokens();

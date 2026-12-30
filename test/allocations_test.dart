@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ucloud_app/allocation.dart';
@@ -68,14 +69,16 @@ class _Fixture extends Preview {
     if (path.startsWith('grants/')) {
       scopes.add(project);
       if (path == 'grants/v2/retrieveGrantGivers') {
-        expect(
-          body,
-          applying
-              ? {'type': 'NewProject', 'title': 'Fieldwork'}
-              : project == null
-              ? {'type': 'PersonalWorkspace'}
-              : {'type': 'ExistingProject', 'id': project},
-        );
+        // Fixture callbacks can run while the native binding is pumping.
+        // Validate the request without starting a second guarded test API.
+        final expected = applying
+            ? {'type': 'NewProject', 'title': 'Fieldwork'}
+            : project == null
+            ? {'type': 'PersonalWorkspace'}
+            : {'type': 'ExistingProject', 'id': project};
+        if (!mapEquals<String, dynamic>(body, expected)) {
+          throw StateError('Unexpected fixture recipient');
+        }
         if (multiple) {
           final response = await super.request(
             path,
@@ -111,7 +114,66 @@ class _Fixture extends Preview {
   }
 }
 
+void registerGuidedGrant({bool native = false}) {
+  testWidgets(
+    'Guided application validates amounts and keeps answers through Back',
+    (t) async {
+      final api = _Fixture()..multiple = true;
+      await _start(t, api, project: 'nlp');
+      await _tap(t, 'Guided application');
+      await _tap(t, 'Current workspace');
+      await _tap(t, 'Research computing');
+      await _tap(t, 'Set amounts');
+      final amount = find.byKey(const ValueKey(('amount', 'demo-fund', 1)));
+      await t.enterText(amount, '-1');
+      await _tap(t, 'Answer questions');
+      expect(find.textContaining('Enter a positive amount'), findsOneWidget);
+      await t.enterText(amount, '12');
+      await _tap(t, 'Answer questions');
+      final purpose = find.byKey(const ValueKey(('answer', 'demo-fund', 0)));
+      await t.enterText(purpose, 'Synthetic purpose');
+      await _tap(t, 'Review application');
+      expect(find.text('Required'), findsOneWidget);
+      await _tap(t, 'Back');
+      expect(find.text('12'), findsWidgets);
+      await _tap(t, 'Answer questions');
+      expect(find.text('Synthetic purpose'), findsOneWidget);
+      await t.enterText(
+        find.byKey(const ValueKey(('answer', 'demo-fund', 1))),
+        'Plan',
+      );
+      await _tap(t, 'Review application');
+      await t.waitForControl(find.text('CPU · South · 12 CPU-hours'));
+      expect(find.text('CPU · South · 12 CPU-hours'), findsOneWidget);
+      expect(api.sends, isEmpty);
+      await t.pumpWidget(const SizedBox());
+    },
+    variant: native
+        ? const DefaultTestVariant()
+        : TargetPlatformVariant.all(excluding: {TargetPlatform.fuchsia}),
+  );
+}
+
 void main() {
+  registerGuidedGrant();
+  testWidgets('Guided application uses personal scope for new project', (
+    t,
+  ) async {
+    final api = _Fixture()..applying = true;
+    await _start(t, api);
+    await _tap(t, 'Guided application');
+    await _tap(t, 'New project');
+    await t.enterText(
+      find.widgetWithText(TextFormField, 'Project name'),
+      'Fieldwork',
+    );
+    await _tap(t, 'Continue');
+    expect(find.textContaining('New project · Fieldwork'), findsWidgets);
+    expect(api.scopes, [null]);
+    expect(api.sends, isEmpty);
+    await t.pumpWidget(const SizedBox());
+  });
+
   test(
     'Transfer capacity uses the lower usable balance in recognized byte units',
     () {
@@ -530,8 +592,12 @@ void main() {
   );
 }
 
-Future<void> _tap(WidgetTester t, String label) =>
-    t.tapControl(find.text(label).first);
+Future<void> _tap(WidgetTester t, String label) async {
+  final control = find.text(label);
+  await t.waitForControl(control);
+  await t.tapControl(control.first);
+}
+
 Future<void> _start(WidgetTester t, _Fixture api, {String? project}) async {
   await t.pumpWidget(MaterialApp(home: Home(api, () {})));
   await t.pumpAndSettle();

@@ -84,6 +84,7 @@ class _AccessStart extends StatefulWidget {
     required this.connect,
     required this.institution,
     required this.canResume,
+    required this.onChecked,
   });
   final Future<void> Function({
     PlatformCloud? preview,
@@ -94,6 +95,7 @@ class _AccessStart extends StatefulWidget {
   connect;
   final Widget? institution;
   final bool canResume;
+  final ValueChanged<PlatformCloud> onChecked;
   @override
   State<_AccessStart> createState() => _AccessStartState();
 }
@@ -128,6 +130,7 @@ class _AccessStartState extends State<_AccessStart> {
     if (!mounted) return;
     setState(() => busy = false);
     watchExpiry();
+    widget.onChecked(api);
   }
 
   void watchExpiry() {

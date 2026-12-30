@@ -1,3 +1,6 @@
+import '../guides/catalog.dart';
+import '../guides/progress.dart';
+import '../guides/spotlight.dart';
 import '../sections.dart';
 
 import 'dart:async';
@@ -962,6 +965,15 @@ class _EmbeddedShellState extends State<EmbeddedShell>
                       : 'SSH connection',
                 ),
                 actions: [
+                  IconButton(
+                    tooltip: 'Terminal tour',
+                    icon: const Icon(Icons.help_outline),
+                    onPressed: () => spotlight(
+                      context,
+                      GuideBook(widget.account),
+                      Guide.terminal,
+                    ),
+                  ),
                   if (live)
                     IconButton(
                       tooltip: 'View SSH log',

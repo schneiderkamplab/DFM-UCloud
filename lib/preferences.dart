@@ -73,6 +73,17 @@ extension _Preferences on _HomeState {
           openHub(item);
         },
       ),
+    ListTile(
+      dense: true,
+      horizontalTitleGap: 8,
+      minLeadingWidth: 20,
+      leading: const Icon(Icons.help_outline, size: 19),
+      title: const Text('Help & guides'),
+      onTap: () {
+        close();
+        help();
+      },
+    ),
     const Divider(height: 1),
     ListTile(
       leading: const Icon(Icons.account_circle_outlined),
@@ -117,6 +128,7 @@ extension _Preferences on _HomeState {
                     style: strong.copyWith(fontSize: wide ? 22 : 18),
                   ),
                 ),
+                guideButton(),
                 IconButton(
                   tooltip: 'Return to workspace',
                   onPressed: panelBusy ? null : closeHub,
@@ -142,6 +154,23 @@ extension _Preferences on _HomeState {
             trailing: const Icon(Icons.unfold_more),
             onTap: () => switchWorkspace(() {}, keepHub: true),
           ),
+        if (widget.automaticGuides &&
+            !api.demo &&
+            MediaQuery.sizeOf(context).height > 590)
+          if (access && accessTab == 3 && agent == null)
+            tip(Guide.agent)
+          else if (!access &&
+              settingsTab == 2 &&
+              alerts.ready &&
+              notificationsPage == 1 &&
+              alerts.rules.all.isEmpty)
+            tip(Guide.alerts)
+          else if (!access &&
+              settingsTab == 2 &&
+              notificationsPage == 2 &&
+              !alerts.enabled &&
+              !alerts.busy)
+            tip(Guide.notifications),
         Expanded(
           child: KeyedSubtree(
             key: ValueKey((current, page, access ? project : null)),
@@ -209,6 +238,12 @@ extension _Preferences on _HomeState {
       ),
     ]),
     const StartupSetting(),
+    ListTile(
+      leading: const Icon(Icons.restart_alt),
+      title: const Text('Reset guides'),
+      subtitle: const Text('Restore setup suggestions and tour progress'),
+      onTap: resetGuides,
+    ),
     SettingsSection('Current workspace', [
       SettingDetail('Workspace', title),
       if (project != null && status['myRole'] != null)

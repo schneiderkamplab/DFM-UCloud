@@ -546,6 +546,17 @@ class _JobViewState extends State<JobView> {
         ),
         actions: [
           IconButton(
+            tooltip: 'Job details tour',
+            icon: const Icon(Icons.help_outline),
+            onPressed: () => spotlight(
+              context,
+              GuideBook(widget.api.user),
+              Guide.jobs,
+              lessons: jobDetailLessons,
+              detail: true,
+            ),
+          ),
+          IconButton(
             tooltip: 'Copy job link',
             icon: const Icon(Icons.link),
             onPressed: () =>

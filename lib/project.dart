@@ -296,13 +296,12 @@ extension _ProjectTools on _HomeState {
                   'Image cache limit',
                   'Bytes',
                   initial: '$limit',
+                  validate: (v) => (int.tryParse(v) ?? -1) < 0
+                      ? 'Enter a non-negative whole number.'
+                      : null,
                 );
                 if (next == null || !mounted) return;
-                final value = int.tryParse(next);
-                if (value == null || value < 0) {
-                  notice(context, 'Enter a non-negative whole number.');
-                  return;
-                }
+                final value = int.parse(next);
                 if (await reviewed(
                   'Update image cache limit',
                   '$limit → $value bytes',
