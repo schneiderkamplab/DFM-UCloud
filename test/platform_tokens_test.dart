@@ -162,6 +162,8 @@ void main() {
   test(
     'Mimir and DFM route independently, with no fallback or refresh',
     () async {
+      // HTTP-only fixture. Stream behavior is covered in events_test.
+      SharedPreferences.setMockInitialValues({'workspace.refreshSeconds': 0});
       final transport = _Transport();
       await HttpOverrides.runZoned(() async {
         final api = PlatformCloud();
@@ -252,6 +254,8 @@ void main() {
       addTearDown(() => messenger.setMockMethodCallHandler(loginChannel, null));
       await t.binding.setSurfaceSize(const Size(1240, 880));
       addTearDown(() => t.binding.setSurfaceSize(null));
+      // HTTP-only fixture. Stream behavior is covered in events_test.
+      SharedPreferences.setMockInitialValues({'workspace.refreshSeconds': 0});
       final transport = _Transport();
       await HttpOverrides.runZoned(() async {
         Future<void> tap(String caption) async {
@@ -415,6 +419,8 @@ void main() {
       addTearDown(t.view.reset);
       final initial = PlatformCloud();
       addTearDown(initial.close);
+      // HTTP-only fixture. Stream behavior is covered in events_test.
+      SharedPreferences.setMockInitialValues({'workspace.refreshSeconds': 0});
       final transport = _Transport();
       await HttpOverrides.runZoned(() async {
         await t.pumpWidget(
@@ -458,6 +464,8 @@ void main() {
   testWidgets(
     'login offers verified access directly and preserves unverified credentials',
     (t) async {
+      // HTTP-only fixture. Stream behavior is covered in events_test.
+      SharedPreferences.setMockInitialValues({'workspace.refreshSeconds': 0});
       final transport = _Transport();
       final messenger = t.binding.defaultBinaryMessenger;
       final saved = [fixture(42), fixture(99)];
