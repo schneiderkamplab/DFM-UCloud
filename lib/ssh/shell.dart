@@ -5,7 +5,10 @@ import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
 
-import '../apple_transport.dart';
+import '../cloud.dart' show Problem;
+import 'key_files.dart';
+import 'key_qr.dart' show reviewKey;
+import 'key_import.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -114,7 +117,7 @@ class _EmbeddedShellState extends State<EmbeddedShell>
   double zoom = 1;
   Timer? zoomTimer;
   String get host => 'ssh.pin.$hostId';
-  String get identity => 'ssh.identity.$hostId';
+  late final identity = HostIdentity(hostId.toString());
 
   @override
   void initState() {
@@ -126,7 +129,7 @@ class _EmbeddedShellState extends State<EmbeddedShell>
   Future<void> load() async {
     try {
       deviceKeys = await ring.list();
-      final saved = await sshStore.containsKey(key: identity);
+      final saved = await identity.exists();
       final grid = await sshStore.read(key: 'ssh.grid');
       final login = await sshStore.read(key: loginPreference);
       final scale = double.tryParse(await sshStore.read(key: 'ssh.zoom') ?? '');
@@ -283,7 +286,7 @@ class _EmbeddedShellState extends State<EmbeddedShell>
     );
     if (yes != true || !mounted) return;
     try {
-      await sshStore.delete(key: identity);
+      await identity.forget();
       await sshStore.delete(key: loginPreference);
       await sshStore.delete(key: host);
       if (mounted) {
@@ -395,7 +398,7 @@ class _EmbeddedShellState extends State<EmbeddedShell>
           pem = selected != null
               ? await ring.read(selected!)
               : stored
-              ? await sshStore.read(key: identity)
+              ? await identity.read()
               : keyText.text.trim();
           if (!mounted) return;
           if (pem == null || pem.isEmpty) {
@@ -403,10 +406,26 @@ class _EmbeddedShellState extends State<EmbeddedShell>
             return finish('Enter a private key.', false);
           }
           try {
-            keys = ShellIdentity(
-              pem,
-              selected != null || secret.text.isEmpty ? null : secret.text,
-            );
+            // Older versions could remember a still-encrypted pasted key.
+            if (selected == null && stored && needsUnlock(pem)) {
+              final imported = await readIdentity(context, pem);
+              if (!mounted) return;
+              if (imported == null) {
+                return finish('Key import canceled.', false);
+              }
+              if (!await reviewKey(
+                context,
+                'Update saved key?',
+                'Store the unlocked copy for this address in device secure storage so future connections need no passphrase.',
+                'Save key',
+              )) {
+                return finish('Key import canceled.', false);
+              }
+              if (!mounted || !widget.current()) return;
+              await identity.save(imported);
+              pem = imported;
+            }
+            keys = ShellIdentity(pem, null);
           } catch (_) {
             log.add(SshEvent.invalidKey);
             return finish(
@@ -560,7 +579,7 @@ class _EmbeddedShellState extends State<EmbeddedShell>
 
   Future<void> save(String pem) async {
     try {
-      await sshStore.write(key: identity, value: pem);
+      await identity.save(pem);
       if (mounted) setState(() => stored = true);
     } catch (_) {
       if (mounted) {
@@ -779,12 +798,23 @@ class _EmbeddedShellState extends State<EmbeddedShell>
                     : 'Key pasted · Replace',
               ),
               onPressed: () async {
-                final data = await Clipboard.getData(Clipboard.kTextPlain);
-                if (mounted) {
+                try {
+                  final data = await Clipboard.getData(Clipboard.kTextPlain);
+                  if (!mounted || data?.text == null) return;
+                  final imported = await readIdentity(context, data!.text!);
+                  if (!mounted || imported == null) return;
                   setState(() {
-                    keyText.text = data?.text ?? '';
+                    keyText.text = imported;
                     credentialHint = null;
                   });
+                } catch (e) {
+                  if (mounted) {
+                    setState(
+                      () => credentialHint = e is Problem
+                          ? e.text
+                          : 'Could not import the private key.',
+                    );
+                  }
                 }
               },
             ),
@@ -797,14 +827,10 @@ class _EmbeddedShellState extends State<EmbeddedShell>
           ],
           if (useKey && stored && selected == null)
             const Text('Using the saved key for this address.'),
-          if (useKey && (appleTransport || selected != null))
-            const Text(
-              'Use an unencrypted OpenSSH RSA-4096, OpenSSH Ed25519 or ECDSA PEM key. For passphrase-protected keys, choose an external SSH app.',
-            )
-          else
+          if (!useKey)
             TextField(
               controller: secret,
-              focusNode: useKey ? null : credentialFocus,
+              focusNode: credentialFocus,
               onChanged: (_) {
                 if (credentialHint != null) {
                   setState(() => credentialHint = null);
@@ -813,11 +839,7 @@ class _EmbeddedShellState extends State<EmbeddedShell>
               obscureText: true,
               autocorrect: false,
               enableSuggestions: false,
-              decoration: InputDecoration(
-                labelText: useKey
-                    ? 'Key passphrase (if encrypted)'
-                    : 'SSH password',
-              ),
+              decoration: InputDecoration(labelText: 'SSH password'),
             ),
           if (useKey && widget.manageKeys != null)
             TextButton.icon(

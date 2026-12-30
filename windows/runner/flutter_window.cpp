@@ -5,6 +5,8 @@
 
 #include "flutter/generated_plugin_registrant.h"
 
+void InstallSshKeys(flutter::BinaryMessenger* messenger);
+
 FlutterWindow::FlutterWindow(const flutter::DartProject& project)
     : project_(project) {}
 
@@ -27,6 +29,7 @@ bool FlutterWindow::OnCreate() {
   }
   RegisterPlugins(flutter_controller_->engine());
   InstallLogin(flutter_controller_->engine()->messenger(), GetHandle());
+  InstallSshKeys(flutter_controller_->engine()->messenger());
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {

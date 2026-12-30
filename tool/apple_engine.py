@@ -50,6 +50,15 @@ def text_sections(binary):
 
 def audit_binary(binary, *, debug_kernel=False):
     data = binary.read_bytes()
+    # OpenSSH's wire label "bcrypt" also appears in safe parsers. Look for
+    # implementation markers that survive symbol stripping, including the
+    # first four Blowfish S-box words in either machine byte order.
+    words = (0xd1310ba6, 0x98dfb5ac, 0x2ffd72db, 0xd01adfb7)
+    if any(marker in data for marker in (
+            b'OxychromaticBlowfishSwatDynamite', b'OrpheanBeholderScryDoubt',
+            b'bcrypt_pbkdf', b'Blowfish_encipher', b'Blowfish_expandstate',
+            struct.pack('<4I', *words), struct.pack('>4I', *words))):
+        raise ValueError(f'Bundled bcrypt or Blowfish implementation in {binary}')
     # JIT kernels retain Dart library source comments mentioning BoringSSL.
     # This exception never applies to a distributed release executable.
     if b'boringssl/src/' in data or (b'BoringSSL' in data and not debug_kernel):
@@ -59,7 +68,7 @@ def audit_binary(binary, *, debug_kernel=False):
         raise ValueError(f'Unexpected bundled SSH or crypto library in {binary}')
     symbols = subprocess.check_output(['xcrun', 'nm', '-j', str(binary)],
                                       text=True, stderr=subprocess.DEVNULL)
-    if re.search(r'^_+(?:SSL_|OPENSSL_|BORINGSSL_|EVP_|AES_|CRYPTO_|X509_|ChaCha20)',
+    if re.search(r'^_+(?:SSL_|OPENSSL_|BORINGSSL_|EVP_|AES_|CRYPTO_|X509_|ChaCha20|bcrypt_|Blowfish_|blf_|BF_)',
                  symbols, re.MULTILINE):
         raise ValueError(f'Bundled crypto implementation in {binary}')
 

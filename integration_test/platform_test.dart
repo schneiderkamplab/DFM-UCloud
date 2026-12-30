@@ -1,8 +1,14 @@
+import 'dart:io';
+
+import 'package:dartssh2/dartssh2.dart';
+import 'package:ucloud_app/ssh/key_import.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:ucloud_app/main.dart';
+import 'package:ucloud_app/cloud.dart' show Problem;
 import 'package:ucloud_app/ssh/identities.dart';
+import 'package:ucloud_app/ssh/key_backup.dart';
 import 'package:ucloud_app/ssh/portable_keys.dart';
 import 'package:ucloud_app/ssh/transfer.dart';
 import 'package:ucloud_app/credential_store.dart';
@@ -22,7 +28,38 @@ void main() {
     test(
       'Transfer and save a disposable SSH identity on this platform',
       () async {
-        final pem = await generatePortableKey();
+        final original = await generatePortableKey();
+        final pair =
+            SSHKeyPair.fromPem(original).single as OpenSSHEd25519KeyPair;
+        const phrase = 'disposable fixture only';
+        final encrypted = pair.toPem(passphrase: phrase, rounds: 2);
+        if (Platform.isIOS) {
+          var prompted = false;
+          await expectLater(
+            importIdentity(encrypted, () async {
+              prompted = true;
+              return phrase;
+            }),
+            throwsA(
+              isA<Problem>().having(
+                (e) => e.text,
+                'guidance',
+                protectedKeyTransfer,
+              ),
+            ),
+          );
+          expect(prompted, isFalse);
+        }
+        final pem = (await importIdentity(
+          Platform.isIOS ? original : encrypted,
+          () async => phrase,
+        ))!;
+        expect(needsUnlock(pem), isFalse);
+        expect(
+          (await DeviceKey.inspect(pem)).public ==
+              (await DeviceKey.inspect(original)).public,
+          isTrue,
+        );
         final receiver = await TransferReceiver.create();
         final ring = KeyRing(
           'transfer-fixture-${DateTime.now().microsecondsSinceEpoch}',
@@ -32,7 +69,11 @@ void main() {
           final sealed = await sealTransfer(pem, await receiver.pairing());
           final opened = await receiver.open(sealed);
           expect(opened == pem, isTrue);
-          await ring.put(key, opened);
+          final backup = await encryptKeyBackup(opened, phrase);
+          expect(backup.contains(pem), isFalse);
+          final restored = await decryptKeyBackup(backup, phrase);
+          expect(restored == opened, isTrue);
+          await ring.put(key, restored);
           expect(
             (await ring.list()).single.fingerprint == key.fingerprint,
             isTrue,
@@ -72,7 +113,7 @@ void main() {
   testWidgets('Token form, validation, cancellation and offline dashboard', (
     t,
   ) async {
-    await t.pumpWidget(const UCloud());
+    await t.pumpWidget(const UCloud(home: Entry()));
     await t.pumpAndSettle();
     Future<void> tap(String caption) async {
       final label = find.text(caption);

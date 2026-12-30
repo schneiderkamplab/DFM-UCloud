@@ -11,6 +11,10 @@ import '../sections.dart';
 import 'portable_keys.dart';
 import 'identities.dart';
 import 'key_qr.dart';
+import '../device_auth.dart';
+import 'key_backup.dart';
+import 'key_files.dart';
+import 'key_import.dart';
 
 part 'registrations.dart';
 
@@ -25,11 +29,13 @@ class KeyManager extends StatefulWidget {
     this.project,
     this.workspace, {
     this.pane,
+    this.authenticate = authenticateKeyCopy,
     this.onTransfer,
     this.selectedFingerprint,
     super.key,
   });
   final KeyPane? pane;
+  final DeviceAuthentication authenticate;
   final String? selectedFingerprint;
   final void Function(String? fingerprint)? onTransfer;
   final Cloud api;
@@ -81,29 +87,38 @@ class _KeyManagerState extends State<KeyManager> {
     if (Platform.isMacOS) return keyOperation('chooseKey');
     final file = await openFile(confirmButtonText: 'Select SSH key');
     if (file == null) return null;
-    if (await file.length() > 16384) {
-      throw Problem('Choose a private key of at most 16 KiB.');
+    if (await file.length() > maxBackupBytes) {
+      throw Problem('Choose a key or encrypted backup of at most 24 KiB.');
     }
     return file.readAsString();
   }
 
   Future<void> add(Future<String?> source, {bool send = false}) async {
-    final pem = (await source)?.trim();
+    var pem = (await source)?.trim();
     if (pem == null || !mounted) return;
+    if (pem.startsWith(backupPrefix)) {
+      final passphrase = await askPassphrase(context, restore: true);
+      if (passphrase == null || !mounted) return;
+      pem = await decryptKeyBackup(pem, passphrase);
+      if (!mounted) return;
+    } else {
+      pem = await readIdentity(context, pem);
+      if (pem == null || !active) return;
+    }
     final key = await DeviceKey.inspect(pem);
     if (!mounted) return;
-    if (send) return sendKey(context, pem, key);
+    if (send) return sendKey(context, key, () => authorized(key, file: pem));
     if (keys.any((k) => k.public == key.public)) {
       throw Problem('This key is already saved.');
     }
     if (await reviewKey(
       context,
-      'Save on this device?',
-      'For $account on this device. Compare imported fingerprints with the source. Registration is a separate step.\n\n${key.fingerprint}',
+      'Save key pair on this device?',
+      'For $account. The private key stays in secure storage. Its matching public key can be registered separately. Check the fingerprint before saving.\n\n${key.fingerprint}',
       'Save key',
     )) {
       await ring.put(key, pem);
-      status = 'Key saved on this device. Check registration under SSH keys.';
+      status = 'Key pair saved on this device.';
     }
   }
 
@@ -172,24 +187,49 @@ class _KeyManagerState extends State<KeyManager> {
               : 'Not registered on UCloud',
         ),
         fingerprintRow(key.fingerprint),
+        const Divider(),
+        Text('Public key', style: Theme.of(context).textTheme.titleSmall),
+        const Text('Share this part to authorize SSH access.'),
         Wrap(
           spacing: 8,
           runSpacing: 6,
           children: [
-            if (!known)
+            copyPublic(key.public),
+            if (!known && remote != null)
               OutlinedButton(
                 onPressed: busy ? null : () => run(() => register(key)),
                 child: const Text('Register on UCloud'),
               ),
-            OutlinedButton(
+            if (remote == null)
+              OutlinedButton(
+                onPressed: busy ? null : () => run(readCloud),
+                child: const Text('Check registration'),
+              ),
+          ],
+        ),
+        const Divider(),
+        Text('Private key', style: Theme.of(context).textTheme.titleSmall),
+        const Text(
+          'Stored on this device. Sending or exporting requires device verification.',
+        ),
+        Wrap(
+          spacing: 8,
+          runSpacing: 6,
+          children: [
+            OutlinedButton.icon(
+              icon: const Icon(Icons.devices, size: 16),
               onPressed: busy
                   ? null
                   : () => widget.onTransfer != null
                         ? widget.onTransfer!(key.fingerprint)
                         : sendSaved(key),
-              child: const Text('Send key'),
+              label: const Text('Send key'),
             ),
-            copyPublic(key.public),
+            OutlinedButton.icon(
+              icon: const Icon(Icons.lock_outline, size: 16),
+              onPressed: busy ? null : () => run(() => exportKey(key)),
+              label: const Text('Export private key'),
+            ),
           ],
         ),
       ],
@@ -204,7 +244,51 @@ class _KeyManagerState extends State<KeyManager> {
     );
   }
 
-  void sendSaved(DeviceKey key) => run(() => add(ring.read(key), send: true));
+  bool get active =>
+      mounted && widget.api.user == account && !widget.api.closed;
+
+  Future<String?> authorized(
+    DeviceKey key, {
+    String? file,
+    bool export = false,
+  }) async {
+    if (!active) return null;
+    final ok = await widget.authenticate(
+      export
+          ? 'Export an encrypted backup of this SSH private key'
+          : 'Send this SSH private key to the paired device',
+    );
+    if (!active || !ok) return null;
+    final pem = file ?? await ring.read(key);
+    if (pem == null || (await DeviceKey.inspect(pem)).public != key.public) {
+      throw Problem(
+        'The selected key is unavailable. Refresh your saved keys.',
+      );
+    }
+    return active ? pem : null;
+  }
+
+  Future<void> exportKey(DeviceKey key) async {
+    final passphrase = await askPassphrase(
+      context,
+      restore: false,
+      fingerprint: key.fingerprint,
+    );
+    if (passphrase == null || !active) return;
+    final pem = await authorized(key, export: true);
+    if (pem == null) return;
+    try {
+      final encrypted = await encryptKeyBackup(pem, passphrase);
+      if (mounted && active) status = await saveKeyBackup(context, encrypted);
+    } catch (_) {
+      throw Problem(
+        'Could not export the encrypted backup. Check file access and try again.',
+      );
+    }
+  }
+
+  void sendSaved(DeviceKey key) =>
+      run(() => sendKey(context, key, () => authorized(key)));
   void receive() => run(() => add(receiveKey(context)));
 
   List<Widget> transfer() {
@@ -280,11 +364,15 @@ class _KeyManagerState extends State<KeyManager> {
                     if (status != null) SettingNotice(status!),
                     if (pane == KeyPane.cloud) ...[
                       SettingDetail('Public keys', account),
+                      const Text(
+                        'UCloud only receives public keys. Revoking a registration leaves the key pair on your device.',
+                      ),
+                      const SizedBox(height: 12),
                       ...cloudKeys(),
                     ] else if (pane == KeyPane.local) ...[
                       SettingDetail(
-                        'Private keys on this device',
-                        '${keys.length}',
+                        'Key pairs on this device',
+                        localKnown ? '${keys.length}' : '—',
                       ),
                       for (final key in keys) localKey(key),
                       OutlinedButton.icon(
@@ -298,9 +386,14 @@ class _KeyManagerState extends State<KeyManager> {
                       ),
                       const SizedBox(height: 12),
                       SettingsSection('Add a key', [
-                        const Text(
-                          'Generate a device key or import an unencrypted OpenSSH RSA-4096, OpenSSH Ed25519 or ECDSA PEM private key.',
-                        ),
+                        if (Platform.isIOS)
+                          const Text(
+                            'Import a PEM key or an unencrypted OpenSSH key. $protectedKeyTransfer',
+                          )
+                        else
+                          const Text(
+                            'Generate a pair, restore a .ucssh backup or import an OpenSSH or PEM key (RSA-4096, Ed25519 or ECDSA). Protected keys ask for their passphrase only during import. The public key is derived automatically.',
+                          ),
                         const SizedBox(height: 12),
                         FilledButton.icon(
                           icon: const Icon(Icons.key),
@@ -315,15 +408,13 @@ class _KeyManagerState extends State<KeyManager> {
                                 ),
                           label: const Text('Generate device key'),
                         ),
-                        if (desktop) ...[
-                          OutlinedButton(
-                            onPressed: busy
-                                ? null
-                                : () => run(() => add(chooseFile())),
-                            child: const Text('Import key file'),
-                          ),
-                        ],
-                        TextButton(
+                        OutlinedButton(
+                          onPressed: busy
+                              ? null
+                              : () => run(() => add(chooseFile())),
+                          child: const Text('Import key or backup'),
+                        ),
+                        OutlinedButton(
                           onPressed: busy
                               ? null
                               : () => run(

@@ -29,7 +29,7 @@ class MainFlutterWindow: NSWindow {
     native.setMethodCallHandler { call, result in
       if call.method == "chooseKey" {
         let picker = NSOpenPanel()
-        picker.message = "Select an unencrypted OpenSSH RSA-4096, OpenSSH Ed25519 or ECDSA PEM private key."
+        picker.message = "Select a private key or an encrypted UCloud key backup."
         picker.showsHiddenFiles = true
         picker.allowsMultipleSelection = false
         picker.begin { response in
@@ -37,7 +37,7 @@ class MainFlutterWindow: NSWindow {
           guard (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true,
                 let file = try? FileHandle(forReadingFrom: url) else { result(""); return }
           defer { try? file.close() }
-          guard let bytes = try? file.read(upToCount: 16385), bytes.count <= 16384,
+          guard let bytes = try? file.read(upToCount: 24577), bytes.count <= 24576,
                 let text = String(data: bytes, encoding: .utf8) else { result(""); return }
           result(text)
         }

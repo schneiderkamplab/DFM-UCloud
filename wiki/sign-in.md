@@ -7,6 +7,10 @@ description: Browser registration request, native login implementations and veri
 
 Use **Sign in to UCloud**. Check the displayed host before continuing through WAYF, institutional SSO and any required verification. Complete the institution's own challenge. Confirm the UCloud identity in the app. Cancel if the account is wrong. The app does not solicit passwords or codes in Flutter. An embedded view may be rejected by an identity provider. Respect that decision and use the portal until a supported browser route is available.
 
+## Startup lock
+
+**Settings → Account → Device security → Require authentication at startup** defaults to on for all accounts on the device. Changing it requires device verification. On a fresh launch UCloud waits for verification before restoring accounts or starting MCP. Returning from the background does not trigger a new prompt. Canceling leaves the app locked. Choose **Unlock UCloud** to retry. If verification is unavailable, configure device authentication first. Linux requires the packaged polkit policy and a working authentication agent. Prefer the Debian package. For the tarball run `sudo install -Dm644 data/dk.sdu.ucloud.policy /usr/share/polkit-1/actions/dk.sdu.ucloud.policy` from its extracted directory before first launch. Sending or exporting a private key still requires verification even if the startup lock is off.
+
 ## Native sign-in
 
 | Platform | Login window | Deployment considerations |

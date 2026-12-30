@@ -261,7 +261,7 @@ void main() {
           await t.pumpAndSettle();
         }
 
-        await t.pumpWidget(const UCloud());
+        await t.pumpWidget(const UCloud(home: Entry()));
         await t.pumpAndSettle();
         await tap('Connect with API tokens');
         await t.enterText(find.byType(TextField), fixture(42));
@@ -472,7 +472,7 @@ void main() {
         await CredentialStore.workspaces.write(jsonEncode(saved));
       }
       await HttpOverrides.runZoned(() async {
-        await t.pumpWidget(const UCloud());
+        await t.pumpWidget(const UCloud(home: Entry()));
         await t.pumpAndSettle();
         expect(find.text('1 of 2 workspaces verified'), findsOneWidget);
         await t.tap(find.text('Continue as alex'));

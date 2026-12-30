@@ -43,6 +43,7 @@ import 'context_window.dart';
 import 'model_files.dart';
 import 'system_chat.dart';
 import 'ssh/key_manager.dart';
+import 'startup_lock.dart';
 import 'apple_transport.dart';
 import 'status.dart';
 import 'observations.dart';
@@ -274,7 +275,8 @@ Widget panel(Widget child) => Container(
 );
 
 class UCloud extends StatelessWidget {
-  const UCloud({super.key});
+  const UCloud({super.key, this.home = const StartupGate(child: Entry())});
+  final Widget home;
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: _displaySettings,
@@ -348,7 +350,7 @@ class UCloud extends StatelessWidget {
             fillColor: surfaceCard,
           ),
         ),
-        home: Entry(),
+        home: home,
       );
     },
   );

@@ -73,3 +73,12 @@ Future<String> generatePortableKey() async {
     key.destroy();
   }
 }
+
+Future<List<int>> portableEdPublic(Uint8List seed) async {
+  final key = await Ed25519().newKeyPairFromSeed(seed);
+  try {
+    return (await key.extractPublicKey()).bytes;
+  } finally {
+    key.destroy();
+  }
+}

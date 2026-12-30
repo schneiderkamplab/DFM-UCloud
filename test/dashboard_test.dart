@@ -472,7 +472,7 @@ void main() {
       addTearDown(t.platformDispatcher.clearPlatformBrightnessTestValue);
       for (final b in [Brightness.dark, Brightness.light]) {
         t.platformDispatcher.platformBrightnessTestValue = b;
-        await t.pumpWidget(const UCloud());
+        await t.pumpWidget(const UCloud(home: Entry()));
         await t.pumpAndSettle();
         expect(Theme.of(t.element(find.byType(Entry))).brightness, b);
         final x = surfaceCard.computeLuminance();

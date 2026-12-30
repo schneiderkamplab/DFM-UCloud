@@ -34,7 +34,17 @@ void main() {
       addTearDown(remote.close);
       clipboard = await remote.pairing();
       final api = Preview()..user = 'fixture';
-      await t.pumpWidget(MaterialApp(home: KeyManager(api, null, 'Workspace')));
+      var requests = 0;
+      await t.pumpWidget(
+        MaterialApp(
+          home: KeyManager(
+            api,
+            null,
+            'Workspace',
+            authenticate: (_) async => ++requests > 1,
+          ),
+        ),
+      );
       await t.pumpAndSettle();
       Future<void> tap(String caption) async {
         final item = find.text(caption);
@@ -52,6 +62,13 @@ void main() {
       await tap('Send key');
       await tap('Paste pairing code');
       await tap('Send encrypted key');
+      expect(requests, 1);
+      expect(find.text('Copy encrypted transfer'), findsNothing);
+      expect(clipboard.startsWith(pairingPrefix), isTrue);
+      await tap('Send key');
+      await tap('Paste pairing code');
+      await tap('Send encrypted key');
+      expect(requests, 2);
       await tap('Copy encrypted transfer');
       expect(
         clipboard.startsWith(SshFrames.box) && !clipboard.contains(pem),

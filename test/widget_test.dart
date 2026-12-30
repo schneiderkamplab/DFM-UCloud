@@ -48,7 +48,7 @@ void main() {
       return null;
     });
     addTearDown(() => messenger.setMockMethodCallHandler(loginChannel, null));
-    await t.pumpWidget(const UCloud());
+    await t.pumpWidget(const UCloud(home: Entry()));
     await t.pumpAndSettle();
     expect(
       t.widget<CheckboxListTile>(find.byType(CheckboxListTile)).value,
@@ -73,7 +73,7 @@ void main() {
       return null;
     });
     addTearDown(() => messenger.setMockMethodCallHandler(loginChannel, null));
-    await t.pumpWidget(const UCloud());
+    await t.pumpWidget(const UCloud(home: Entry()));
     await t.pumpAndSettle();
     await t.tap(find.text('Forget saved login'));
     await t.pumpAndSettle();
@@ -402,7 +402,7 @@ void main() {
     );
   });
   testWidgets('Agent access requires confirmation and defaults off', (t) async {
-    await t.pumpWidget(const UCloud());
+    await t.pumpWidget(const UCloud(home: Entry()));
     await t.pumpAndSettle();
     for (final label in ['Explore offline demo', 'Access', 'Agent access']) {
       await t.ensureVisible(find.text(label));
@@ -428,7 +428,7 @@ void main() {
       return null;
     });
     addTearDown(() => messenger.setMockMethodCallHandler(loginChannel, null));
-    await t.pumpWidget(const UCloud());
+    await t.pumpWidget(const UCloud(home: Entry()));
     await t.pumpAndSettle();
     expect(find.textContaining('CLI service'), findsNothing);
     for (var i = 0; i < 2; i++) {
@@ -476,7 +476,7 @@ void main() {
   testWidgets('Switch project, change a role, follow a job, sign out', (
     t,
   ) async {
-    await t.pumpWidget(const UCloud());
+    await t.pumpWidget(const UCloud(home: Entry()));
     await t.pumpAndSettle();
     Future<void> tap(Finder f) async {
       await t.tap(f);
@@ -515,7 +515,7 @@ void main() {
     expect(find.text('Sign in to UCloud'), findsOneWidget);
   });
   testWidgets('Launch a demo job', (t) async {
-    await t.pumpWidget(const UCloud());
+    await t.pumpWidget(const UCloud(home: Entry()));
     await t.pumpAndSettle();
     Future<void> tap(String s) async {
       await t.tap(find.text(s).last);

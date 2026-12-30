@@ -26,7 +26,7 @@ void main() {
           return false;
         },
       );
-      await t.pumpWidget(const UCloud());
+      await t.pumpWidget(const UCloud(home: Entry()));
       await t.pumpAndSettle();
       expect(urls, isEmpty);
       Future<void> tap(String caption) async {

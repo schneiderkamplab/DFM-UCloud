@@ -1,5 +1,15 @@
 # Directory Update Log
 
+## 2026-12-30
+
+* Prepared 3.1.1+31. Included the startup and key export polkit policy in the Linux tarball as well as the Debian package.
+
+* Removed bundled OpenBSD bcrypt and Blowfish from Apple builds. Added [Mac system OpenSSH import and iOS transfer guidance](dashboard.md#ssh-keys-on-all-devices) and [stripped binary checks](release.md). The new checks rejected the previous local Mac executable and iOS archive.
+
+* Added [protected SSH import](dashboard.md#ssh-keys-on-all-devices) and a default-on [startup lock](sign-in.md#startup-lock). Verified 14 independent synthetic key cases and simulated authentication. Recorded [Apple packaging review](release.md) for bundled OpenBSD bcrypt.
+
+* Separated public registration, device key pairs and private-key actions under [SSH keys](dashboard.md#ssh-keys-on-all-devices). Added verified migration, per-key storage, device verification for sending and exporting, encrypted backups and offline conversion to encrypted OpenSSH. Ordinary connections still use the chosen key without a verification prompt. See [fixture evidence](state.md) and [remaining native checks](todo.md).
+
 ## 2026-12-29
 
 * Published [3.1.0](state.md) for all five platforms after owner approval. Verified the tag and all eight digests. Replaced and restarted the Mac app. Confirmed both internal groups are testing and both external groups are waiting for Apple review.

@@ -10,6 +10,7 @@ trap 'rm -rf "$root"' EXIT
 install -d "$root"/{DEBIAN,opt/ucloud,usr/share/applications}
 cp -a "$bundle/." "$root/opt/ucloud/"
 install -Dm644 linux/runner/ucloud.png "$root/usr/share/icons/hicolor/256x256/apps/dk.sdu.ucloud_app.png"
+install -Dm644 "$bundle/data/dk.sdu.ucloud.policy" "$root/usr/share/polkit-1/actions/dk.sdu.ucloud.policy"
 cat > "$root/usr/share/applications/dk.sdu.ucloud_app.desktop" <<DESKTOP
 [Desktop Entry]
 Type=Application
@@ -24,7 +25,7 @@ Package: ucloud-app
 Version: $version
 Architecture: amd64
 Maintainer: UCloud client maintainers
-Depends: libgtk-3-0, libwebkit2gtk-4.1-0, libsecret-1-0, libstdc++6
+Depends: polkitd, libgtk-3-0, libwebkit2gtk-4.1-0, libsecret-1-0, libstdc++6
 Description: Independent UCloud research computing client
 CONTROL
 dpkg-deb --root-owner-group --build "$root" build/ucloud-amd64.deb

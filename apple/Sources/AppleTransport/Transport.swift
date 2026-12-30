@@ -120,6 +120,36 @@ public final class Transport {
             tasks[id] = task
             task.resume()
             return
+        case "importEd25519":
+            guard let text = args["seed"] as? String, let bytes = Data(base64Encoded: text),
+                  let key = try? Curve25519.Signing.PrivateKey(rawRepresentation: bytes) else {
+                reply(nil); return
+            }
+            reply(key.publicKey.rawRepresentation.base64EncodedString()); return
+        #if os(macOS)
+        case "unlockOpenSSH":
+            guard let pem = args["pem"] as? String, let password = args["password"] as? String
+            else { reply(nil); return }
+            DispatchQueue.global(qos: .userInitiated).async {
+                let output = try? SystemOpenSSH.unlock(pem, password: password)
+                DispatchQueue.main.async { reply(output) }
+            }
+            return
+        #endif
+        case "decryptIdentity":
+            DispatchQueue.global(qos: .userInitiated).async {
+                let output = try? KeyImport.decrypt(args)
+                DispatchQueue.main.async { reply(output) }
+            }
+            return
+        case "backupKey", "restoreKey":
+            guard let input = args["input"] as? String, let passphrase = args["passphrase"] as? String
+            else { reply(nil); return }
+            DispatchQueue.global(qos: .userInitiated).async {
+                let output = try? KeyBackup.process(input, passphrase: passphrase, decrypt: method == "restoreKey")
+                DispatchQueue.main.async { reply(output) }
+            }
+            return
         case "generateKey": reply(P256.Signing.PrivateKey().pemRepresentation); return
         case "publicKey":
             guard let pem = args["pem"] as? String, pem.utf8.count <= 16384,

@@ -193,12 +193,29 @@ You can paste an OpenSSH or PEM key and optionally save it in device secure stor
 
 ### SSH keys on all devices
 
-For transfers update **both devices to 1.0.6 or later**. Start in **Access → SSH keys → On this device** or **Access → Connect devices → Send / Receive → SSH key**. Choose **Send key** on a local identity to preselect it. The receiver chooses **Start pairing**. On phones the key locations are **UCloud** and **This device**. A failed registration check leaves the status unknown. **Key options** removes a local key separately from registration. **Generate device key** creates a P-256 identity on Apple devices or Ed25519 elsewhere. You can also use an unencrypted OpenSSH RSA-4096, OpenSSH Ed25519 or ECDSA PEM private key. Use an external client for passphrase-protected keys.
+In **Access → SSH keys**, **Registered on UCloud** shows public registrations for the account. **On this device** shows saved pairs and whether UCloud recognizes each public key. The shorter phone labels are **UCloud** and **This device**. If the registration check fails, choose **Check registration** to retry.
+
+**Generate device key** creates a P-256 pair on Apple devices or Ed25519 elsewhere. **Import key or backup** accepts a file or pasted private key as well as encrypted UCloud backup files. Supported keys include RSA-4096, Ed25519 and NIST P-256, P-384 and P-521 ECDSA. Every platform accepts unencrypted OpenSSH keys, traditional RSA or EC PEM with AES-CBC or 3DES-CBC, and PKCS#8 PEM with PBES2, PBKDF2 and AES-CBC or 3DES-CBC.
+
+For a **passphrase-protected OpenSSH key** (single key, bcrypt with AES-CTR or AES-CBC), import directly on macOS, Windows, Linux or Android. On the Mac the system OpenSSH tool accepts a single line of up to 1,023 UTF-8 bytes. For iPhone or iPad choose **Receive SSH key** and **Send key** on the importing device, or restore its encrypted `.ucssh` backup. iOS explains these options before asking for any OpenSSH passphrase. Import limits include 256 bcrypt rounds and two million PBKDF2 iterations.
+
+Enter the passphrase during import and review the fingerprint. The app keeps the unlocked key in device secure storage. It leaves the original file unchanged and does not save the passphrase. Ordinary SSH use needs no additional verification. The app derives the matching public key. Both generated and imported pairs offer the same actions.
+
+- **Copy public key** copies the matching OpenSSH public line. **Register on UCloud** asks separately before sending just that public key. Registering authorizes the key across your UCloud account.
+- **Export private key** creates a password-protected `.ucssh` backup. Enter and repeat a passphrase of at least 12 characters, verify your identity with the device and save to a new file. On mobile choose a trusted destination in the share sheet. Store the passphrase separately. To restore, choose **Import key or backup**, enter the passphrase and check the fingerprint.
+- For OpenSSH outside the app, [the offline converter](../tool/ssh_backup.py) requires Python with `cryptography` and `bcrypt`. Run `python3 tool/ssh_backup.py backup.ucssh new-key` in a terminal and enter the passphrase at the prompt. The new OpenSSH file uses the same passphrase. The converter refuses to overwrite an existing destination.
+- **Send key** transfers a copy using paired devices. Export and sending each require fresh device verification. On Linux use the packaged app with its polkit policy and a desktop authentication agent. Canceling verification or an unavailable authentication service blocks the copy. Normal SSH use, including reconnects, does not request this verification.
+
+Saved pairs migrate automatically on first access, one account at a time. After migration, listing keys reads the public index. Keys saved only for a specific address migrate separately when that address is opened. Use **Forget host and saved key** to remove those copies.
+
+#### Transfer a private key
+
+Start in **Access → SSH keys → On this device** or **Access → Connect devices → Send / Receive → SSH key**. Use version 1.0.6 or later on both devices.
 
 1. Choose **Receive SSH key** on the destination. Keep the public pairing code and pairing ID visible.
-2. On the source choose **Send SSH key** on a saved key. On a desktop you can instead choose **Send key file** and pick the private file without saving a second local copy.
+2. On the source choose **Send key** on a saved key. On a desktop you can instead choose **Send key file** and pick the private file without saving a second local copy.
 3. Scan the pairing code with macOS, Android or iOS. For Windows, Linux or a missing camera, choose **Copy pairing code** on the receiver, move that public text between your devices and choose **Paste pairing code** on the sender.
-4. Compare the pairing ID directly on both screens. If it matches, choose **Send encrypted key**. This gives the other device the same SSH access.
+4. Compare the pairing ID directly on both screens. If it matches, choose **Send encrypted key** and verify your identity. This gives the other device the same SSH access.
 5. On the receiver tap **Receive encrypted key**. Scan the sender’s QR or use **Copy encrypted transfer** on the sender and **Paste encrypted transfer** on the receiver. Only move the app’s encrypted text between devices. The raw private key is never needed for this step.
 6. Compare fingerprints, then choose **Save key**. For a running job use a key it already accepts. **Register public key** asks separately before authorizing a key across the UCloud account.
 

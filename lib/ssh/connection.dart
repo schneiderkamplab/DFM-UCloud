@@ -265,7 +265,7 @@ class SshConnection {
       log?.add(event);
       _end(switch (event) {
         SshEvent.host => 'Host key verification failed. Check the fingerprint with the provider.',
-        SshEvent.invalidKey => 'Use an unencrypted OpenSSH RSA-4096, OpenSSH Ed25519 or ECDSA PEM key, or an external client.',
+        SshEvent.invalidKey => 'Import an OpenSSH or PEM key under Access → SSH keys → On this device.',
         SshEvent.auth =>
           'SSH authentication failed. Check your username and key or password.',
         SshEvent.connect => 'Could not reach the SSH server. Check your network and the job’s SSH address and port.',

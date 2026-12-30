@@ -183,7 +183,32 @@ extension _Preferences on _HomeState {
         title: Text(api.user, style: strong),
         subtitle: Text(signInMethod),
       ),
+      Align(
+        alignment: Alignment.centerLeft,
+        child: OutlinedButton.icon(
+          style: OutlinedButton.styleFrom(
+            foregroundColor: Theme.of(context).colorScheme.error,
+          ),
+          onPressed: () async {
+            if (busy || starting) return;
+            if (!api.demo &&
+                !await confirm(
+                  context,
+                  'Sign out?',
+                  'This clears the current sign-in on this device. SSH keys and saved drafts stay here. Running jobs continue.',
+                )) {
+              return;
+            }
+            if (!mounted || busy || starting) return;
+            revoke();
+            widget.logout();
+          },
+          icon: const Icon(Icons.logout),
+          label: const Text('Sign out'),
+        ),
+      ),
     ]),
+    const StartupSetting(),
     SettingsSection('Current workspace', [
       SettingDetail('Workspace', title),
       if (project != null && status['myRole'] != null)
@@ -218,30 +243,6 @@ extension _Preferences on _HomeState {
           onTap: () => openHub(_Hub.access, 2),
         ),
       ]),
-    Align(
-      alignment: Alignment.centerLeft,
-      child: OutlinedButton.icon(
-        style: OutlinedButton.styleFrom(
-          foregroundColor: Theme.of(context).colorScheme.error,
-        ),
-        onPressed: () async {
-          if (busy || starting) return;
-          if (!api.demo &&
-              !await confirm(
-                context,
-                'Sign out?',
-                'This clears the current sign-in on this device. SSH keys and saved drafts stay here. Running jobs continue.',
-              )) {
-            return;
-          }
-          if (!mounted || busy || starting) return;
-          revoke();
-          widget.logout();
-        },
-        icon: const Icon(Icons.logout),
-        label: const Text('Sign out'),
-      ),
-    ),
     SettingsSection('Activity and connections', [
       for (final name in accountPages)
         ListTile(

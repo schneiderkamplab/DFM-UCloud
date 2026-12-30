@@ -73,10 +73,11 @@ Future<String?> receiveKey(BuildContext context) async {
   }
 }
 
-Future<void> sendKey(BuildContext context, String pem, DeviceKey key) async {
-  if (utf8.encode(pem).length > 8192) {
-    throw Problem('Key exceeds the 8 KiB encrypted QR size limit.');
-  }
+Future<void> sendKey(
+  BuildContext context,
+  DeviceKey key,
+  Future<String?> Function() authorizedKey,
+) async {
   final pair = await scanSshQr(context, pairingFamily, 'Pair with receiver');
   if (pair == null || !context.mounted) return;
   try {
@@ -92,6 +93,11 @@ Future<void> sendKey(BuildContext context, String pem, DeviceKey key) async {
       ) ||
       !context.mounted) {
     return;
+  }
+  final pem = await authorizedKey();
+  if (pem == null || !context.mounted) return;
+  if (utf8.encode(pem).length > 8192) {
+    throw Problem('Key exceeds the 8 KiB encrypted QR size limit.');
   }
   final String box;
   try {

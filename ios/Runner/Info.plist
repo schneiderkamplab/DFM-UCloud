@@ -8,6 +8,8 @@
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
 	<string>UCloud</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>Unlock UCloud, change startup security, or verify your identity before exporting or sending a private key.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Scan transfer codes or take a photo to review before attaching it to workspace chat.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
