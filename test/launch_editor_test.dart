@@ -185,26 +185,8 @@ void registerIpLaunch() {
       await t.pumpAndSettle();
       await t.pump(const Duration(milliseconds: 450));
       await t.waitForControl(field('Hours'));
-      Future<void> fill(String name, String value) async {
-        final input = field(name);
-        await t.waitForControl(input);
-        await t.ensureVisible(input);
-        await t.pumpAndSettle();
-        await t.tapControl(input);
-        await t.enterText(input, value);
-        await t.pump(const Duration(milliseconds: 350));
-        await t.pumpAndSettle();
-        expect(
-          t
-              .widget<EditableText>(
-                find.descendant(of: input, matching: find.byType(EditableText)),
-              )
-              .controller
-              .text,
-          value,
-        );
-      }
-
+      Future<void> fill(String name, String value) =>
+          t.fillControl(field(name), value);
       await fill('Hours', '7');
       await tap(t, 'Compare machines');
       await tap(t, 'ucloud / uc / uc-4');

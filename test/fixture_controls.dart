@@ -1,3 +1,4 @@
+import 'package:flutter/widgets.dart' show EditableText;
 import 'package:flutter_test/flutter_test.dart';
 
 /// Native integration bindings can settle before platform replies and route
@@ -9,6 +10,18 @@ extension FixtureControls on WidgetTester {
       await pump(const Duration(milliseconds: 80));
     }
     fail('Missing fixture control: $control');
+  }
+
+  Future<void> fillControl(Finder input, String value) async {
+    await tapControl(input);
+    await enterText(input, value);
+    await pump(const Duration(milliseconds: 350));
+    await pumpAndSettle();
+    final editor = find.descendant(
+      of: input,
+      matching: find.byType(EditableText),
+    );
+    expect(widget<EditableText>(editor).controller.text, value);
   }
 
   Future<void> tapControl(Finder control) async {

@@ -125,20 +125,22 @@ void registerGuidedGrant({bool native = false}) {
       await _tap(t, 'Research computing');
       await _tap(t, 'Set amounts');
       final amount = find.byKey(const ValueKey(('amount', 'demo-fund', 1)));
-      await t.enterText(amount, '-1');
+      await t.fillControl(amount, '-1');
       await _tap(t, 'Answer questions');
       expect(find.textContaining('Enter a positive amount'), findsOneWidget);
-      await t.enterText(amount, '12');
+      await t.fillControl(amount, '12');
+      await t.waitForControl(find.textContaining('CPU · 12 CPU-hours'));
       await _tap(t, 'Answer questions');
       final purpose = find.byKey(const ValueKey(('answer', 'demo-fund', 0)));
-      await t.enterText(purpose, 'Synthetic purpose');
+      await t.fillControl(purpose, 'Synthetic purpose');
       await _tap(t, 'Review application');
       expect(find.text('Required'), findsOneWidget);
       await _tap(t, 'Back');
       expect(find.text('12'), findsWidgets);
       await _tap(t, 'Answer questions');
+      await t.waitForControl(purpose);
       expect(find.text('Synthetic purpose'), findsOneWidget);
-      await t.enterText(
+      await t.fillControl(
         find.byKey(const ValueKey(('answer', 'demo-fund', 1))),
         'Plan',
       );
