@@ -1,5 +1,17 @@
 part of 'main.dart';
 
+class _JobCache {
+  Object? key;
+  List<_Run> rows = [];
+  List<_Run> get(Object inputs, List<_Run> Function() build) {
+    if (inputs != key) {
+      rows = build();
+      key = inputs;
+    }
+    return rows;
+  }
+}
+
 extension _WorkspaceJobs on _HomeState {
   String jobCount(int n, bool partial) => loading
       ? '…'
@@ -54,29 +66,68 @@ extension _WorkspaceJobs on _HomeState {
 
   Widget workspaceJobs(bool wide, String query) {
     final past = section == 1;
-    final spaces = <String?, String>{
-      if (!allJobs)
-        project: title
-      else ...{
-        if (api.personalAvailable) null: 'My workspace',
-        for (final p in projects) p['id']: p['specification']['title'],
-      },
-    };
+    final spaces = allJobs ? workspaceNames : <String?, String>{project: title};
+    if (past) {
+      return _PastJobs(
+        {
+          for (final e in spaces.entries)
+            e.key: (
+              name: e.value,
+              history: _views.putIfAbsent(e.key, _WorkspaceView.new).history,
+            ),
+        },
+        viewMemory.history,
+        () => updateHome(localSearch.clear),
+        api,
+        query,
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            jobWorkspaces(),
+            const SizedBox(height: 6),
+            searchBox(localSearch, localFocus, 'Search loaded jobs'),
+            for (final e in errors) Text(e, style: TextStyle(color: amber)),
+          ],
+        ),
+        showSubmission,
+        level: workspaceDetail,
+        key: ValueKey((
+          project,
+          allJobs,
+          Object.hashAll(spaces.keys),
+          historyRefresh,
+        )),
+      );
+    }
     final sources = allJobs
         ? board.spaces.values
         : [_Space(project, title, jobs, queue, const [], ips, [])];
-    final active = <_Run>[
-      for (final s in sources)
-        for (final j in [...s.running, ...s.waiting])
-          if (_jobMatches(
-            j,
-            query,
-            s.name,
-            allJobs ? s.connection(j) : connectionsFor(j),
-          ))
-            (s, j),
-    ];
-    filterSort(active);
+    final active = jobCache.get(
+      (
+        project,
+        title,
+        allJobs,
+        query,
+        jobSelection,
+        jobs,
+        queue,
+        ips,
+        allJobs ? Object.hashAll(sources) : null,
+        generation,
+        loading,
+      ),
+      () => filterSort(<_Run>[
+        for (final s in sources)
+          for (final j in [...s.running, ...s.waiting])
+            if (_jobMatches(
+              j,
+              query,
+              s.name,
+              allJobs ? s.connection(j) : connectionsFor(j),
+            ))
+              (s, j),
+      ]),
+    );
     bool running(_Run r) => r.$2['status']['state'] == 'RUNNING';
     final matches = active
         .where(
@@ -100,7 +151,207 @@ extension _WorkspaceJobs on _HomeState {
         : failed('Jobs') || failed('Queue');
     final n = active.where(running).length;
     final filters = ['All', 'Running', 'Queued'];
-    return ListView(
+    final narrow = MediaQuery.sizeOf(context).width < 700;
+    final large = MediaQuery.textScalerOf(context).scale(14) > 17;
+    final counts = [
+      for (final v in [active.length, n, active.length - n])
+        jobCount(v, partial),
+    ];
+    void status(int i) => updateHome(() {
+      submittedId = null;
+      jobFilter = i == 0 ? null : filters[i];
+    });
+    final selected = jobFilter == null ? 0 : filters.indexOf(jobFilter!);
+    final applied =
+        query.isNotEmpty ||
+        jobFilter != null ||
+        jobSelection != _initialSelection;
+    final search = LayoutBuilder(
+      builder: (c, box) {
+        final condensed = box.maxWidth < 540 || large;
+        return Row(
+          children: [
+            Expanded(
+              child: searchBox(
+                localSearch,
+                localFocus,
+                'Find job, app, machine or ID',
+              ),
+            ),
+            const SizedBox(width: 6),
+            ConstrainedBox(
+              constraints: BoxConstraints(
+                maxWidth: condensed ? box.maxWidth * .40 : box.maxWidth * .36,
+              ),
+              child: Tooltip(
+                message: 'Filters & sort',
+                child: OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: Size(0, _hitHeight(context, 40)),
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                  ),
+                  onPressed: () => filterActive([
+                    for (final s in sources)
+                      for (final j in [...s.running, ...s.waiting]) (s, j),
+                  ]),
+                  icon: const Icon(Icons.tune),
+                  label: Text(
+                    jobSelection == _initialSelection
+                        ? 'Filters & sort'
+                        : _describe([
+                            jobSelection.owner,
+                            if (jobSelection.days > 0) '${jobSelection.days}d',
+                            jobSelection.order,
+                          ]),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ),
+            ),
+            if (!workspaceDetail.basic && matches.length > 1)
+              if (condensed)
+                IconButton(
+                  tooltip: 'Select jobs',
+                  onPressed: busy ? null : () => reviewSelection(matches),
+                  icon: const Icon(Icons.checklist),
+                )
+              else
+                TextButton.icon(
+                  onPressed: busy ? null : () => reviewSelection(matches),
+                  icon: const Icon(Icons.checklist),
+                  label: const Text('Select jobs'),
+                ),
+          ],
+        );
+      },
+    );
+    final controls = <Widget>[
+      if (!large && MediaQuery.sizeOf(context).width >= 1080)
+        Row(
+          children: [
+            Expanded(flex: 2, child: jobWorkspaces()),
+            const SizedBox(width: 10),
+            Expanded(flex: 4, child: search),
+          ],
+        )
+      else ...[
+        jobWorkspaces(),
+        const SizedBox(height: 6),
+        search,
+      ],
+      for (final e in errors) Text(e, style: TextStyle(color: amber)),
+      if (widget.automaticGuides &&
+          !api.demo &&
+          !loading &&
+          !partial &&
+          workspaceUpdated != null &&
+          localSearch.text.isEmpty)
+        if (sources.every((s) => s.running.isEmpty && s.waiting.isEmpty))
+          tip(Guide.launch)
+        else if (n > 0)
+          tip(Guide.connect),
+      ...[
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: large || MediaQuery.sizeOf(context).width < 360
+              ? DropdownButtonFormField<int>(
+                  initialValue: selected,
+                  key: ValueKey(selected),
+                  isExpanded: true,
+                  decoration: const InputDecoration(isDense: true),
+                  items: [
+                    for (final (i, label) in filters.indexed)
+                      DropdownMenuItem(
+                        value: i,
+                        child: Text('$label · ${counts[i]}'),
+                      ),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) status(v);
+                  },
+                )
+              : Row(
+                  children: [
+                    for (final (i, label) in filters.indexed)
+                      Expanded(
+                        child: TextButton(
+                          style: TextButton.styleFrom(
+                            backgroundColor: selected == i
+                                ? Theme.of(context).colorScheme.primary
+                                : Colors.transparent,
+                            foregroundColor: selected == i
+                                ? Theme.of(context).colorScheme.onPrimary
+                                : blue,
+                            minimumSize: Size(0, _hitHeight(context, 38)),
+                            padding: EdgeInsets.zero,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(9),
+                            ),
+                          ),
+                          onPressed: () => status(i),
+                          child: Semantics(
+                            selected: selected == i,
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Flexible(child: Text(label)),
+                                Text(' ${counts[i]}'),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+        ),
+        if (applied)
+          Wrap(
+            spacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              for (final value in [
+                if (query.isNotEmpty) query,
+                ?jobFilter,
+                ?jobSelection.owner,
+                if (jobSelection.days > 0) '${jobSelection.days}d',
+                if (narrow && jobSelection.order != 'Default')
+                  jobSelection.order,
+              ])
+                Chip(label: Text(value, overflow: TextOverflow.ellipsis)),
+              TextButton(
+                onPressed: () => updateHome(() {
+                  jobFilter = null;
+                  jobSelection = _initialSelection;
+                  localSearch.clear();
+                }),
+                child: const Text('Clear all filters'),
+              ),
+            ],
+          ),
+        if (missed.isNotEmpty)
+          SettingNotice(
+            'Incomplete job lists · ${missed.join(", ")}',
+            warning: true,
+          ),
+        if (allJobs)
+          Text(
+            loading
+                ? '${board.done} of ${spaces.length} checked'
+                : '${spaces.length} workspaces',
+            style: small,
+          ),
+        if (matches.isEmpty && !loading)
+          Text(
+            partial
+                ? 'Job list incomplete'
+                : query.isEmpty && jobFilter == null
+                ? 'No active jobs to display'
+                : 'No matching jobs',
+          ),
+      ],
+    ];
+    return ListView.builder(
       key: PageStorageKey((
         project,
         allJobs,
@@ -109,144 +360,21 @@ extension _WorkspaceJobs on _HomeState {
         jobFilter,
         submittedId,
       )),
-      padding: EdgeInsets.all(wide ? 22 : 12),
-      children: [
-        Align(
-          alignment: Alignment.centerLeft,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 540),
-            child: jobWorkspaces(),
-          ),
-        ),
-        const SizedBox(height: 12),
-        for (final e in errors) Text(e, style: TextStyle(color: amber)),
-        if (widget.automaticGuides &&
-            !api.demo &&
-            !past &&
-            !loading &&
-            !partial &&
-            workspaceUpdated != null &&
-            localSearch.text.isEmpty)
-          if (sources.every((s) => s.running.isEmpty && s.waiting.isEmpty))
-            tip(Guide.launch)
-          else if (n > 0)
-            tip(Guide.connect),
-        if (past)
-          _PastJobs(
-            {
-              for (final e in spaces.entries)
-                e.key: (
-                  name: e.value,
-                  history: _views
-                      .putIfAbsent(e.key, _WorkspaceView.new)
-                      .history,
-                ),
-            },
-            viewMemory.history,
-            () => updateHome(localSearch.clear),
-            api,
-            query,
-            searchBox(localSearch, localFocus, 'Search loaded jobs'),
-            showSubmission,
-            level: workspaceDetail,
-            key: ValueKey((
-              project,
-              allJobs,
-              Object.hashAll(spaces.keys),
-              historyRefresh,
-            )),
-          )
-        else ...[
-          searchBox(localSearch, localFocus, 'Find job, app, machine or ID'),
-          Subtabs(
-            filters,
-            jobFilter == null ? 0 : filters.indexOf(jobFilter!),
-            (i) => updateHome(() {
-              submittedId = null;
-              jobFilter = i == 0 ? null : filters[i];
-            }),
-            counts: [
-              for (final v in [active.length, n, active.length - n])
-                jobCount(v, partial),
-            ],
-          ),
-          Wrap(
-            spacing: 8,
-            children: [
-              OutlinedButton.icon(
-                onPressed: () => filterActive([
-                  for (final s in sources)
-                    for (final j in [...s.running, ...s.waiting]) (s, j),
-                ]),
-                icon: const Icon(Icons.tune),
-                label: Text(
-                  jobSelection == _initialSelection
-                      ? 'Filters & sort'
-                      : _describe([
-                          jobSelection.owner,
-                          if (jobSelection.days > 0) '${jobSelection.days}d',
-                          jobSelection.order,
-                        ]),
-                ),
-              ),
-              if (!workspaceDetail.basic && matches.length > 1)
-                OutlinedButton.icon(
-                  onPressed: busy ? null : () => reviewSelection(matches),
-                  icon: const Icon(Icons.checklist),
-                  label: const Text('Select jobs'),
-                ),
-            ],
-          ),
-          if (missed.isNotEmpty)
-            SettingNotice(
-              'Incomplete job lists · ${missed.join(", ")}',
-              warning: true,
-            ),
-          Padding(
-            padding: const EdgeInsets.only(bottom: 10),
-            child: Wrap(
-              alignment: WrapAlignment.spaceBetween,
-              spacing: 10,
-              children: [
-                Text(
-                  "${jobFilter ?? 'Active jobs'} · ${jobCount(matches.length, partial)}",
-                  style: strong,
-                ),
-                Text(
-                  allJobs
-                      ? (loading
-                            ? '${board.done} of ${spaces.length} checked'
-                            : '${spaces.length} workspaces')
-                      : workspaceStamp,
-                  style: small,
-                ),
-              ],
-            ),
-          ),
-          if (matches.isEmpty && !loading)
-            Text(
-              partial
-                  ? 'Job list incomplete'
-                  : query.isEmpty && jobFilter == null
-                  ? 'No active jobs to display'
-                  : 'No matching jobs',
-            ),
-          if (matches.isEmpty &&
-              !loading &&
-              (query.isNotEmpty ||
-                  jobFilter != null ||
-                  jobSelection != _initialSelection))
-            TextButton(
-              onPressed: () => updateHome(() {
-                jobFilter = null;
-                jobSelection = _initialSelection;
-                localSearch.clear();
-              }),
-              child: const Text('Clear all filters'),
-            ),
-          for (final (s, j) in matches) activeJob(j, space: allJobs ? s : null),
-        ],
-      ],
+      padding: EdgeInsets.all(wide ? 16 : 8),
+      itemCount: 1 + matches.length,
+      itemBuilder: (_, index) {
+        if (index == 0) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: controls,
+          );
+        }
+        final (s, j) = matches[index - 1];
+        return KeyedSubtree(
+          key: ValueKey((s.id, j['id'])),
+          child: activeJob(j, space: allJobs ? s : null),
+        );
+      },
     );
   }
 
@@ -275,7 +403,7 @@ extension _WorkspaceJobs on _HomeState {
     final time = remaining(job);
     final expandedSet = _views.putIfAbsent(scope, _WorkspaceView.new).expanded;
     final expanded = expandedSet.contains(id);
-    final compact = tab == 3 ? board.compact(detail) : !workspaceDetail.full;
+    final compact = board.compact(detail);
     final brief = compact && !expanded;
     final owner = job['owner']?['createdBy'];
     final identity = [
@@ -438,7 +566,7 @@ extension _WorkspaceJobs on _HomeState {
                               spacing: 6,
                               crossAxisAlignment: WrapCrossAlignment.center,
                               children: [
-                                if (running)
+                                if (running && !_readOnlyJob(job))
                                   OutlinedButton(
                                     style: _jobButtonStyle(context),
                                     onPressed: () async {

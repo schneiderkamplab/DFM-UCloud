@@ -129,7 +129,11 @@ void main() {
         await tap('anna');
         await tap('Apply');
         expect(find.text('Atlas'), findsNothing);
-        await tap('Select jobs');
+        if (find.byTooltip('Select jobs').evaluate().isNotEmpty) {
+          await t.tapControl(find.byTooltip('Select jobs'));
+        } else {
+          await tap('Select jobs');
+        }
         expect(find.byType(CheckboxListTile), findsNWidgets(2));
         expect(find.text('Atlas'), findsNothing);
         await tap('Back');

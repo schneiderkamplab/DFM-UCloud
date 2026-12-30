@@ -227,6 +227,11 @@ extension _Interface on _HomeState {
     try {
       final prefs = await SharedPreferences.getInstance();
       if (!mounted || key != detailKey || detailEdited) return;
+      for (final level in InterfaceDetail.values) {
+        final compact = prefs.getBool('$key.compact.${level.name}');
+        if (compact != null) board.density.putIfAbsent(level, () => compact);
+      }
+      updateHome(() {});
       final saved = prefs.getString(key);
       final pending = widget.automaticGuides && !api.demo
           ? prefs.getString(_pendingDetail)
@@ -291,55 +296,142 @@ extension _Interface on _HomeState {
     if (mounted && choice != null) await saveDetail(choice);
   }
 
-  (String?, int) get workspaceKey => (project, tab);
+  (String?, int) get workspaceKey => (project, tab * 100 + section);
   (String?, int) get hubKey =>
-      (project, hub == _Hub.access ? -1 : -2 - settingsTab);
+      (project, hub == _Hub.access ? -10 - accessTab : -2 - settingsTab);
   InterfaceDetail get workspaceDetail =>
       expandedPages.contains(workspaceKey) ? InterfaceDetail.expert : detail;
   InterfaceDetail get hubDetail =>
       expandedPages.contains(hubKey) ? InterfaceDetail.expert : detail;
-  Widget moreTools({bool panel = false}) {
-    final key = panel ? hubKey : workspaceKey;
-    const models = ('On-device models', 'Custom endpoints, models and context');
-    final (more, expert) = panel
-        ? switch (hub) {
-            _Hub.access => (
-              'Create API tokens',
-              'Service tokens, key export and agent access',
+  Future<void> setCompact(bool compact) async {
+    final level = detail;
+    final key = '$detailKey.compact.${level.name}';
+    updateHome(() => board.density[level] = compact);
+    try {
+      if (!await (await SharedPreferences.getInstance()).setBool(
+        key,
+        compact,
+      )) {
+        throw StateError('Storage unavailable');
+      }
+    } catch (_) {
+      if (mounted) {
+        notice(context, 'Card layout changed for this session only.');
+      }
+    }
+  }
+
+  Widget sectionMenu() {
+    final key = workspaceKey;
+    final routes = WorkspaceRoute.byPage[tab] ?? [];
+    final options = routes.where(
+      (r) => r.level > detail.index && r.section != section,
+    );
+    final density = tab == 0 || tab == 1 && section == 0;
+    final extra = switch ((tab, section)) {
+      (1, 0) when detail.basic => 'Select multiple jobs',
+      (1, 2) => 'Private applications',
+      (2, 0) => 'Member management',
+      (4, 0) => 'Allocation tools',
+      (4, 4) => 'AI tools',
+      (5, _) => 'File actions',
+      _ => null,
+    };
+    if (!density && options.isEmpty && (extra == null || detail.full)) {
+      return const SizedBox.shrink();
+    }
+    return PopupMenuButton<Object>(
+      tooltip: 'Section tools',
+      icon: const Icon(Icons.more_horiz),
+      onSelected: (value) {
+        if (key != workspaceKey || busy || panelBusy) return;
+        if (value is WorkspaceRoute) {
+          selectSection(value.section);
+        } else if (value == 'cards') {
+          setCompact(!board.compact(detail));
+        } else {
+          updateHome(() {
+            if (!expandedPages.remove(key)) expandedPages.add(key);
+          });
+        }
+      },
+      itemBuilder: (_) => [
+        for (final level in InterfaceDetail.values)
+          if (options.any((r) => r.level == level.index)) ...[
+            PopupMenuItem(
+              enabled: false,
+              height: 36,
+              child: Text(level.toolLabel, style: small),
             ),
-            _Hub.settings => switch (settingsTab) {
-              0 => ('Providers, job reports and background tasks', ''),
-              2 => ('Custom alert rules', ''),
-              3 => models,
-              _ => ('', ''),
-            },
-            null => ('', ''),
-          }
-        : switch (tab) {
-            0 => ('', 'Expanded job cards'),
-            1 => (
-              'Select jobs and browse applications',
-              'Expanded job cards, stacks, VMs and private apps',
-            ),
-            2 => ('Invitations, groups and subprojects', 'Project settings'),
-            4 => (
-              'Usage, AI and application editor',
-              'Networking, licenses and pricing',
-            ),
-            5 => (
-              'Sync, archives, sharing links and multi-select',
-              'Permissions, sensitivity and sync recovery',
-            ),
-            _ => ('', ''),
-          };
-    return _MoreTools(
-      detail,
-      expandedPages.contains(key),
-      () => updateHome(() {
-        if (!expandedPages.remove(key)) expandedPages.add(key);
-      }),
-      more,
-      expert,
+            for (final r in options.where((r) => r.level == level.index))
+              PopupMenuItem(value: r, child: Text(r.title)),
+          ],
+        if (options.isNotEmpty && (density || extra != null))
+          const PopupMenuDivider(),
+        if (extra != null && !detail.full)
+          CheckedPopupMenuItem(
+            value: 'extra',
+            checked: expandedPages.contains(key),
+            child: Text(extra),
+          ),
+        if (density)
+          CheckedPopupMenuItem(
+            value: 'cards',
+            checked: !board.compact(detail),
+            child: const Text('Expanded job cards'),
+          ),
+      ],
+    );
+  }
+
+  Widget hubMenu() {
+    if (detail.full) return const SizedBox.shrink();
+    final key = hubKey;
+    final access = hub == _Hub.access;
+    final tools = switch ((access, access ? accessTab : settingsTab)) {
+      (true, 0) => 'Key export',
+      (true, 1) when api.canProvision => 'Token creation and services',
+      (false, 3) => 'Model options',
+      _ => null,
+    };
+    final pages = access || settingsTab != 0
+        ? <String>[]
+        : accountPages.where((s) => !_visibleAt(s, detail)).toList();
+    final rules = !access && settingsTab == 2 && detail.basic;
+    final agentTool = access && agent == null && accessTab != 3;
+    if (pages.isEmpty && tools == null && !rules && !agentTool) {
+      return const SizedBox.shrink();
+    }
+    return PopupMenuButton<String>(
+      tooltip: 'Section tools',
+      icon: const Icon(Icons.more_horiz),
+      onSelected: (s) {
+        if (key != hubKey || panelBusy) return;
+        if (s == 'agent') {
+          openHub(_Hub.access, 3);
+        } else if (s == 'rules') {
+          updateHome(() => notificationsPage = 1);
+        } else if (s == 'tools') {
+          updateHome(() {
+            if (!expandedPages.remove(key)) expandedPages.add(key);
+          });
+        } else {
+          accountPage(s);
+        }
+      },
+      itemBuilder: (_) => [
+        for (final page in pages) PopupMenuItem(value: page, child: Text(page)),
+        if (rules)
+          const PopupMenuItem(value: 'rules', child: Text('Alert rules')),
+        if (tools != null)
+          CheckedPopupMenuItem(
+            value: 'tools',
+            checked: expandedPages.contains(key),
+            child: Text(tools),
+          ),
+        if (agentTool)
+          const PopupMenuItem(value: 'agent', child: Text('Agent access')),
+      ],
     );
   }
 }

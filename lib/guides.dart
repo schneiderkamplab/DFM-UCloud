@@ -103,8 +103,8 @@ extension _HomeGuides on _HomeState {
         openHub(_Hub.access, 2);
       case Guide.transfer:
         navigate(5);
-        updateHome(() => expandedPages.add(workspaceKey));
         selectSection(0);
+        updateHome(() => expandedPages.add(workspaceKey));
       case Guide.launch:
         await startApp(guided: true);
       case Guide.connect:

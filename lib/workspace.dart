@@ -1,18 +1,8 @@
 part of 'main.dart';
 
-const _sections = <int, List<String>>{
-  1: ['Active', 'Past', 'Applications', 'Stacks', 'Virtual machines'],
-  2: ['Members', 'Groups', 'Subprojects', 'Project settings'],
-  4: [
-    'Allocations',
-    'Usage',
-    'Networking',
-    'Licenses',
-    'AI',
-    'Grant applications',
-    'Products & pricing',
-  ],
-  5: ['Files', 'Favorites', 'Shared', 'Synchronization', 'Trash'],
+final _sections = {
+  for (final e in WorkspaceRoute.byPage.entries)
+    e.key: [for (final route in e.value) route.title],
 };
 
 extension _WorkspaceNavigation on _HomeState {
@@ -25,12 +15,18 @@ extension _WorkspaceNavigation on _HomeState {
       if (tab == 1) submittedId = null;
       viewMemory.sections[tab] = index;
     });
-    if (previous != globalJobs) load();
+    rememberLocation();
+    if (previous != globalJobs) {
+      load();
+    } else if (section == 0 && tab != 5) {
+      load(quiet: true);
+    }
   }
 
   Widget sectionContent(bool wide, String q, bool admin) {
     final labels = _sections[tab]!;
-    final name = labels[section];
+    final routes = WorkspaceRoute.byPage[tab]!;
+    final name = routes[section];
     final key = ValueKey((project, tab, name, sectionRevision));
     Widget list(List<Widget> children) => ListView(
       key: PageStorageKey((project, tab, name)),
@@ -41,8 +37,8 @@ extension _WorkspaceNavigation on _HomeState {
       ],
     );
     final body = switch (name) {
-      'Active' || 'Past' => workspaceJobs(wide, q),
-      'Members' => Column(
+      WorkspaceRoute.active || WorkspaceRoute.past => workspaceJobs(wide, q),
+      WorkspaceRoute.members => Column(
         children: [
           if (admin && (!workspaceDetail.basic || viewMemory.pendingMembers))
             Subtabs(
@@ -58,33 +54,49 @@ extension _WorkspaceNavigation on _HomeState {
           ),
         ],
       ),
-      'Allocations' => list(allocationPage(q, admin)),
-      'Usage' => _FeatureView(api, project, 'usage-v2', usageReports),
-      'Products & pricing' => productsCatalog(),
-      'Applications' => _FeatureView(
+      WorkspaceRoute.allocations => list(allocationPage(q, admin)),
+      WorkspaceRoute.usage => _FeatureView(
+        api,
+        project,
+        'usage-v2',
+        usageReports,
+      ),
+      WorkspaceRoute.products => productsCatalog(),
+      WorkspaceRoute.applications => _FeatureView(
         api,
         project,
         'custom-applications',
         (enabled) => catalog(enabled && workspaceDetail.full),
       ),
-      'Stacks' => stacks(),
-      'Virtual machines' => virtualMachines(),
-      'AI' => workspaceAi(),
-      'Networking' || 'Licenses' => resourceList(name),
-      'Grant applications' => grantList(),
-      _ => tab == 5 ? _Drives(this) : projectContent(name),
+      WorkspaceRoute.stacks => stacks(),
+      WorkspaceRoute.machines => virtualMachines(),
+      WorkspaceRoute.ai => workspaceAi(),
+      WorkspaceRoute.networking || WorkspaceRoute.licenses => resourceList(
+        name == WorkspaceRoute.networking ? 'Networking' : 'Licenses',
+      ),
+      WorkspaceRoute.grants => grantList(),
+      WorkspaceRoute.groups => projectContent('Groups'),
+      WorkspaceRoute.subprojects => projectContent('Subprojects'),
+      WorkspaceRoute.projectSettings => projectContent('Project settings'),
+      _ => _Drives(this),
     };
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _SectionBar(
-          labels,
-          section,
-          selectSection,
-          level: workspaceDetail,
-          group: !detail.full && workspaceDetail.full,
+        Row(
+          children: [
+            Expanded(
+              child: _SectionBar(
+                labels,
+                section,
+                selectSection,
+                routes: routes,
+                level: detail,
+              ),
+            ),
+            sectionMenu(),
+          ],
         ),
-        moreTools(),
         Expanded(
           child: KeyedSubtree(key: key, child: body),
         ),
@@ -99,11 +111,12 @@ class _SectionBar extends StatelessWidget {
     this.index,
     this.change, {
     this.level = InterfaceDetail.expert,
-    this.group = false,
-    this.keepAgent = false,
+    this.routes,
+    this.hideAgent = false,
   });
+  final List<WorkspaceRoute>? routes;
   final InterfaceDetail level;
-  final bool group, keepAgent;
+  final bool hideAgent;
   final List<String> labels;
   final int index;
   final ValueChanged<int> change;
@@ -113,21 +126,15 @@ class _SectionBar extends StatelessWidget {
     child: LayoutBuilder(
       builder: (context, c) {
         final indices = [
-          for (final (i, name) in labels.indexed)
+          for (final i in labels.asMap().keys)
             if (i == index ||
-                _visibleAt(name, level) ||
-                keepAgent && name == 'Agent access')
+                (routes == null
+                    ? !(hideAgent && i == 3)
+                    : routes![i].level <= level.index))
               i,
         ];
-        if (group) {
-          indices.sort((a, b) {
-            final byTier = _toolTier(labels[a]).index
-                .compareTo(_toolTier(labels[b]).index);
-            return byTier != 0 ? byTier : a.compareTo(b);
-          });
-        }
         return DefaultTabController(
-          key: ValueKey((labels, index, level, keepAgent, group)),
+          key: ValueKey((labels, index, level, hideAgent)),
           length: indices.length,
           initialIndex: indices.indexOf(index),
           child: TabBar(
@@ -138,30 +145,7 @@ class _SectionBar extends StatelessWidget {
             indicatorColor: blue,
             labelColor: blue,
             unselectedLabelColor: muted,
-            tabs: [
-              for (final (position, i) in indices.indexed)
-                if (group &&
-                    position > 0 &&
-                    _toolTier(labels[i]) !=
-                        _toolTier(labels[indices[position - 1]]))
-                  Tab(
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const VerticalDivider(indent: 10, endIndent: 10),
-                        const SizedBox(width: 4),
-                        Tooltip(
-                          message: _toolTier(labels[i]).toolLabel,
-                          child: Icon(_toolTier(labels[i]).icon, size: 16),
-                        ),
-                        const SizedBox(width: 5),
-                        Text(labels[i]),
-                      ],
-                    ),
-                  )
-                else
-                  Tab(text: labels[i]),
-            ],
+            tabs: [for (final i in indices) Tab(text: labels[i])],
           ),
         );
       },
@@ -180,6 +164,7 @@ class _Directory extends StatefulWidget {
   final String Function(Json) search;
   final Widget Function(VoidCallback)? actions;
   final String? empty;
+  final String initialFilter;
   final Widget? Function(Object)? recovery;
   const _Directory(
     this.label,
@@ -189,6 +174,7 @@ class _Directory extends StatefulWidget {
     this.actions,
     this.onFilter,
     this.empty,
+    this.initialFilter = '',
     this.recovery,
     super.key,
   });
@@ -197,7 +183,14 @@ class _Directory extends StatefulWidget {
 }
 
 class _DirectoryState extends State<_Directory> {
-  String query = '';
+  late String query = widget.initialFilter;
+  late final filter = TextEditingController(text: widget.initialFilter);
+  @override
+  void dispose() {
+    filter.dispose();
+    super.dispose();
+  }
+
   Future<List<Json>>? data;
   void reload() {
     if (mounted) {
@@ -247,6 +240,7 @@ class _DirectoryState extends State<_Directory> {
                   Padding(
                     padding: const EdgeInsets.only(bottom: 10),
                     child: TextField(
+                      controller: filter,
                       onChanged: (v) {
                         setState(() => query = v.trim().toLowerCase());
                         widget.onFilter?.call(query);

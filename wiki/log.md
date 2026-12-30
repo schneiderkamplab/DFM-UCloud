@@ -2,6 +2,12 @@
 
 ## 2026-12-30
 
+* Added [hybrid updates](dashboard.md#what-updates-live) to 3.4.0 on the shared client. Added fixtures for duplicate events, permission-independent delivery, deferred updates, selective reads and manual mode.
+
+* Completed the [3.4.0+35 local review build](state.md) for all [15 review items](../TODO.md). Passed 750 [fixture tests](testing.md#340-fixture-checks), built local mobile previews, audited and replaced the Mac app without backup and verified relaunch. Documented [live streams and refresh](dashboard.md#what-updates-live). No release.
+
+* Installed and restarted local [3.3.1+34](state.md) without backup after 727 fixture tests, clean analysis and macOS package audit. Recorded the [prioritized review](../TODO.md). Added [refresh settings](dashboard.md#automatic-refresh-and-recovery), directory recovery, clearer project selection and retryable draft saves. No release.
+
 * Published [3.3.0](state.md) with [interface modes and compact job cards](interface-modes.md) for all five platforms. Verified all downloads and launched the installed Mac app. Uploaded iOS build 2612.30.3 to TestFlight.
 
 * Installed and restarted the [compact job cards](interface-modes.md#job-cards) build locally without backup. Verified the installed app and process. No publication.

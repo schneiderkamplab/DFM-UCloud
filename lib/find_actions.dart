@@ -21,15 +21,11 @@ Future<void> copyWorkspaceLink(
   }
 }
 
-typedef _PageLocation = (int, int, String);
-
 extension _FindActions on _HomeState {
-  _PageLocation get location => (tab, section, viewMemory.drives.path);
+  PageLocation get location => (tab, section, viewMemory.drives.path);
   void rememberPage() {
     if (traversing) return;
-    if (priorPages.lastOrNull != location) priorPages.add(location);
-    if (priorPages.length > 40) priorPages.removeAt(0);
-    laterPages.clear();
+    navigation.remember(location);
   }
 
   void traverse(bool forward) {

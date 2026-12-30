@@ -10,17 +10,8 @@ List<String> _bindings(Json item) => [
 ];
 
 extension _Resources on _HomeState {
-  Future<List<Json>> workspaceApplications(String? scope) async {
-    return (await api.list(
-      'grants/v2/browse',
-      project: scope,
-      query: const {
-        'includeOutgoingApplications': 'true',
-        'filter': 'SHOW_ALL',
-        'includeIngoingApplications': 'false',
-      },
-    )).where((v) => _outgoingGrant(v, scope, api.user)).toList();
-  }
+  Future<List<Json>> workspaceApplications(String? scope) =>
+      _sentApplications(api, scope);
 
   Widget grantList({String? only}) {
     final scope = project;

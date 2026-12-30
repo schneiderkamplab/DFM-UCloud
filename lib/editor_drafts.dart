@@ -46,6 +46,52 @@ mixin _DraftEditor<T extends StatefulWidget> on State<T> {
   String? baseline;
   bool deciding = false;
   bool saved = false;
+  String? draftError;
+  DateTime? savedAt;
+  bool savingDraft = false;
+  int writeVersion = 0;
+
+  Widget draftStatus({required bool busy, bool automatic = true}) {
+    if (draftError case final String reason) {
+      return Semantics(
+        liveRegion: true,
+        child: Wrap(
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 8,
+          children: [
+            Text(
+              'Draft not saved · $reason',
+              style: small.copyWith(color: Theme.of(context).colorScheme.error),
+            ),
+            TextButton.icon(
+              onPressed: busy || savingDraft ? null : () => persist(snapshot()),
+              icon: const Icon(Icons.refresh),
+              label: const Text('Retry save'),
+            ),
+          ],
+        ),
+      );
+    }
+    if (!automatic) return const SizedBox.shrink();
+    return Wrap(
+      spacing: 6,
+      children: [
+        Text(
+          savingDraft
+              ? 'Saving draft…'
+              : saved
+              ? 'Draft saved locally'
+              : changed
+              ? 'Editing · not yet saved'
+              : 'Drafts save automatically on this device',
+          style: small,
+        ),
+        if (saved && savedAt != null)
+          Text(TimeOfDay.fromDateTime(savedAt!).format(context), style: small),
+      ],
+    );
+  }
+
   Timer? debounce;
   Future<void> writes = Future.value();
   Json? snapshot();
@@ -96,6 +142,7 @@ mixin _DraftEditor<T extends StatefulWidget> on State<T> {
       if (mounted) {
         setState(() {
           saved = true;
+          savedAt = date;
           baseline = jsonEncode(snapshot());
         });
       }
@@ -124,26 +171,42 @@ mixin _DraftEditor<T extends StatefulWidget> on State<T> {
   Future<bool> persist(Json? data) async {
     debounce?.cancel();
     if (store == null) return true;
-    bool ok = true;
+    final version = ++writeVersion;
     final encoded = jsonEncode(data);
+    // Snapshot mutable launch options before joining the per-editor queue.
+    final frozen = data == null ? null : jsonDecode(encoded) as Json;
+    if (mounted && data != null) setState(() => savingDraft = true);
+    var ok = true;
     writes = writes.then((_) async {
       try {
-        await store!.write(data);
-        if (mounted && data != null && encoded == jsonEncode(snapshot())) {
+        await store!.write(frozen);
+        if (mounted && version == writeVersion) {
           setState(() {
-            saved = true;
+            draftError = null;
             baseline = encoded;
+            saved = data != null && encoded == jsonEncode(snapshot());
+            savedAt = saved ? DateTime.now() : null;
           });
         }
       } catch (e) {
         ok = false;
-        if (mounted) {
+        if (!mounted || version != writeVersion) return;
+        if (data == null) {
           notice(
             context,
-            e is Problem
-                ? e.text
-                : 'Could not update the local draft. Check secure storage.',
+            'Could not remove the saved draft. Check secure storage.',
           );
+        } else {
+          setState(() {
+            saved = false;
+            draftError = e is Problem
+                ? e.text
+                : 'Check secure storage on this device.';
+          });
+        }
+      } finally {
+        if (mounted && version == writeVersion) {
+          setState(() => savingDraft = false);
         }
       }
     });

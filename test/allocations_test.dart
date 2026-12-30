@@ -550,6 +550,19 @@ void main() {
           findsOneWidget,
         );
         expect(find.text('Review application'), findsNothing);
+        if (api.timeout) {
+          api.existing = {
+            'id': 'fixture-received',
+            'createdBy': 'alex',
+            'currentRevision': {'document': rev},
+            'status': {'overallState': 'IN_PROGRESS'},
+          };
+          await _tap(t, 'Check sent applications');
+          expect(find.text('Application #fixture-received'), findsOneWidget);
+          await _tap(t, 'Application #fixture-received');
+          expect(find.textContaining('Fixture purpose'), findsWidgets);
+          expect(api.sends, hasLength(1));
+        }
         await t.pumpWidget(const SizedBox());
       },
     );
@@ -563,6 +576,38 @@ void main() {
       expect(() => scale.toRaw(n), throwsFormatException);
     }
   });
+
+  testWidgets(
+    'A blocked draft stays visible through another notice and retries the latest answers',
+    (t) async {
+      final api = _Fixture();
+      await _start(t, api, project: 'nlp');
+      await _tap(t, 'Apply for resources');
+      await _tap(t, 'Research computing');
+      final answer = find.byKey(const ValueKey(('answer', 'demo-fund', 0)));
+      await t.enterText(answer, 'Fixture text containing the word password');
+      await t.pump(const Duration(seconds: 1));
+      await t.pumpAndSettle();
+      final warning = find.textContaining('Draft not saved');
+      expect(warning, findsOneWidget);
+      notice(t.element(answer), 'Another message');
+      await t.pump(const Duration(seconds: 6));
+      await t.pumpAndSettle();
+      expect(warning, findsOneWidget);
+      await t.enterText(answer, 'Revised fixture answer');
+      await t.pump();
+      await _tap(t, 'Retry save');
+      expect(warning, findsNothing);
+      expect(find.text('Draft saved locally'), findsOneWidget);
+      await t.pageBack();
+      await t.pumpAndSettle();
+      await _tap(t, 'Apply for resources');
+      await _tap(t, 'Resume draft');
+      expect(find.text('Revised fixture answer'), findsOneWidget);
+      expect(api.sends, isEmpty);
+      await t.pumpWidget(const SizedBox());
+    },
+  );
 
   testWidgets(
     'Application autosave restores only in its original workspace and never submits',

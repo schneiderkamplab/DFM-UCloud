@@ -142,11 +142,27 @@ In the target workspace open **Jobs → Past**. Search loaded pages by name, ID,
 
 Check the app version, machine, number of nodes, duration, name, hostname, SSH, startup inputs and folders. Use Advanced settings for structured inputs. Recheck writable folders because they still point to the source paths. Exclusive bindings such as public IPs are listed as exclusions. If the machine is unavailable, choose a replacement. **Review launch** shows the target workspace and draft. **Cancel** returns to editing. Only **Start job** submits a new job. Running processes and filesystem snapshots are not restored.
 
-The dashboard loads up to three workspaces concurrently. It checks for refresh every 45 seconds when visible and reloads after at least two minutes. Workspace views refresh every 45 seconds. During refresh, data from previous successful reads may still be visible. A plus indicates incomplete totals and a dash indicates no confirmed count. Open the incomplete indicator for affected workspaces. Queue counts only cover jobs visible to your account.
+## Automatic refresh and recovery
+
+Open **Settings → Appearance → Automatic refresh**, or search Quick find for **Automatic refresh**. The default is **2 minutes** to balance freshness and network use across many workspaces. Choose **Manual only**, **30 seconds**, **1 minute**, **2 minutes**, **5 minutes** or **10 minutes**. The setting takes effect immediately and stays on this device. Demo settings are separate. Manual refresh, notifications and live telemetry remain available independently.
+
+Scheduled updates run while the workspace is visible in the foreground. They skip open dialogs and busy screens. In Drives, the timer refreshes the idle Files or Trash listing and leaves active selections and transfers alone. If the workspace directory is unavailable, the dashboard keeps your filter and search. Use **Retry** to recheck access. When the directory confirms a project is gone, the app removes its cached data and explains the change if it was selected.
+
+The dashboard loads up to three workspaces concurrently, prioritizing activity before balances. All-workspace Jobs skips wallets. Running jobs trigger address lookups. A balance failure leaves the job list available. Drives uses the header refresh button or ⌘R on Mac and Ctrl+R elsewhere. The listing refresh keeps the path, order and still-valid selection. **File tools** contains path and size actions. The arrow beside the sort field indicates direction.
+
+For an unconfirmed submission, use **Check Jobs** or **Check sent applications** to inspect the original workspace. Compare the ID, settings and request details. A similar name or an empty result cannot establish delivery. Neither check resubmits.
+
+During refresh, data from previous successful reads may still be visible. A plus indicates incomplete totals and a dash indicates no confirmed count. Open the incomplete indicator for affected workspaces. Queue counts only cover jobs visible to your account.
+
+### What updates live?
+
+With automatic refresh enabled, UCloud listens for changes over a WebSocket. System notification permission is optional. Job changes update the affected dashboard workspaces when the job IDs are known. A new job with no known workspace triggers an activity check across the dashboard. Low balance and grant decisions refresh visible balances. Project changes prompt an access check. Successful scoped tasks can refresh an idle file listing. The app batches nearby events and defers updates while busy.
+
+The interval covers changes the stream misses, including events suppressed by server preferences. **Manual only** disables both scheduled and event-driven page refresh. System alerts, individual job telemetry and streaming file searches remain independent. Closing the app ends the connection.
 
 ## Job controls and alerts
 
-Open a job and choose **Stop job** or **Cancel queued job**. Check the workspace and numeric ID, especially if several jobs have the same name. The app checks again after confirmation. A submitted stop can take time to appear. If the response is lost, **Check job** reads the latest state without sending another stop. Agent requests identify their origin and request reference. A queued job that starts before confirmation requires a fresh review.
+On phones, open a job and tap **Actions** to find Adjust time, Clone, Assistant and job management. SSH and Web stay directly visible when available. Wider views show direct buttons. Choose **Stop job** or **Cancel queued job**. Check the workspace and numeric ID, especially if several jobs have the same name. The app checks again after confirmation. A submitted stop can take time to appear. If the response is lost, **Check job** reads the latest state without sending another stop. Agent requests identify their origin and request reference. A queued job that starts before confirmation requires a fresh review.
 
 Select the service status row for ongoing and upcoming [SDU events](https://status.cloud.sdu.dk/). Ongoing and upcoming items appear separately. Explicitly zoned ISO timestamps use local time. Other periods retain the published label. A failed refresh marks the last successful results as stale. It checks every five minutes while visible. Use **Refresh** in the event dialog for a new check.
 
@@ -168,7 +184,7 @@ On this device, UCloud restores the terminal app, mode and tmux name for this ac
 
 Each job has its own tmux name. UCloud remembers up to 64 custom names per account. Returning to the suggested name removes that override. Preview sessions ignore these settings.
 
-The embedded terminal remembers device zoom and the minimum grid. After connecting it saves the SSH username and authentication method in secure storage for the same account, job and endpoint. **Forget host and saved key** also resets that login choice. Saving a private key still requires explicit opt-in.
+The embedded terminal remembers device zoom and the minimum grid. After connecting it saves the SSH username and authentication method in secure storage for the same account, job and endpoint. Use **Host trust → Reset job login** to clear that login choice. Saving a private key still requires explicit opt-in.
 
 ### Desktop terminals
 
@@ -178,7 +194,7 @@ For external SSH on Linux, **System terminal** tries x-terminal-emulator, GNOME 
 
 ### Embedded SSH on all five platforms
 
-Choose **Embedded terminal** and select plain SSH, standard tmux, or **tmux -CC**. Use **Continue to login** to review the address and enter the SSH username and authentication method. These are SSH credentials, separate from UCloud sign-in. On first connection verify the SHA-256 host fingerprint independently. A changed key blocks the connection. **Forget host and saved key** deletes both for the endpoint.
+Choose **Embedded terminal** and select plain SSH, standard tmux, or **tmux -CC**. Use **Continue to login** to review the address and enter the SSH username and authentication method. These are SSH credentials, separate from UCloud sign-in. On first connection verify the SHA-256 host fingerprint independently. A changed key blocks the connection. After verifying the change, **Host trust → Forget host fingerprint** removes just the pin. The next connection asks for verification again.
 
 You can paste an OpenSSH or PEM key and optionally save it in device secure storage. Clear the clipboard after import. Passwords and key passphrases are never saved. A key-authenticated tmux connection can retry once after an interruption while the screen is open. To reconnect manually, use the same session name.
 
@@ -206,7 +222,7 @@ Enter the passphrase during import and review the fingerprint. The app keeps the
 - For OpenSSH outside the app, [the offline converter](../tool/ssh_backup.py) requires Python with `cryptography` and `bcrypt`. Run `python3 tool/ssh_backup.py backup.ucssh new-key` in a terminal and enter the passphrase at the prompt. The new OpenSSH file uses the same passphrase. The converter refuses to overwrite an existing destination.
 - **Send key** transfers a copy using paired devices. Export and sending each require fresh device verification. On Linux use the packaged app with its polkit policy and a desktop authentication agent. Canceling verification or an unavailable authentication service blocks the copy. Normal SSH use, including reconnects, does not request this verification.
 
-Saved pairs migrate automatically on first access, one account at a time. After migration, listing keys reads the public index. Keys saved only for a specific address migrate separately when that address is opened. Use **Forget host and saved key** to remove those copies.
+Saved pairs migrate automatically on first access, one account at a time. After migration, listing keys reads the public index. Keys saved only for a specific address migrate separately when that address is opened. Use **Host trust → Forget saved identity** to remove the address-specific copy. This preserves the pin, job preferences, device library and public registration.
 
 #### Transfer a private key
 

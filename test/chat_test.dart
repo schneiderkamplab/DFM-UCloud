@@ -816,6 +816,15 @@ void main() {
       );
       expect(find.textContaining('New context'), findsOneWidget);
       expect(find.textContaining('MCP off'), findsOneWidget);
+      expect(find.text('Earlier messages excluded'), findsOneWidget);
+      await tap('Edit summary');
+      await t.enterText(
+        find.byType(TextFormField).last,
+        'Continue reviewing the fixture.',
+      );
+      await tap('Insert into draft');
+      expect(field.text, 'Continue reviewing the fixture.\nsynthetic');
+      expect(find.textContaining('MCP off'), findsOneWidget);
       await t.pumpWidget(const SizedBox());
     },
     variant: const TargetPlatformVariant({

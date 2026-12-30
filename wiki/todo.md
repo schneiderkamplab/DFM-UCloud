@@ -7,6 +7,11 @@ description: Ordered work and acceptance checks.
 
 ## Product roadmap
 
+- [x] Implement the [15 review items](../TODO.md) for the local 3.4.0 build, including refresh preference failure handling and the [fixture review](testing.md#340-fixture-checks).
+- [ ] Before publication, verify Windows and Linux packages and complete the [native checklist](testing.md#native-checks-before-publication). Wait for approval before distribution.
+
+- [x] Implement the first [3.3.1 review build](state.md) and verify shared Flutter behavior with fixtures across five target variants.
+
 - [x] Publish [3.3.0](state.md) for five platforms, verify package checksums, launch the installed Mac build and upload to TestFlight.
 
 - [x] Simplify [job cards](interface-modes.md#job-cards) while keeping SSH, Web and job details accessible in one step.

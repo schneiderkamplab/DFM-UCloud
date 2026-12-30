@@ -265,15 +265,22 @@ class _EmbeddedShellState extends State<EmbeddedShell>
     return true;
   }
 
-  Future<void> forget() async {
+  Future<void> forget(String action) async {
+    final fingerprint = action == 'Forget host fingerprint';
+    final login = action == 'Reset job login';
+
     retry?.cancel();
     lost = false;
     final yes = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Forget this host?'),
-        content: const Text(
-          'Delete the saved fingerprint and SSH key for this address and reset this job’s login preferences on this device.',
+        title: Text('$action?'),
+        content: Text(
+          '${fingerprint
+              ? "Verify the server fingerprint again on the next connection. The saved identity and login stay in place."
+              : login
+              ? "Clear the username and login method for this job. The saved fingerprint and key stay in place."
+              : "Remove the saved private key for this address only. The server fingerprint and job preferences stay in place."} Device library keys and public keys registered on UCloud are unchanged.',
         ),
         actions: [
           TextButton(
@@ -282,19 +289,28 @@ class _EmbeddedShellState extends State<EmbeddedShell>
           ),
           TextButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('Forget'),
+            child: Text(login ? 'Reset' : 'Forget'),
           ),
         ],
       ),
     );
     if (yes != true || !mounted) return;
     try {
-      await identity.forget();
-      await sshStore.delete(key: loginPreference);
-      await sshStore.delete(key: host);
+      if (fingerprint) {
+        await sshStore.delete(key: host);
+      } else if (login) {
+        await sshStore.delete(key: loginPreference);
+      } else {
+        await identity.forget();
+      }
       if (mounted) {
         setState(() {
-          stored = false;
+          error = null;
+          if (fingerprint) return;
+          if (!login) {
+            stored = false;
+            return;
+          }
           selected = null;
           user.text = widget.target.user ?? '';
           useKey = true;
@@ -889,10 +905,12 @@ class _EmbeddedShellState extends State<EmbeddedShell>
           tilePadding: EdgeInsets.zero,
           title: const Text('Host trust'),
           children: [
-            TextButton(
-              onPressed: forget,
-              child: const Text('Forget host and saved key'),
-            ),
+            for (final action in [
+              'Forget host fingerprint',
+              if (stored) 'Forget saved identity',
+              'Reset job login',
+            ])
+              TextButton(onPressed: () => forget(action), child: Text(action)),
           ],
         ),
       ],

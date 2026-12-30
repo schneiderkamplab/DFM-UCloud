@@ -26,11 +26,13 @@ Each column adds to the preceding column. Availability still depends on the acti
 
 Beginner and Advanced use compact cards on Dashboard, Overview and Jobs. The job name opens full details. SSH and Web open connection options where available. Expand one card using the down arrow for the job identifiers, hardware, cloning, time adjustment on running jobs, and addresses or queue information. The up arrow collapses that card. Cross-workspace lists retain the workspace and available owner information. Advanced also shows the job number and product on compact cards.
 
-Dashboard has its own compact or expanded rows toggle for each mode during this session. Use Show more in Overview or Jobs to see the full cards for that section. Expert starts with the full layout. Past jobs use shorter summaries in the simplified modes and retain Settings and Review & rerun.
+On Dashboard, toggle compact or expanded rows. On Overview and Jobs → Active, open **Section tools** (•••) and choose **Expanded job cards**. The app remembers this layout across those views for the current account and mode. Expert starts expanded. Past jobs use shorter summaries in simplified modes and retain Settings and Review & rerun.
 
 ## Reaching additional controls
 
-Use **Show more** to expand the current area without changing the saved mode. Beginner reveals both **More tools** (Advanced features) and **Expert tools** in one step. Advanced reveals just the Expert additions. The labels appear only where that group adds controls. Grouped tabs mark the start of each new group with a divider and its matching icon. On narrow screens, long-press a group label to read its description. Expanded file menus separate available actions under the same headings. **Show less** restores the compact view. Workspace expansions are local to the current workspace and section for this session. A launch editor, terminal or Assistant can also reveal its own controls. In Beginner, plain embedded SSH shows a short summary. Expand it to choose another terminal or tmux. A previously selected external terminal or tmux configuration remains visible.
+Use **Section tools** beside the tabs to see destinations under **More tools** and **Expert tools**. Selecting Applications opens that tab alone. Returning to Active preserves the card layout. Options such as multi-job selection and additional file actions apply only to that section. In Access, select Agent access directly from this menu. In Settings, the menu offers additional account pages, notification rules or model options where applicable.
+
+Editors, the embedded terminal and Assistant still have local **Show more** controls. Expanding one of those editors keeps entered values and leaves workspace navigation unchanged.
 
 Quick find can open a hidden destination directly. For example, search for **Stacks**, open the result and return to **Active**. Stacks disappears from the tab row again. A selected destination stays visible until you leave it. A running Agent access session remains reachable in Access. The modes do not change sharing grants, workspace permissions, MCP confirmation policies or credential protection.
 

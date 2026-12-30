@@ -179,6 +179,16 @@ void main() {
       await open(t, api);
       await t.enterText(find.byType(TextField).first, 'Shell');
       await t.pumpAndSettle();
+      await t.scrollUntilVisible(
+        find.text('Load older jobs'),
+        180,
+        scrollable: find
+            .descendant(
+              of: find.byType(CustomScrollView).last,
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
       await tap(t, 'Load older jobs');
       await t.ensureVisible(find.text('Expired').first);
       await t.pumpAndSettle();

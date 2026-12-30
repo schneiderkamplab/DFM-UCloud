@@ -271,6 +271,21 @@ void main() {
       await t.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
       await t.pumpAndSettle();
       expect(find.text('3 selected'), findsOneWidget);
+      final dynamic panel = (t.state(find.byType(Home)) as dynamic).drivePanel;
+      final oldPath = panel.path,
+          oldOrder = panel.ordering,
+          oldRevision = panel.rev;
+      final modifier = Platform.isMacOS
+          ? LogicalKeyboardKey.metaLeft
+          : LogicalKeyboardKey.controlLeft;
+      await t.sendKeyDownEvent(modifier);
+      await t.sendKeyEvent(LogicalKeyboardKey.keyR);
+      await t.sendKeyUpEvent(modifier);
+      await t.pumpAndSettle();
+      expect(panel.rev, oldRevision + 1);
+      expect(panel.path, oldPath);
+      expect(panel.ordering, oldOrder);
+      expect(find.text('3 selected'), findsOneWidget);
       await t.enterText(find.widgetWithText(TextField, 'Find files'), 'big');
       await t.pumpAndSettle();
       expect(find.text('1 selected'), findsOneWidget);
@@ -324,7 +339,9 @@ void main() {
     t,
   ) async {
     await open(t, _Roots());
-    await t.tap(find.byTooltip('Compare drive sizes'));
+    await t.tap(find.byTooltip('File tools'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Compare drive sizes'));
     await t.pumpAndSettle();
     expect(find.text('4 of 5'), findsOneWidget);
     expect(find.text('Calculate missing sizes (1)'), findsOneWidget);

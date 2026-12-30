@@ -197,6 +197,8 @@ class _GrantApplicationState extends State<GrantApplication>
 
   String? error, receipt;
   Json? submittedDocument;
+  String? receiptId;
+  bool rejected = false;
   bool get allowed =>
       widget.current() && widget.api.user == account && !widget.api.closed;
   String date(DateTime d) =>
@@ -517,6 +519,8 @@ class _GrantApplicationState extends State<GrantApplication>
           return;
         }
       }
+      rejected = false;
+      submittedDocument = jsonDecode(jsonEncode(body['revision'])) as Json;
       widget.proposal?.state = 'submitting';
       final result = await widget.api.request(
         'grants/v2/submitRevision',
@@ -530,7 +534,7 @@ class _GrantApplicationState extends State<GrantApplication>
         if (mounted) Navigator.pop(context, id);
         return;
       }
-      submittedDocument = jsonDecode(jsonEncode(body['revision'])) as Json;
+      receiptId = id;
       if (store != null) await persist(null);
       receipt = widget.api.demo
           ? 'Demo complete · No application sent'
@@ -541,6 +545,7 @@ class _GrantApplicationState extends State<GrantApplication>
         receipt =
             'Submission unconfirmed. Check sent applications before retrying.';
       } else if (e is Problem) {
+        rejected = true;
         error = e.text;
       } else {
         receipt = 'Submission unconfirmed. Check your sent grant applications in UCloud before trying again.';
@@ -683,15 +688,12 @@ class _GrantApplicationState extends State<GrantApplication>
                   ],
                 ),
               ),
-            if (store != null)
-              Text(
-                saved
-                    ? 'Draft saved locally'
-                    : 'Drafts save automatically on this device',
-                style: small,
-              ),
+            if (store != null) draftStatus(busy: busy),
             if (error != null)
-              Text(error!, style: strong.copyWith(color: amber)),
+              if (rejected)
+                _SubmissionReceipt(_Outcome.rejected, widget.title, note: error)
+              else
+                Text(error!, style: strong.copyWith(color: amber)),
             Text(
               chosen.isEmpty
                   ? 'Select a grant giver to see available resources.'
@@ -780,14 +782,32 @@ class _GrantApplicationState extends State<GrantApplication>
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           if (receipt != null) ...[
-                            SettingNotice(
-                              receipt!,
-                              warning: receipt!.contains('unconfirmed'),
+                            _SubmissionReceipt(
+                              receiptId == null
+                                  ? _Outcome.unknown
+                                  : _Outcome.confirmed,
+                              widget.title,
+                              note: receipt,
+                              action: OutlinedButton.icon(
+                                icon: const Icon(Icons.fact_check_outlined),
+                                label: const Text('Check sent applications'),
+                                onPressed: () => _checkApplications(
+                                  context,
+                                  widget.api,
+                                  widget.project,
+                                  widget.title,
+                                  () => mounted && allowed,
+                                  submittedDocument!,
+                                  receiptId ?? widget.revision?['id'],
+                                ),
+                              ),
                             ),
                             if (submittedDocument case final Json document)
                               ExpansionTile(
                                 title: Text(
-                                  widget.api.demo
+                                  receiptId == null
+                                      ? 'Requested application'
+                                      : widget.api.demo
                                       ? 'Simulated application'
                                       : 'Submitted application',
                                 ),

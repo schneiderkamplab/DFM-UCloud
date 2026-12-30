@@ -1,5 +1,7 @@
 import 'dart:io';
 
+import 'package:shared_preferences/shared_preferences.dart';
+
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter/services.dart';
 import 'package:ucloud_app/connections.dart';
@@ -294,6 +296,8 @@ void main() {
   testWidgets(
     'Failed quiet refresh clears obsolete jobs without reporting zero',
     (t) async {
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      SharedPreferences.setMockInitialValues({});
       final fixture = FailingPreview();
       await t.pumpWidget(MaterialApp(home: Home(fixture, () {})));
       await t.pumpAndSettle();
@@ -311,7 +315,9 @@ void main() {
       await t.tap(find.text('Jobs'));
       await t.pumpAndSettle();
       fixture.fail = true;
-      await t.pump(const Duration(seconds: 46));
+      await t.pump(const Duration(seconds: 90));
+      expect(find.text('Model training'), findsOneWidget);
+      await t.pump(const Duration(seconds: 31));
       await t.pumpAndSettle();
       expect(find.text('Model training'), findsNothing);
       expect(find.text('Jobs • Read denied'), findsOneWidget);

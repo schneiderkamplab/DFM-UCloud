@@ -100,7 +100,14 @@ class _DrivesState extends State<_Drives> {
   String get path => mode == 4 ? m.trash : m.path;
   RequestClient? saving;
   @override
+  void initState() {
+    super.initState();
+    home.drivePanel = this;
+  }
+
+  @override
   void dispose() {
+    if (home.drivePanel == this) home.drivePanel = null;
     saving?.close();
     super.dispose();
   }
@@ -234,6 +241,44 @@ class _DrivesState extends State<_Drives> {
       !api.closed;
   void refreshProgress() {
     if (mounted) setState(() {});
+  }
+
+  bool refreshListing() {
+    if (!active || mode != 0 && mode != 4) return false;
+    if (m.upload.isEmpty &&
+        reviewingFiles == null &&
+        !home.busy &&
+        !reading &&
+        !loadingRoots) {
+      setState(() {
+        invalidateSizes();
+        rev++;
+      });
+    }
+    return true;
+  }
+
+  void refreshIfIdle() {
+    if (fileFilter.isNotEmpty ||
+        selected.isNotEmpty ||
+        scanning.isNotEmpty ||
+        loadingRoots ||
+        saving != null ||
+        m.queue != null ||
+        reading) {
+      return;
+    }
+    refreshListing();
+  }
+
+  bool reading = false;
+  Future<List<Json>> readListing() async {
+    reading = true;
+    try {
+      return await load(path);
+    } finally {
+      reading = false;
+    }
   }
 
   void refresh() {
@@ -556,6 +601,13 @@ class _DrivesState extends State<_Drives> {
       next = page['next'];
       if (next != null && !seen.add(next)) throw const FormatException();
     } while (next != null && next.isNotEmpty);
+    final fresh = {
+      for (final row in result)
+        if (selectable(row)) entryPath(row): editableFile(row),
+    };
+    selected.removeWhere((key, _) => !fresh.containsKey(key));
+    selected.updateAll((key, _) => fresh[key]!);
+    if (!selected.containsKey(selectionAnchor)) selectionAnchor = null;
     listed = result;
     orderFiles();
     return result;
@@ -902,93 +954,138 @@ class _DrivesState extends State<_Drives> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Wrap(
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            TextButton.icon(
-              onPressed: () => browse(''),
-              icon: const Icon(Icons.storage),
-              label: Text(mode == 4 ? 'Trash by drive' : 'All drives'),
-            ),
-            for (int i = 1; i < parts.length; i++)
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          reverse: path.isNotEmpty,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
               TextButton.icon(
-                onPressed: () => browse(parts.take(i + 1).join('/')),
-                icon: const Icon(Icons.chevron_right),
-                label: Text(
-                  i == 1
-                      ? (visibleDrives[parts[i]]?['specification']?['title'] ??
-                            parts[i])
-                      : parts[i],
+                onPressed: () => browse(''),
+                icon: const Icon(Icons.storage),
+                label: Text(mode == 4 ? 'Trash by drive' : 'All drives'),
+              ),
+              for (int i = 1; i < parts.length; i++)
+                TextButton.icon(
+                  onPressed: () => browse(parts.take(i + 1).join('/')),
+                  icon: const Icon(Icons.chevron_right),
+                  label: Text(
+                    i == 1
+                        ? (visibleDrives[parts[i]]?['specification']?['title'] ??
+                              parts[i])
+                        : parts[i],
+                  ),
+                ),
+            ],
+          ),
+        ),
+        if (mode == 0 || path.isNotEmpty)
+          Row(
+            children: [
+              Expanded(
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: PopupMenuButton<String>(
+                    tooltip: 'Sort',
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(Icons.sort),
+                          const SizedBox(width: 5),
+                          Flexible(
+                            child: Text(
+                              ordering.split(' ').first,
+                              style: strong,
+                            ),
+                          ),
+                          Icon(
+                            ordering == 'Name' || ordering.endsWith('ascending')
+                                ? Icons.arrow_upward
+                                : Icons.arrow_downward,
+                            size: 18,
+                            semanticLabel: _fileOrders[ordering],
+                          ),
+                        ],
+                      ),
+                    ),
+                    onSelected: (v) => chooseOrdering(sortingDrives, v),
+                    itemBuilder: (_) => [
+                      for (final entry in _fileOrders.entries)
+                        CheckedPopupMenuItem(
+                          value: entry.key,
+                          checked: ordering == entry.key,
+                          child: Text(entry.value),
+                        ),
+                    ],
+                  ),
                 ),
               ),
-            IconButton(
-              tooltip: 'Refresh',
-              onPressed: refresh,
-              icon: const Icon(Icons.refresh),
-            ),
-            if (mode == 0)
-              IconButton(
-                tooltip: 'Transfers',
-                onPressed: home.busy || m.upload.isNotEmpty ? null : transfers,
-                icon: Badge(
-                  isLabelVisible: m.queue != null,
-                  child: const Icon(Icons.sync_alt),
+              if (mode == 0)
+                IconButton(
+                  tooltip: 'Transfers',
+                  onPressed: home.busy || m.upload.isNotEmpty
+                      ? null
+                      : transfers,
+                  icon: Badge(
+                    isLabelVisible: m.queue != null,
+                    child: const Icon(Icons.sync_alt),
+                  ),
                 ),
-              ),
-            if (mode == 0 && path.isEmpty && listed.isNotEmpty)
-              IconButton(
-                tooltip: 'Compare drive sizes',
-                onPressed: driveMap,
-                icon: const Icon(Icons.grid_view),
-              ),
-            if (mode == 0)
-              IconButton(
-                tooltip: 'Go to path',
-                onPressed: () async {
-                  final result = await _input(
-                    context,
-                    'Go to folder',
-                    'UCloud path',
-                    initial: path,
-                    validate: (v) =>
-                        _validPath(v) ? null : 'Enter an absolute UCloud path.',
-                  );
-                  if (result != null) browse(result);
-                },
-                icon: const Icon(Icons.edit_location_alt_outlined),
-              ),
-            if (path.isNotEmpty) ...[
-              IconButton(
-                tooltip: 'Copy path',
-                onPressed: () => operate('Copy path', path),
-                icon: const Icon(Icons.copy),
-              ),
-              IconButton(
-                tooltip: 'Show hidden files',
-                isSelected: m.hidden,
-                onPressed: () {
-                  m.hidden = !m.hidden;
-                  refresh();
-                },
-                icon: const Icon(Icons.visibility_outlined),
+              MenuAnchor(
+                menuChildren: [
+                  if (mode == 0 && path.isEmpty && listed.isNotEmpty)
+                    MenuItemButton(
+                      onPressed: driveMap,
+                      leadingIcon: const Icon(Icons.grid_view),
+                      child: const Text('Compare drive sizes'),
+                    ),
+                  if (mode == 0)
+                    MenuItemButton(
+                      onPressed: () async {
+                        final result = await _input(
+                          context,
+                          'Go to folder',
+                          'UCloud path',
+                          initial: path,
+                          validate: (v) => _validPath(v)
+                              ? null
+                              : 'Enter an absolute UCloud path.',
+                        );
+                        if (result != null) browse(result);
+                      },
+                      leadingIcon: const Icon(Icons.edit_location_alt_outlined),
+                      child: const Text('Go to path'),
+                    ),
+                  if (path.isNotEmpty) ...[
+                    MenuItemButton(
+                      onPressed: () => operate('Copy path', path),
+                      leadingIcon: const Icon(Icons.copy),
+                      child: const Text('Copy path'),
+                    ),
+                    MenuItemButton(
+                      onPressed: () {
+                        m.hidden = !m.hidden;
+                        refresh();
+                      },
+                      leadingIcon: const Icon(Icons.visibility_outlined),
+                      child: Text(
+                        m.hidden ? 'Hide hidden files' : 'Show hidden files',
+                      ),
+                    ),
+                  ],
+                ],
+                builder: (c, controller, _) => IconButton(
+                  tooltip: 'File tools',
+                  icon: const Icon(Icons.more_horiz),
+                  onPressed: () => controller.isOpen
+                      ? controller.close()
+                      : controller.open(),
+                ),
               ),
             ],
-            if (path.isNotEmpty || mode == 0)
-              PopupMenuButton<String>(
-                tooltip: 'Sort',
-                icon: const Icon(Icons.sort),
-                onSelected: (v) => chooseOrdering(sortingDrives, v),
-                itemBuilder: (_) => [
-                  for (final entry in _fileOrders.entries)
-                    CheckedPopupMenuItem(
-                      value: entry.key,
-                      checked: ordering == entry.key,
-                      child: Text(entry.value),
-                    ),
-                ],
-              ),
-          ],
-        ),
+          ),
         if (scope != null && path.isEmpty)
           SwitchListTile.adaptive(
             contentPadding: EdgeInsets.zero,
@@ -1143,10 +1240,11 @@ class _DrivesState extends State<_Drives> {
           Expanded(
             child: _Directory(
               path.isEmpty ? 'Drives' : 'Files',
-              () => load(path),
+              readListing,
               (v) => _specName(v),
               fileRow,
               key: ValueKey(rev),
+              initialFilter: fileFilter,
               onFilter: filterFiles,
               actions: toolbar,
             ),

@@ -1,5 +1,163 @@
 # UCloud app roadmap
 
+## 3.4.0 · Reliability, interaction and architecture
+
+The full review below is consolidated into **3.4.0+35**. The earlier 3.3.1+34 installation was a local checkpoint. All 15 items target the shared client on macOS, iOS, Android, Windows and Linux. The original impact and effort estimates below describe individual improvements and overlap. Administrator and provider features remain separate. [Current build evidence](wiki/state.md) · [Test procedures and remaining physical checks](wiki/testing.md).
+
+| Review | Implementation in the local build | Verification |
+|---|---|---|
+| 01 | Preserve scope and query during directory outages. Gate stale rows and remove revoked scopes. | Full and token-only synthetic sessions, retry and removal |
+| 02 | Load activity before balances, skip wallets in all-workspace Jobs, request addresses for running jobs, coalesce refreshes and route Drives refresh to the listing. | Delayed wallets, failed reads, overlapping loads and storage request counts |
+| 03 | Give the workspace title a labeled hit area and qualify duplicate names. | Five platform variants and same-name projects |
+| 04 | Combine search and sorting, condense status counts, show applied filters and provide Clear all filters. | Small and scaled screens, real taps, split pane and history |
+| 05 | Surface draft status and retry next to the editor. | Save failure, latest edited text and reopening |
+| 06 | Give launch and application receipts explicit outcomes and read-only checks in the original workspace. | Accepted write followed by lost reply, inspect result with exactly one submission |
+| 07 | List hidden destinations by tier. Keep section options separate from remembered card density. | Beginner opens Applications and returns to compact Active, saved card preference survives recreation |
+| 08 | Keep SSH and Web prominent. Put job management in Actions on narrow screens. | Running, queued, completed and read-only at 160% |
+| 09 | Put breadcrumbs on their own line, label sort direction and group occasional actions in File tools. | Drive and file sort journeys, selection across refresh and long paths |
+| 10 | Show Assistant scope and review policy at the composer. Identify excluded history and offer an editable summary. | Restored history, model and access changes, automatic actions and expiry |
+| 11 | Register workspace routes with stable identifiers, aliases, parent and visibility. Read legacy numeric locations. | Route round trips, invalid identifiers and Quick find |
+| 12 | Extract dashboard data, refresh policy, navigation history and view memory into separate libraries. | Widget-free fixture checks for late results, directory outage, account change and partial data |
+| 13 | Build active and past jobs and conversation messages lazily. Reuse filtered and sorted job results during selection. | 1,000 jobs, a long chat, position retention and local profile comparison |
+| 14 | Separate endpoint fingerprint, saved identity and job login recovery. | Mock storage, independent deletion and a new trust prompt |
+| 15 | Add named journeys, light and dark captures, touch target checks and a native checklist. | See [testing](wiki/testing.md) |
+
+- [x] Add hybrid updates to 3.4.0. Use the existing task stream independently of notification permission. Merge bursts, target job and balance reads, recheck project access, and retain foreground polling for missed changes. Respect Manual only.
+- [ ] Verify and release the hybrid build for all five platforms including TestFlight.
+
+### Automatic refresh
+
+**First local build · 3.3.1+34.** Implemented directory recovery and removal handling (01), workspace controls and duplicate names (03), draft save feedback and retry (05), and focused fixture coverage (15). Drives listing refresh now avoids unrelated workspace reads. The 3.4.0 build extends this to the other workspace views. See [verification](wiki/state.md) and [refresh behavior](wiki/dashboard.md#automatic-refresh-and-recovery).
+
+- [x] Settings → Appearance → Automatic refresh. Default to two minutes, balancing freshness against the 73-call multi-workspace fixture. Offer manual only, 30 seconds, 1, 2, 5 and 10 minutes. Budget 1–2 additional days.
+- [x] Remember the interval across restarts. Apply changes immediately, cancel the previous timer and keep manual refresh available. Never overlap polls, interrupt editing, run a refresh behind a dialog or continue polling after disposal.
+- [x] Explain which data refreshes. Keep notification delivery and live telemetry independent. Check preference failures, manual-only mode, slow loads and restart using synthetic data.
+- [ ] Verify first-install and upgrade paths on physical phones, keyboard focus on desktop, large text, light/dark mode and screen-reader labels before publication.
+
+### Baseline reproductions on 3.3.0
+
+**1. An outage changes the scope.** Load the 18-workspace research fixture. Select Language lab on Dashboard. Fail the next project directory request during a quiet refresh. The app reports an error, drops to the personal workspace and clears the selection. Restore the directory and refresh again. All 18 workspaces reappear, with the filter still cleared. The header can label a partial result “Updated”. No access was revoked in this test.
+
+**2. Refresh has three meanings on Drives.** The same paginated fixture produced the following counts at the Cloud.request boundary. These are synthetic request counts, not network timings. The harness invoked the same refresh handlers as the app and tapped the folder refresh control.
+
+| Action | Project directory | Jobs | Wallets | IPs | Members | Storage | Total |
+|:--|--:|--:|--:|--:|--:|--:|--:|
+| Initial Dashboard | 4 | 36 | 19 | 14 | 0 | 0 | **73** |
+| Drives, quiet refresh | 4 | 2 | 2 | 1 | 1 | 0 | **10** |
+| Drives, header refresh | 4 | 2 | 2 | 1 | 1 | 3 | **13** |
+| Drives, folder refresh | 0 | 0 | 0 | 0 | 0 | 3 | **3** |
+
+**3. The controls crowd out the job.** At 375 × 800 the first Jobs card began around y=424. At 320 × 640 with 160% text it began around y=513. Queued required horizontal scrolling. Flutter reported no layout overflow. On simulated Android the workspace subtitle on Overview, Drives, Project and Resources measured about 75 × 17 logical pixels. The Dashboard count control was 42 high. Both miss Flutter’s 48 × 48 Android guideline. The Jobs workspace button is already a useful alternative.
+
+### Prioritized changes
+
+Estimates are working days for one engineer familiar with Flutter, including focused fixture tests. Each estimate covers the bounded first improvement described, with release work and physical-device verification separate. Priorities weigh reach, consequence, confidence and cost. The first three observations above are measured. Other findings are design judgments or risks inferred from the source.
+
+#### 01 · Preserve the dashboard filter through failures
+**High impact · 2–3 days · reproduced**
+
+Treat directory unavailable, empty directory and access revoked as distinct states. Keep the chosen ID through transient failure. Display the last successful time, a partial-data banner and Retry. Withhold actions until access is current. Evict data on confirmed removal, sign-out or account change. Never fall back silently to All workspaces. Keep a previous snapshot only in the same authenticated session where appropriate.
+
+**Pass when** a failed refresh followed by success restores the same project and query, while confirmed membership removal clears its data and explains the change. Test both a full session and a token-only account. [Dashboard gathering](https://github.com/schneiderkamplab/DFM-UCloud/blob/489937fab63f2306e796701668a9f1ddb8bea119/lib/dashboard.dart#L131) · [Header](https://github.com/schneiderkamplab/DFM-UCloud/blob/489937fab63f2306e796701668a9f1ddb8bea119/lib/dashboard.dart#L443)
+
+#### 02 · Refresh what the user is looking at
+**High impact · 4–7 days · reproduced**
+
+Give Drives one obvious Refresh command and route the keyboard shortcut to it. Scope refresh by feature and workspace, combine concurrent requests and stop reloading unrelated sections on the 45-second timer. Keep alert delivery independent. On Dashboard prioritize jobs, stream in balances separately and load IPs only where needed. Keep the existing concurrency limit and generation checks.
+
+**Pass when** refreshing the same drive fixture requests only its three storage reads and retains selection, path and sort. A failed wallet request must not block a job list. A stale response must never replace a newly selected workspace. [Timer](https://github.com/schneiderkamplab/DFM-UCloud/blob/489937fab63f2306e796701668a9f1ddb8bea119/lib/main.dart#L1096) · [Data loading](https://github.com/schneiderkamplab/DFM-UCloud/blob/489937fab63f2306e796701668a9f1ddb8bea119/lib/main.dart#L1170) · [Drives](https://github.com/schneiderkamplab/DFM-UCloud/blob/489937fab63f2306e796701668a9f1ddb8bea119/lib/drives.dart#L925)
+
+#### 03 · Make the workspace a consistent, accessible control
+**High impact · 1–2 days · measured**
+
+Use one labeled workspace picker across screens. Make the whole title area interactive with a chevron, visible focus, screen-reader label and mobile hit area. Keep the full name discoverable. Show a short ID or parent for same-name projects in both the picker and the selected state. Reserve All workspaces for screens that support it.
+
+**Pass when** both Imaging projects in the fixture remain distinguishable after selection, through a confirmation and after Back. Test 48 logical pixels on Android and 44 on iOS. [Small subtitle](https://github.com/schneiderkamplab/DFM-UCloud/blob/489937fab63f2306e796701668a9f1ddb8bea119/lib/main.dart#L1901) · [Jobs picker](https://github.com/schneiderkamplab/DFM-UCloud/blob/489937fab63f2306e796701668a9f1ddb8bea119/lib/jobs.dart#L16) · [Picker rows](https://github.com/schneiderkamplab/DFM-UCloud/blob/489937fab63f2306e796701668a9f1ddb8bea119/lib/navigation.dart#L114)
+
+#### 04 · Put jobs above the fold
+**High impact · 2–4 days · measured**
+
+On phones retain the workspace picker, Active/Past and a short status filter with counts. Put search and sort in one row. Show active filter chips with a single Clear action. Remove the permanent explanatory strip and redundant count line. On wide screens put workspace, search and filter controls on the same row where they fit. Keep direct SSH and Web. Preserve Expert shortcuts and split view.
+
+**Pass when** the first card starts within roughly 300 logical pixels at 375 × 800 with default text. At 160% text every status is reachable without an unexplained cut-off label. Compare against Overview, where the same fixtures start much higher. [Jobs](https://github.com/schneiderkamplab/DFM-UCloud/blob/489937fab63f2306e796701668a9f1ddb8bea119/lib/jobs.dart#L103) · [Subtabs](https://github.com/schneiderkamplab/DFM-UCloud/blob/489937fab63f2306e796701668a9f1ddb8bea119/lib/sections.dart#L118) · [Overview](https://github.com/schneiderkamplab/DFM-UCloud/blob/489937fab63f2306e796701668a9f1ddb8bea119/lib/overview.dart)
+
+#### 05 · Make saving failures persistent
+**High impact · 1–3 days · source review**
+
+The draft writer reports a failure through a temporary notice. The grant footer can still say drafts save automatically. Distinguish Editing, Saving, Saved at time, and Could not save. Keep Retry and the reason next to the editor. Distinguish loss of local persistence from rejection by UCloud. Retain the existing leave guard and sensitive-content checks.
+
+**Pass when** a forced write failure remains visible after a second notification, and a successful retry saves the most recent text and survives reopening. [Draft writer](https://github.com/schneiderkamplab/DFM-UCloud/blob/489937fab63f2306e796701668a9f1ddb8bea119/lib/editor_drafts.dart#L113) · [Grant footer](https://github.com/schneiderkamplab/DFM-UCloud/blob/489937fab63f2306e796701668a9f1ddb8bea119/lib/grant_application.dart#L686) · [Notice replacement](https://github.com/schneiderkamplab/DFM-UCloud/blob/489937fab63f2306e796701668a9f1ddb8bea119/lib/main.dart#L221)
+
+#### 06 · Give uncertain submissions a direct recovery path
+**High impact · 3–5 days · source review**
+
+Launch already has Check Jobs. A grant with a lost reply instead asks the user to go and check applications. Provide a common result panel for confirmed, rejected and unconfirmed submissions. Link directly to the correct workspace’s sent applications or job. Preserve the request summary and draft. Keep domain-specific duplicate checks, confirmation rules and access revalidation. Never resend automatically.
+
+**Pass when** a fixture accepts a write but drops its response. The user can reconcile it from the receipt, and exactly one write is recorded. Do not infer success from a similar name alone. [Launch](https://github.com/schneiderkamplab/DFM-UCloud/blob/489937fab63f2306e796701668a9f1ddb8bea119/lib/launch.dart#L895) · [Grants](https://github.com/schneiderkamplab/DFM-UCloud/blob/489937fab63f2306e796701668a9f1ddb8bea119/lib/grant_application.dart#L520) · [Runtime](https://github.com/schneiderkamplab/DFM-UCloud/blob/489937fab63f2306e796701668a9f1ddb8bea119/lib/runtime.dart#L317) · [Stop](https://github.com/schneiderkamplab/DFM-UCloud/blob/489937fab63f2306e796701668a9f1ddb8bea119/lib/stop_job.dart#L120)
+
+#### 07 · Replace the global Show more effect with a choice
+**High impact · 2–4 days · reproduced**
+
+The More tools and Expert tools headings describe one toggle. In Beginner, revealing Applications simultaneously expands job cards and adds expert tabs. Offer a small section menu listing the actual destinations grouped by level. Selecting Applications should open just that destination. Make Expanded cards an independent, remembered display choice. Keep Quick find and access checks.
+
+**Pass when** a Beginner can reach Applications, return to Active and see unchanged compact rows. Expert retains all destinations. Always show the selected destination, even when entered through a deep link. [Expansion state](https://github.com/schneiderkamplab/DFM-UCloud/blob/489937fab63f2306e796701668a9f1ddb8bea119/lib/interface_detail.dart#L294) · [Tab grouping](https://github.com/schneiderkamplab/DFM-UCloud/blob/489937fab63f2306e796701668a9f1ddb8bea119/lib/workspace.dart#L108)
+
+#### 08 · Separate connection actions from job management
+**High impact · 1–2 days · fixture layout**
+
+Job details puts SSH, Web, Ask Assistant, Adjust time and other actions in a horizontally scrolling strip. On a phone a key operation can be just beyond the edge. Keep SSH and Web up front. Add a visible Actions menu with Adjust time, Clone, Assistant and a separately styled Stop or Cancel. Keep direct actions on wider displays.
+
+**Pass when** a phone user can find Adjust time in two taps without swiping sideways. Verify queued, running, completed and read-only states. [Actions](https://github.com/schneiderkamplab/DFM-UCloud/blob/489937fab63f2306e796701668a9f1ddb8bea119/lib/job.dart#L372) · [Scrolling strip](https://github.com/schneiderkamplab/DFM-UCloud/blob/489937fab63f2306e796701668a9f1ddb8bea119/lib/job.dart#L599)
+
+#### 09 · Group the Drives toolbar by task
+**Medium–high impact · 2–3 days · fixture layout**
+
+Breadcrumbs, transfer status, size comparison, path entry and sorting share one wrapping row. Sort landed alone on a second row at 375 pixels. Give the path a line of its own. Show “Size ↓” or “Modified ↓” as a labeled control. Keep the member-files toggle near the drive list. Put occasional tools in a menu and show active transfers as a status item.
+
+**Pass when** sort order is readable before opening a menu, long folders do not push actions down several rows, and changing workspace restores each sort preference. [Toolbar](https://github.com/schneiderkamplab/DFM-UCloud/blob/489937fab63f2306e796701668a9f1ddb8bea119/lib/drives.dart#L902) · [Folder sizes](https://github.com/schneiderkamplab/DFM-UCloud/blob/489937fab63f2306e796701668a9f1ddb8bea119/lib/drive_sizes.dart#L71)
+
+#### 10 · Make Assistant scope and memory explicit
+**Medium–high impact · 2–4 days · source review**
+
+The setup copy explains local history, but a returning user can read earlier messages that the model cannot see. Show a compact persistent summary such as “On device · 3 workspaces · Review required”. Show automatic actions if any are waived. Mark restored context boundaries directly above the composer when relevant. Offer an explicit, editable summary for continuing a previous task. Do not silently resend history or restore expired permissions.
+
+**Pass when** changing models, expiring MCP access, switching chats and restarting make it clear which workspaces, actions and messages the next turn can use. Test a read-only model and an account with automatic actions. [History](https://github.com/schneiderkamplab/DFM-UCloud/blob/489937fab63f2306e796701668a9f1ddb8bea119/lib/chat.dart#L242) · [Context reset](https://github.com/schneiderkamplab/DFM-UCloud/blob/489937fab63f2306e796701668a9f1ddb8bea119/lib/chat.dart#L594) · [Storage](https://github.com/schneiderkamplab/DFM-UCloud/blob/489937fab63f2306e796701668a9f1ddb8bea119/lib/chat_history.dart#L27)
+
+#### 11 · Replace label-driven navigation with typed destinations
+**High engineering impact · 4–7 days for Jobs and Drives · source review**
+
+Page numbers select sections. English strings determine which widget is rendered and its minimum interface level. An unknown label defaults to Beginner. A copy edit can change visibility. Define stable destination IDs with title, parent, minimum level and search aliases. Derive navigation and Quick find from these definitions. Keep authorization independent and migrate the saved numeric locations explicitly.
+
+**Pass when** changing a label leaves navigation, restored locations, keyboard shortcuts, role filters and mode visibility unchanged. Test a 3.3.0 saved location and unknown IDs. [Section dispatch](https://github.com/schneiderkamplab/DFM-UCloud/blob/489937fab63f2306e796701668a9f1ddb8bea119/lib/workspace.dart#L3) · [Tool levels](https://github.com/schneiderkamplab/DFM-UCloud/blob/489937fab63f2306e796701668a9f1ddb8bea119/lib/interface_detail.dart#L22) · [Stored location](https://github.com/schneiderkamplab/DFM-UCloud/blob/489937fab63f2306e796701668a9f1ddb8bea119/lib/view_memory.dart#L46) · [Quick find](https://github.com/schneiderkamplab/DFM-UCloud/blob/489937fab63f2306e796701668a9f1ddb8bea119/lib/quick_find.dart#L4)
+
+#### 12 · Split the shared Home state along ownership boundaries
+**High engineering impact · 5–8 days for the first extraction · source review**
+
+Across 203 Dart files, main.dart has 117 part directives. There are 45 extensions on the same private Home state across 41 files. Moving code into more part files leaves shared mutable state accessible everywhere. First extract the dashboard snapshot and refresh policy behind a small interface that accepts a workspace ID and returns explicit results. Then move navigation and view memory into their own library. Leave screen rendering and dialog context in Flutter widgets.
+
+**Pass when** directory outage, account change, late results and partial refresh run as deterministic unit tests without a widget tree. New features should need no additional Home extension. This overlaps item 02. [Home](https://github.com/schneiderkamplab/DFM-UCloud/blob/489937fab63f2306e796701668a9f1ddb8bea119/lib/main.dart#L836) · [Dashboard](https://github.com/schneiderkamplab/DFM-UCloud/blob/489937fab63f2306e796701668a9f1ddb8bea119/lib/dashboard.dart#L131) · [View memory](https://github.com/schneiderkamplab/DFM-UCloud/blob/489937fab63f2306e796701668a9f1ddb8bea119/lib/view_memory.dart#L18)
+
+#### 13 · Build long lists lazily and measure the result
+**Medium impact · 2–4 days · performance risk**
+
+Jobs constructs a widget for every matching job. Chat constructs the full message widget list on rebuild. Dashboard already uses sliver builders. Reuse that approach, preserve stable keys and avoid recomputing search and sort when only selection changes. Separate API paging from UI virtualization.
+
+**Pass when** 1,000 synthetic jobs and a long conversation retain scroll position and selection after updates. Compare widget construction counts and frame times in profile mode before extending this change. No device performance regression was measured in this review. [Jobs](https://github.com/schneiderkamplab/DFM-UCloud/blob/489937fab63f2306e796701668a9f1ddb8bea119/lib/jobs.dart#L245) · [Chat](https://github.com/schneiderkamplab/DFM-UCloud/blob/489937fab63f2306e796701668a9f1ddb8bea119/lib/chat.dart#L1129) · [Dashboard precedent](https://github.com/schneiderkamplab/DFM-UCloud/blob/489937fab63f2306e796701668a9f1ddb8bea119/lib/dashboard.dart#L632)
+
+#### 14 · Separate SSH host trust from the saved identity
+**Medium impact · 2–3 days · source review**
+
+The Host trust command combines forgetting a server fingerprint, clearing the saved key for that address and resetting job login preferences. These are distinct recovery tasks. Provide separate actions with precise wording about host-specific state, the device key library and UCloud registration. Keep the existing confirmation and fingerprint verification.
+
+**Pass when** clearing only host trust triggers a fresh fingerprint prompt and preserves the login preference and device key. Removing the host-specific identity must leave registered public keys untouched. [Combined action](https://github.com/schneiderkamplab/DFM-UCloud/blob/489937fab63f2306e796701668a9f1ddb8bea119/lib/ssh/shell.dart#L268) · [Host storage](https://github.com/schneiderkamplab/DFM-UCloud/blob/489937fab63f2306e796701668a9f1ddb8bea119/lib/ssh/identities.dart#L173)
+
+#### 15 · Add interaction and failure checks alongside line coverage
+**High leverage · 2–4 days for an initial suite · test review**
+
+The existing feature estimate maps lines in representative files to features. Keep it as a breadth indicator. Add a separate set of named journeys with explicit success conditions. Start with interrupted refresh, failed draft save, duplicate workspace titles, lost write responses and large-text navigation. Use real taps for the entry path, asserting the resulting workspace and action, alongside direct state tests.
+
+**Pass when** shrinking the workspace control, dropping the current project on a timeout or losing a required action at 160% text fails CI. Add light and dark screenshots for key states and a short physical-device checklist for native authentication, terminal input and assistive technology. [Coverage method](https://github.com/schneiderkamplab/DFM-UCloud/blob/489937fab63f2306e796701668a9f1ddb8bea119/wiki/testing.md) · [Fixture setup](https://github.com/schneiderkamplab/DFM-UCloud/blob/489937fab63f2306e796701668a9f1ddb8bea119/test/journey_fixtures.dart#L6) · [Interaction tests](https://github.com/schneiderkamplab/DFM-UCloud/blob/489937fab63f2306e796701668a9f1ddb8bea119/test/interface_detail_test.dart#L39)
+
 ## 3.1.0 · Ordinary-user feature superiority
 
 [Scope](#scope-310) · [Access](#access-310) · [Drives](#drives-310) · [Jobs and resources](#jobs-310) · [Spending and grants](#usage-310) · [AI comparison](#ai-310) · [Acceptance](#acceptance-310) · [Elevated roles](#roles-310)

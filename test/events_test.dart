@@ -184,6 +184,35 @@ void main() {
     );
     expect(alertLabel({'type': 'OTHER'}, {'jobStarted': true}), isNull);
   });
+  test('Automatic refresh shares the feed without notification permission or preferences', () async {
+    final api = _Events();
+    final device = DeviceAlerts(api);
+    final types = <String>[];
+    device.alerts.onNotification = (event) => types.add(event['type']);
+    device.alerts.onProjects = () => types.add('directory');
+    device.automatic(true);
+    device.automatic(true);
+    api.controller.add(
+      jsonEncode({
+        'messages': [
+          {'type': 'PROJECTS'},
+          for (final id in [1, 1, 2])
+            {
+              'type': 'NOTIFICATION',
+              'notification': {'id': id, 'type': 'JOB_STARTED'},
+            },
+        ],
+      }),
+    );
+    await Future<void>.delayed(Duration.zero);
+    expect(types, ['directory', 'JOB_STARTED', 'JOB_STARTED']);
+    expect(device.enabled, isFalse);
+    expect(device.status, 'Off');
+    device.automatic(false);
+    expect(api.controller.isClosed, isTrue);
+    device.dispose();
+    api.close();
+  });
   test('stream discards duplicates, tasks and disabled alerts and rereads preferences', () async {
     final api = _Events();
     final labels = <String>[];

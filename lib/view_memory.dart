@@ -15,8 +15,7 @@ class _History {
   String outcome = 'All outcomes';
 }
 
-class _WorkspaceView {
-  final sections = <int, int>{};
+class _WorkspaceView extends ViewMemory {
   final drives = _DriveMemory();
   String network = 'ingresses';
   bool threads = false;
@@ -33,10 +32,10 @@ class _WorkspaceView {
   Json? catalogCategory;
   String catalogQuery = "";
   final expanded = <String>{};
-  final search = <int, String>{};
+
   var history = _History();
   String group = 'Usage';
-  int tab = 0;
+
   bool pendingMembers = false;
   String? jobs, provider;
   _MemberFilter members = _MemberFilter.all;
@@ -50,7 +49,7 @@ extension _Location on _HomeState {
   Future<void> rememberLocation() async {
     if (api.demo) return;
     locationChecked = true;
-    final value = '${scopeDigest(project)}:$tab';
+    final value = '${scopeDigest(project)}:${viewMemory.encode(tab)}';
     try {
       await (await SharedPreferences.getInstance()).setString(
         locationKey,
@@ -76,20 +75,29 @@ extension _Location on _HomeState {
           tab != 3) {
         return false;
       }
-      final dest = int.tryParse(value.last);
+      final restored = ViewMemory();
+      if (!restored.restore(value.last)) return false;
+      final dest = restored.tab;
       final entries = directory.entries.where(
         (e) => scopeDigest(e.key) == value.first,
       );
-      if (entries.isEmpty || dest == null || dest < 0 || dest > 5) return false;
+      if (entries.isEmpty) return false;
       final entry = entries.first;
       if (dest == 3) {
         updateHome(() {
           project = entry.key;
           title = entry.value;
         });
+        if (value.last != WorkspacePage.dashboard.name) {
+          await rememberLocation();
+        }
         return false;
       }
       if (dest == 2 && entry.key == null) return false;
+      _views
+          .putIfAbsent(entry.key, _WorkspaceView.new)
+          .sections
+          .addAll(restored.sections);
       updateHome(() => loading = false);
       goSpace(entry.key, entry.value, dest);
       return true;

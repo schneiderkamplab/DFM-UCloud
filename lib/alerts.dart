@@ -70,12 +70,18 @@ class LiveAlerts {
   final Future<void> Function(int, String) show;
   final void Function(String) report;
   void Function(Json)? onTask;
+  void Function(Json)? onNotification;
+  VoidCallback? onProjects;
+  bool Function()? deliver;
+  bool get delivering => deliver?.call() ?? true;
+  bool connected = false;
   final _seen = <int>{};
   JobFeed? _feed;
   Timer? _timer;
   int _epoch = 0;
   LiveAlerts(this.api, this.show, this.report);
   void stop() {
+    connected = false;
     _epoch++;
     _timer?.cancel();
     _feed?.close();
@@ -96,7 +102,7 @@ class LiveAlerts {
     bool active() => epoch == _epoch && !api.closed;
     if (api.demo || !active()) return;
     try {
-      await settings();
+      if (delivering) await settings();
       if (!active()) return;
       final feed = await api.notifications();
       if (!active()) {
@@ -104,26 +110,29 @@ class LiveAlerts {
         return;
       }
       _feed = feed;
+      connected = true;
       report('Listening while connected');
       await for (final raw in feed.messages) {
         if (!active()) break;
         final batch = decodePacket(raw)?['messages'];
         if (batch is! List) continue;
+        final events = <Json>[];
         for (final e in batch.whereType<Json>()) {
+          if (e['type'] == 'PROJECTS') onProjects?.call();
           if (e['type'] == 'TASK' && e['task'] is Json) onTask?.call(e['task']);
-        }
-        final events = batch
-            .whereType<Json>()
-            .where((entry) => entry['type'] == 'NOTIFICATION')
-            .map((entry) => entry['notification'])
-            .whereType<Json>();
-        if (events.isEmpty) continue;
-        final prefs = await settings();
-        for (final event in events) {
-          if (!active()) return;
+          final event = e['notification'];
+          if (e['type'] != 'NOTIFICATION' || event is! Json) continue;
           final id = event['id'];
           if (id is! int || !_seen.add(id)) continue;
           if (_seen.length > 512) _seen.remove(_seen.first);
+          onNotification?.call(event);
+          if (delivering) events.add(event);
+        }
+        if (events.isEmpty) continue;
+        final prefs = await settings();
+        for (final event in events) {
+          if (!active() || !delivering) break;
+          final id = event['id'] as int;
           final label = alertLabel(event, prefs);
           if (label != null) await show(id & 0x7fffffff, label);
         }
@@ -132,6 +141,7 @@ class LiveAlerts {
       // No raw transport or message data in diagnostics.
     } finally {
       if (active()) {
+        connected = false;
         _feed?.close();
         _feed = null;
         report('Unavailable · retrying');
@@ -194,9 +204,27 @@ class DeviceAlerts extends ChangeNotifier {
             ),
           ),
     (value) {
-      if (mounted) update(() => status = value);
+      if (mounted && enabled) update(() => status = value);
     },
-  );
+  )..deliver = () => enabled;
+
+  bool _automatic = false, _listening = false;
+  void automatic(bool value) {
+    _automatic = value;
+    _syncFeed();
+  }
+
+  void _syncFeed() {
+    final listen = mounted && !api.demo && (enabled || _automatic);
+    if (_listening == listen) return;
+    _listening = listen;
+    if (listen) {
+      unawaited(alerts.start());
+    } else {
+      alerts.stop();
+    }
+  }
+
   late final key = 'alerts.${sha256.convert(utf8.encode(api.user))}';
   late final prefs = SharedPreferencesAsync();
   bool enabled = false, busy = true, permissionBlocked = false;
@@ -300,12 +328,16 @@ class DeviceAlerts extends ChangeNotifier {
         return;
       }
       if (!mounted) return;
-      if (!value) alerts.stop();
+
       permissionBlocked = false;
       enabled = value;
       reschedule();
-      status = value ? 'Connecting…' : 'Off';
-      if (value) unawaited(alerts.start());
+      status = !value
+          ? 'Off'
+          : alerts.connected
+          ? 'Listening while connected'
+          : 'Connecting…';
+      _syncFeed();
       if (!restore) await prefs.setBool(key, value);
     } catch (_) {
       status = 'Check device settings';

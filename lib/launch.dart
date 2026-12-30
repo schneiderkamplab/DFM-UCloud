@@ -40,6 +40,7 @@ class _LaunchState extends State<Launch> with _DraftEditor<Launch> {
       ? InterfaceDetail.expert
       : widget.detail;
   bool sending = false, accepted = false;
+  String? rejected;
   late int? guideStep = widget.guided ? 1 : null;
   Future<KeyReadiness>? readiness;
   void showJobStep(int? step) {
@@ -759,6 +760,7 @@ class _LaunchState extends State<Launch> with _DraftEditor<Launch> {
       return;
     }
     widget.proposal?.state = 'submitting';
+    rejected = null;
     sending = true;
     try {
       final item = <String, dynamic>{
@@ -824,6 +826,7 @@ class _LaunchState extends State<Launch> with _DraftEditor<Launch> {
       setState(() {
         sending = false;
         busy = false;
+        rejected = e.text;
         error = e.text;
       });
     } catch (e) {
@@ -843,9 +846,11 @@ class _LaunchState extends State<Launch> with _DraftEditor<Launch> {
     final view = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
-        title: const Text('Submitted'),
         scrollable: true,
-        content: SelectableText('${widget.title} · $name · #$id'),
+        content: _SubmissionReceipt(
+          _Outcome.confirmed,
+          '${widget.title} · $name · #$id',
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(c, false),
@@ -1211,15 +1216,19 @@ class _LaunchState extends State<Launch> with _DraftEditor<Launch> {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Text(error),
-                      if (error.contains('Check Jobs')) ...[
-                        const Text('Outcome unknown'),
-                        Text('${widget.title} · $name'),
-                        const Text(
-                          'A second submission may create a duplicate.',
+                      if (draftError != null)
+                        SettingNotice(
+                          'Draft not saved · $draftError',
+                          warning: true,
                         ),
-                        FilledButton(
-                          onPressed: busy ? null : checkJobs,
-                          child: const Text('Check Jobs'),
+                      if (error.contains('Check Jobs')) ...[
+                        _SubmissionReceipt(
+                          _Outcome.unknown,
+                          '${widget.title} · $name',
+                          action: FilledButton(
+                            onPressed: busy ? null : checkJobs,
+                            child: const Text('Check Jobs'),
+                          ),
                         ),
                         if (widget.proposal == null && store != null)
                           OutlinedButton(
@@ -1259,6 +1268,8 @@ class _LaunchState extends State<Launch> with _DraftEditor<Launch> {
                 key: ObjectKey(options),
                 child: _launchBody(
                   [
+                    if (draftError != null)
+                      draftStatus(busy: busy, automatic: false),
                     if (!cloning && widget.proposal == null && !providerForm)
                       _MoreTools(
                         widget.detail,
@@ -1290,8 +1301,16 @@ class _LaunchState extends State<Launch> with _DraftEditor<Launch> {
                     ],
                     if (busy && ModalRoute.isCurrentOf(context) == true)
                       const LinearProgressIndicator(),
+                    if (rejected != null && error == rejected)
+                      _SubmissionReceipt(
+                        _Outcome.rejected,
+                        '${widget.title} · $name',
+                        note: rejected,
+                      ),
                     if (error.isNotEmpty && app == null)
                       _launchNote(error, warning: true),
+                    if (draftError != null)
+                      draftStatus(busy: busy, automatic: false),
                     if (!cloning && widget.proposal == null && !providerForm)
                       if (guideStep == null)
                         Align(

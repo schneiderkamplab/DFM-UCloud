@@ -105,14 +105,13 @@ void main() {
         expect(tab('Stacks'), findsNothing);
         expect(find.text('Filters & sort'), findsOneWidget);
         await t.tapControl(tab('Past'));
-        await t.tapControl(find.text('Show more').first);
+        await t.tapControl(find.byTooltip('Section tools').first);
         expect(find.text('More tools'), findsOneWidget);
         expect(find.text('Expert tools'), findsOneWidget);
-        await t.tapControl(tab('Applications'));
+        await t.tapControl(find.text('Applications').last);
         expect(find.text('Discover'), findsWidgets);
         await t.tapControl(tab('Past'));
-        expect(tab('Stacks'), findsOneWidget);
-        await t.tapControl(find.text('Show less').first);
+
         expect(tab('Stacks'), findsNothing);
         await t.tapControl(tab('Active'));
         if (phone) await t.tapControl(find.byTooltip('Navigation'));
@@ -133,10 +132,11 @@ void main() {
         await t.testTextInput.receiveAction(TextInputAction.done);
         await t.pumpAndSettle();
         await t.tapControl(find.text('Advanced'));
-        await t.tapControl(find.text('Show more').first);
+        await t.tapControl(find.byTooltip('Section tools').first);
         expect(find.text('More tools'), findsNothing);
         expect(find.text('Expert tools'), findsOneWidget);
-        await t.tapControl(find.text('Show less').first);
+        await t.binding.handlePopRoute();
+        await t.pumpAndSettle();
         expect(tab('Applications'), findsOneWidget);
         expect(tab('Stacks'), findsNothing);
         expect(api.writes, isEmpty);
@@ -186,13 +186,16 @@ void main() {
     await openWorkspace(t, api, 5, initial: InterfaceDetail.beginner);
     expect(tab('Trash'), findsOneWidget);
     expect(tab('Synchronization'), findsNothing);
-    await t.tapControl(find.text('Show more'));
+    await t.tapControl(find.byTooltip('Section tools'));
+    await t.tapControl(find.text('Synchronization'));
     expect(tab('Synchronization'), findsOneWidget);
     await t.tapControl(find.text('Access').hitTestable().first);
     expect(tab('Agent access'), findsNothing);
-    await t.tapControl(find.text('Show more'));
+    await t.tapControl(find.byTooltip('Section tools'));
+    await t.tapControl(find.text('Agent access'));
     expect(tab('Agent access'), findsOneWidget);
-    await t.tapControl(find.text('Show less'));
+    await t.tapControl(tab('SSH keys'));
+    expect(tab('Agent access'), findsNothing);
     await t.tapControl(find.byTooltip('Return to workspace'));
     expect(tab('Synchronization'), findsOneWidget);
     expect(api.writes, isEmpty);
@@ -231,12 +234,15 @@ void main() {
       await t.binding.handlePopRoute();
       await t.pumpAndSettle();
       if (level.basic) {
-        await t.tapControl(find.text('Show more').first);
+        await t.tapControl(find.byTooltip('Section tools').first);
+        await t.tapControl(
+          find.widgetWithText(CheckedPopupMenuItem<Object>, 'File actions'),
+        );
         await menu();
         expect(find.text('Select'), findsOneWidget);
         expect(find.text('Sensitivity'), findsOneWidget);
-        expect(find.text('More tools'), findsNWidgets(2));
-        expect(find.text('Expert tools'), findsNWidgets(2));
+        expect(find.text('More tools'), findsOneWidget);
+        expect(find.text('Expert tools'), findsOneWidget);
         await t.binding.handlePopRoute();
         await t.pumpAndSettle();
       }

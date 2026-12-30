@@ -13,9 +13,9 @@ extension _QuickFind on _HomeState {
       ),
       (Icons.chat_outlined, 'Assistant', 'Personal chat', () => openChat()),
       (Icons.home_outlined, 'Overview', title, () => navigate(0)),
-      for (final entry in _sections.entries)
+      for (final entry in WorkspaceRoute.byPage.entries)
         if (entry.key != 2 || scope != null)
-          for (final sub in entry.value.indexed)
+          for (final sub in entry.value)
             (
               switch (entry.key) {
                 1 => Icons.terminal,
@@ -23,16 +23,11 @@ extension _QuickFind on _HomeState {
                 5 => Icons.folder_outlined,
                 _ => Icons.pie_chart_outline,
               },
-              sub.$2,
-              '${switch (entry.key) {
-                1 => "Jobs",
-                2 => "Project",
-                5 => "Drives",
-                _ => "Resources",
-              }} · $title',
+              sub.title,
+              '${sub.parent.title} · $title',
               () {
                 navigate(entry.key);
-                selectSection(sub.$1);
+                selectSection(sub.section);
               },
             ),
       (
@@ -40,6 +35,12 @@ extension _QuickFind on _HomeState {
         'Interface detail',
         'Beginner · Advanced · Expert',
         chooseDetail,
+      ),
+      (
+        Icons.refresh,
+        'Automatic refresh',
+        'Settings · Appearance',
+        () => openHub(_Hub.settings, 1),
       ),
       for (final name in accountPages)
         (Icons.person_outline, name, 'Account', () => accountPage(name)),
@@ -70,6 +71,9 @@ extension _QuickFind on _HomeState {
               goSpace(item.key == personalId ? null : item.key, item.value, 0),
         ),
     ];
+    final aliases = {
+      for (final route in WorkspaceRoute.values) route.title: route.aliases,
+    };
     var query = '';
     var highlighted = 0;
     final rowKeys = <int, GlobalKey>{};
@@ -84,9 +88,9 @@ extension _QuickFind on _HomeState {
                 (v) => query
                     .split(' ')
                     .every(
-                      (word) => '${v.$2} ${v.$3}'.toLowerCase().contains(
-                        word.toLowerCase(),
-                      ),
+                      (word) => '${v.$2} ${v.$3} ${aliases[v.$2] ?? ''}'
+                          .toLowerCase()
+                          .contains(word.toLowerCase()),
                     ),
               )
               .toList();

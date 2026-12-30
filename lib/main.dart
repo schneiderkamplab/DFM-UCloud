@@ -1,3 +1,8 @@
+import 'live_changes.dart';
+import 'workspace_snapshot.dart';
+import 'refresh_policy.dart';
+import 'workspace_routes.dart';
+
 import 'package:flutter/gestures.dart' show PointerScrollEvent;
 
 import 'ucx.dart';
@@ -120,6 +125,7 @@ part 'past_jobs.dart';
 part 'overview.dart';
 part 'members.dart';
 part 'allocations.dart';
+part 'submission_receipt.dart';
 part 'grant_application.dart';
 part 'grant_revision.dart';
 part 'grant_history.dart';
@@ -147,6 +153,7 @@ part 'notification_targets.dart';
 part 'job_preferences.dart';
 part 'access_pages.dart';
 part 'workspace.dart';
+part 'workspace_refresh.dart';
 part 'feature_view.dart';
 part 'drives.dart';
 part 'drive_transfers.dart';
@@ -839,7 +846,9 @@ class _HomeState extends State<Home> {
   final expandedPages = <(String?, int)>{};
   late final guideBook = GuideBook(api.demo ? "demo" : api.user);
   final guideScaffold = GlobalKey<ScaffoldState>();
-  final priorPages = <_PageLocation>[], laterPages = <_PageLocation>[];
+  final navigation = WorkspaceNavigation<_WorkspaceView>();
+  List<PageLocation> get priorPages => navigation.previous;
+  List<PageLocation> get laterPages => navigation.next;
   bool traversing = false;
   _Hub? hub;
   int accessTab = 0, settingsTab = 0;
@@ -852,17 +861,31 @@ class _HomeState extends State<Home> {
 
   Cloud get api => widget.api;
   late final alerts = DeviceAlerts(api)
-    ..alerts.onTask = (task) => recordTask(api, task);
+    ..alerts.onTask = liveTask
+    ..alerts.onProjects = liveProjects
+    ..alerts.onNotification = liveNotification;
+  LiveChanges changes = LiveChanges();
+  Timer? changeTimer;
   String? project;
-  String title = 'My workspace';
-  List<Json> projects = [], jobs = [];
+  String _title = 'My workspace';
+  String get title => workspaceNames[project] ?? _title;
+  set title(String value) => _title = value;
+  late Map<String?, String> workspaceNames;
+  late List<Json> _projects;
+  List<Json> get projects => _projects;
+  set projects(List<Json> value) {
+    workspaceNames = _workspaceNames(value, api.personalAvailable);
+    _projects = value;
+  }
+
+  List<Json> jobs = [];
   List<Allocation> balances = [];
   String? providerFilter;
   _BalanceFilter balanceFilter = _BalanceFilter.all;
   Json status = {};
   int get workspaceCount => projects.length + (api.personalAvailable ? 1 : 0);
   DateTime? workspaceUpdated;
-  final _views = <String?, _WorkspaceView>{};
+  Map<String?, _WorkspaceView> get _views => navigation.views;
   _WorkspaceView get viewMemory =>
       _views.putIfAbsent(project, _WorkspaceView.new);
   Set<String> get expandedJobs => viewMemory.expanded;
@@ -888,7 +911,9 @@ class _HomeState extends State<Home> {
   }
 
   bool locationChecked = false;
-  int generation = 0, tab = 3;
+  int generation = 0;
+  int get tab => navigation.page.index;
+  set tab(int value) => navigation.page = WorkspacePage.values[value];
   bool loading = false, busy = false;
   List<String> errors = [];
   AgentServer? agent;
@@ -1077,7 +1102,8 @@ class _HomeState extends State<Home> {
     }
   }
 
-  Timer? timer;
+  late final refreshPolicy = RefreshPolicy(automaticRefresh, demo: api.demo);
+  _DrivesState? drivePanel;
   @override
   void initState() {
     super.initState();
@@ -1093,34 +1119,52 @@ class _HomeState extends State<Home> {
         if (mounted) await onboard();
       });
     }
-    timer = Timer.periodic(const Duration(seconds: 45), (_) {
-      if (!loading && !busy && ModalRoute.of(context)?.isCurrent == true) {
-        if (tab != 3 ||
-            board.checked == null ||
-            DateTime.now().difference(board.checked!).inSeconds >= 120) {
-          load(quiet: true);
-        }
-      }
-    });
+    unawaited(refreshPolicy.restore(syncAutomatic));
   }
 
   @override
   void dispose() {
-    if (!api.demo) alerts.dispose();
+    changeTimer?.cancel();
+    alerts.dispose();
     board.dispose();
     localSearch.dispose();
     localFocus.dispose();
     revoke();
-    timer?.cancel();
+    refreshPolicy.dispose();
     super.dispose();
   }
 
-  Future<void> load({bool quiet = false}) async {
-    final ticket = ++generation, p = project;
+  Object? activeScope;
+  Future<void>? pendingLoad;
+  Future<void> load({bool quiet = false}) {
+    final scope = (api, api.user, project, tab, section, globalJobs);
+    if (quiet && loading && activeScope == scope && pendingLoad != null) {
+      return pendingLoad!;
+    }
+    activeScope = scope;
+    return pendingLoad = _loadWorkspace(quiet: quiet);
+  }
+
+  Future<void> _loadWorkspace({required bool quiet, Set<Feed>? only}) async {
+    board.data.invalidate();
+    final feeds = only ?? workspaceFeeds(tab, section);
+    final ticket = ++generation, p = project, user = api.user;
+    bool current() =>
+        mounted && ticket == generation && api.user == user && !api.closed;
     setState(() {
       loading = true;
       if (tab == 3 || globalJobs) board.done = 0;
-      errors = [];
+      if (only == null) {
+        errors = [];
+      } else {
+        errors.removeWhere(
+          (error) => switch (error.split(' •').first) {
+            'Jobs' || 'Queue' || 'Public IPs' => only.contains(Feed.activity),
+            'Allocations' => only.contains(Feed.allocations),
+            _ => false,
+          },
+        );
+      }
       if (!quiet) {
         dashboardReady = false;
         workspaceUpdated = null;
@@ -1142,15 +1186,13 @@ class _HomeState extends State<Home> {
     ) async {
       try {
         final data = await source;
-        if (mounted && ticket == generation) setState(() => save(data));
+        if (current()) setState(() => save(data));
       } catch (e) {
-        if (mounted && ticket == generation) {
+        if (current()) {
           setState(() {
             errors.add('$section • ${message(e)}');
             dashboardReady = false;
             switch (section) {
-              case 'Projects':
-                projects = [];
               case 'Members':
                 status = {};
               case 'Allocations':
@@ -1168,56 +1210,68 @@ class _HomeState extends State<Home> {
     }
 
     await Future.wait([
-      run(
-        'Public IPs',
-        api.list('networkips/browse', project: p),
-        (v) => ips = v,
-      ),
-      run('Projects', api.workspaceProjects(), (v) => projects = v),
-      run(
-        'Jobs',
-        api.list(
-          'jobs/browse',
-          project: p,
-          query: {
-            'filterState': 'RUNNING',
-            'includeApplication': 'true',
-            'includeProduct': 'true',
-            'includeUpdates': 'true',
+      if (only == null)
+        run('Projects', api.workspaceProjects(), (v) => projects = v),
+      if (feeds.contains(Feed.activity))
+        run(
+          'Jobs',
+          api.list(
+            'jobs/browse',
+            project: p,
+            query: {
+              'filterState': 'RUNNING',
+              'includeApplication': 'true',
+              'includeProduct': 'true',
+              'includeUpdates': 'true',
+            },
+          ),
+          (v) => jobs = (v as List<Json>)
+              .where((j) => j['status']['state'] == 'RUNNING')
+              .toList(),
+        ).then((_) async {
+          if (!current()) return;
+          if (jobs.isEmpty) {
+            ips = [];
+            return;
+          }
+          await run(
+            'Public IPs',
+            api.list('networkips/browse', project: p),
+            (v) => ips = v,
+          );
+        }),
+      if (feeds.contains(Feed.activity))
+        run(
+          'Queue',
+          api.list(
+            'jobs/browse',
+            project: p,
+            query: {
+              'filterState': 'IN_QUEUE',
+              'includeProduct': 'true',
+              'includeApplication': 'true',
+              'includeUpdates': 'true',
+            },
+          ),
+          (v) => queue = (v as List<Json>)
+              .where((j) => j['status']['state'] == 'IN_QUEUE')
+              .toList(),
+        ),
+      if (feeds.contains(Feed.allocations))
+        run(
+          'Allocations',
+          api.list('accounting/v2/browseWallets', project: p),
+          (v) {
+            Observations.of(api)
+                .record(p, rows(v).map(Allocation.from), DateTime.now());
+            balances = rows(v).map(Allocation.from).toList()
+              ..sort((a, b) => b.priority.compareTo(a.priority));
+            if (!balances.any((item) => item.provider == providerFilter)) {
+              providerFilter = null;
+            }
           },
         ),
-        (v) => jobs = (v as List<Json>)
-            .where((j) => j['status']['state'] == 'RUNNING')
-            .toList(),
-      ),
-      run(
-        'Queue',
-        api.list(
-          'jobs/browse',
-          project: p,
-          query: {
-            'filterState': 'IN_QUEUE',
-            'includeProduct': 'true',
-            'includeApplication': 'true',
-            'includeUpdates': 'true',
-          },
-        ),
-        (v) => queue = (v as List<Json>)
-            .where((j) => j['status']['state'] == 'IN_QUEUE')
-            .toList(),
-      ),
-      run('Allocations', api.list('accounting/v2/browseWallets', project: p), (
-        v,
-      ) {
-        Observations.of(api)
-            .record(p, rows(v).map(Allocation.from), DateTime.now());
-        balances = rows(v).map(Allocation.from).toList()
-          ..sort((a, b) => b.priority.compareTo(a.priority));
-        if (!balances.any((item) => item.provider == providerFilter)) {
-          providerFilter = null;
-        }
-      }),
-      if (p != null)
+      if (p != null && (!quiet || feeds.contains(Feed.members)))
         run(
           'Members',
           api.request(
@@ -1228,10 +1282,10 @@ class _HomeState extends State<Home> {
           (v) => status = {...v['status']},
         ),
     ]);
-    if (mounted && ticket == generation) {
+    if (current()) {
       setState(() {
         loading = false;
-        workspaceUpdated = DateTime.now();
+        if (only == null) workspaceUpdated = DateTime.now();
         dashboardReady = errors.every((e) => e.startsWith('Public IPs •'));
       });
       if (widget.automaticGuides &&
@@ -1270,12 +1324,15 @@ class _HomeState extends State<Home> {
   final fileClipboard = _FileClipboard();
   bool allJobs = false;
   bool get globalJobs => allJobs && tab == 1 && section <= 1;
+  final jobCache = _JobCache();
   _JobSelection jobSelection = _initialSelection;
   String? jobFilter;
   int historyRefresh = 0;
   int sectionRevision = 0;
   void refreshWorkspace() {
-    if (loading || busy) return;
+    if (busy) return;
+    if (tab == 5 && drivePanel?.refreshListing() == true) return;
+    if (loading) return;
     sectionRevision++;
     if (tab == 1 && section == 1) {
       historyRefresh++;
@@ -1402,7 +1459,7 @@ class _HomeState extends State<Home> {
         (!loading || created == true) &&
         (tab != 3 ||
             board.checked == null ||
-            DateTime.now().difference(board.checked!).inSeconds > 45)) {
+            refreshPolicy.stale(board.checked!))) {
       load(quiet: true);
     }
   }
@@ -1410,8 +1467,7 @@ class _HomeState extends State<Home> {
   void goSpace(String? id, String label, int dest) {
     if (busy || starting || panelBusy) return;
     if (project != id) {
-      priorPages.clear();
-      laterPages.clear();
+      navigation.resetHistory();
     } else if (tab != dest) {
       rememberPage();
     }
@@ -1428,7 +1484,11 @@ class _HomeState extends State<Home> {
       rememberLocation();
       restoreView();
     });
-    if (changed || dest == 2) load();
+    if (changed || dest == 2) {
+      load();
+    } else if (dest != 5) {
+      load(quiet: true);
+    }
   }
 
   void navigate(int dest) {
@@ -1448,10 +1508,11 @@ class _HomeState extends State<Home> {
       resetSearch();
     });
     if (loading ||
+        board.directoryError != null ||
         board.spaces.length != workspaceCount ||
         projects.any((p) => !board.spaces.containsKey(p['id'])) ||
         board.checked == null ||
-        DateTime.now().difference(board.checked!).inSeconds > 45 ||
+        refreshPolicy.stale(board.checked!) ||
         errors.isNotEmpty) {
       load();
     }
@@ -1468,7 +1529,10 @@ class _HomeState extends State<Home> {
           hintStyle: small,
           contentPadding: const EdgeInsets.symmetric(vertical: 10),
           prefixIcon: const Icon(Icons.search, size: 18),
-          prefixIconConstraints: const BoxConstraints(minWidth: 36),
+          prefixIconConstraints: BoxConstraints(
+            minWidth: 36,
+            minHeight: _hitHeight(context, 0),
+          ),
           suffixIcon: c.text.isEmpty
               ? null
               : IconButton(
@@ -1476,7 +1540,9 @@ class _HomeState extends State<Home> {
                   icon: const Icon(Icons.cancel, size: 16),
                   onPressed: () => setState(c.clear),
                 ),
-          suffixIconConstraints: const BoxConstraints(maxHeight: 32),
+          suffixIconConstraints: BoxConstraints(
+            maxHeight: _hitHeight(context, 32),
+          ),
           enabledBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(8),
             borderSide: BorderSide(color: line),
@@ -1563,7 +1629,7 @@ class _HomeState extends State<Home> {
       padding: EdgeInsets.all(wide ? 22 : 12),
       children: [
         for (final e in errors) Text(e, style: TextStyle(color: amber)),
-        if (tab == 0) ...[moreTools(), workspaceOverview()],
+        if (tab == 0) workspaceOverview(),
       ],
     );
   }
@@ -1632,27 +1698,23 @@ class _HomeState extends State<Home> {
           },
         ),
       );
-      Widget spacePicker() => Tooltip(
-        message: 'Switch workspace',
-        child: InkWell(
-          onTap: busy || starting ? null : () => switchWorkspace(closeMenu),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    title,
-                    style: strong,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                Icon(Icons.unfold_more, size: 17, color: muted),
-              ],
-            ),
-          ),
-        ),
+      Widget spacePicker() => _WorkspaceHeading(
+        null,
+        name: title,
+        sidebar: true,
+        change: busy || starting ? null : () => switchWorkspace(closeMenu),
       );
+      final pageTitle = Text(
+        tabs[tab],
+        style: TextStyle(
+          fontSize: wide ? 22 : 17,
+          color: ink,
+          fontWeight: FontWeight.w700,
+          letterSpacing: -.5,
+        ),
+        overflow: TextOverflow.ellipsis,
+      );
+      final pinTools = c.maxHeight >= 670;
       final nav = ListTileTheme(
         data: ListTileThemeData(
           minTileHeight: _hitHeight(context, 38),
@@ -1665,10 +1727,13 @@ class _HomeState extends State<Home> {
             children: [
               Expanded(
                 child: ListView(
-                  padding: const EdgeInsets.fromLTRB(10, 10, 10, 6),
+                  padding: EdgeInsets.fromLTRB(10, pinTools ? 10 : 4, 10, 6),
                   children: [
                     Padding(
-                      padding: EdgeInsets.only(left: 9, bottom: 10),
+                      padding: EdgeInsets.only(
+                        left: 9,
+                        bottom: pinTools ? 10 : 2,
+                      ),
                       child: Row(
                         children: [
                           Icon(Icons.cloud_rounded, size: 29, color: blue),
@@ -1718,7 +1783,7 @@ class _HomeState extends State<Home> {
                               openChat();
                             },
                     ),
-                    const Divider(height: 14),
+                    Divider(height: pinTools ? 14 : 6),
                     Padding(
                       padding: EdgeInsets.only(left: 8),
                       child: Text('Workspace', style: small),
@@ -1726,12 +1791,12 @@ class _HomeState extends State<Home> {
                     spacePicker(),
                     for (final n in [0, 1, 5, if (project != null) 2, 4])
                       navItem(n),
-                    if (c.maxHeight < 670) ...hubItems(closeMenu),
+                    if (!pinTools) ...hubItems(closeMenu),
                   ],
                 ),
               ),
               const Divider(height: 1),
-              if (c.maxHeight >= 670) ...hubItems(closeMenu),
+              if (pinTools) ...hubItems(closeMenu),
             ],
           ),
         ),
@@ -1878,51 +1943,37 @@ class _HomeState extends State<Home> {
                                               ),
                                             ),
                                           Expanded(
-                                            child: Column(
-                                              crossAxisAlignment:
-                                                  CrossAxisAlignment.start,
-                                              children: [
-                                                Text(
-                                                  tabs[tab],
-                                                  style: TextStyle(
-                                                    fontSize: wide ? 22 : 17,
-                                                    color: ink,
-                                                    fontWeight: FontWeight.w700,
-                                                    letterSpacing: -.5,
-                                                  ),
-                                                  overflow:
-                                                      TextOverflow.ellipsis,
-                                                ),
-                                                if (tab == 1 &&
-                                                    api.demo &&
-                                                    c.maxWidth < 360)
-                                                  Text('DEMO', style: small),
-                                                if (!global && tab != 1)
-                                                  InkWell(
-                                                    onTap: busy || starting
+                                            child: !global && tab != 1
+                                                ? _WorkspaceHeading(
+                                                    pageTitle,
+                                                    name:
+                                                        api.demo &&
+                                                            c.maxWidth < 360
+                                                        ? 'DEMO · $title'
+                                                        : title,
+                                                    change: busy || starting
                                                         ? null
                                                         : () => switchWorkspace(
                                                             () {},
                                                           ),
-                                                    child: Tooltip(
-                                                      message: title,
-                                                      child: Text(
-                                                        api.demo &&
-                                                                labelled &&
-                                                                c.maxWidth < 360
-                                                            ? 'DEMO · $title'
-                                                            : title,
-                                                        maxLines: smallHeader
-                                                            ? 2
-                                                            : 1,
-                                                        overflow: TextOverflow
-                                                            .ellipsis,
-                                                        style: small,
-                                                      ),
-                                                    ),
+                                                  )
+                                                : Column(
+                                                    crossAxisAlignment:
+                                                        CrossAxisAlignment
+                                                            .start,
+                                                    mainAxisSize:
+                                                        MainAxisSize.min,
+                                                    children: [
+                                                      pageTitle,
+                                                      if (tab == 1 &&
+                                                          api.demo &&
+                                                          c.maxWidth < 360)
+                                                        Text(
+                                                          'DEMO',
+                                                          style: small,
+                                                        ),
+                                                    ],
                                                   ),
-                                              ],
-                                            ),
                                           ),
                                           if (api.demo &&
                                               tab != 0 &&
@@ -1973,6 +2024,7 @@ class _HomeState extends State<Home> {
                                               ),
                                             ),
                                           if (c.maxWidth >= 480) guideButton(),
+                                          if (tab == 0) sectionMenu(),
                                           IconButton(
                                             tooltip: shortcut
                                                 ? 'Refresh  ⌘R'
@@ -2019,7 +2071,10 @@ class _HomeState extends State<Home> {
                                               smallHeader)
                                             IconButton.filled(
                                               tooltip: 'Start app',
-                                              onPressed: busy ? null : startApp,
+                                              onPressed:
+                                                  busy || directoryUnavailable
+                                                  ? null
+                                                  : startApp,
                                               icon: const Icon(Icons.add),
                                             )
                                           else if (tab < 4 && tab != 2)
@@ -2036,7 +2091,9 @@ class _HomeState extends State<Home> {
                                                     ? 'Choose launch workspace'
                                                     : 'Start app in $title',
                                                 child: FilledButton.icon(
-                                                  onPressed: busy
+                                                  onPressed:
+                                                      busy ||
+                                                          directoryUnavailable
                                                       ? null
                                                       : startApp,
                                                   icon: const Icon(
@@ -2065,14 +2122,17 @@ class _HomeState extends State<Home> {
                                       children: [
                                         Expanded(
                                           flex: 5,
-                                          child: global
+                                          child: directoryUnavailable
+                                              ? directoryRecovery()
+                                              : global
                                               ? activity(compact)
                                               : workspacePage(
                                                   wide && !sideBySide,
                                                   admin,
                                                 ),
                                         ),
-                                        if (sideBySide) ...[
+                                        if (sideBySide &&
+                                            !directoryUnavailable) ...[
                                           const VerticalDivider(width: 1),
                                           Expanded(
                                             flex: 6,

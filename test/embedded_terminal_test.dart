@@ -617,6 +617,51 @@ void main() {
       expect(find.text('me'), findsOneWidget);
     },
   );
+  testWidgets(
+    'Forgetting trust keeps address identity and job login, then asks before trusting again',
+    (t) async {
+      FlutterSecureStorage.setMockInitialValues({});
+      await t.pumpWidget(
+        MaterialApp(
+          home: EmbeddedShell(
+            target: target,
+            account: 'fixture',
+            jobId: '42',
+            mode: ShellMode.plain,
+            session: 'fixture',
+            current: () => true,
+          ),
+        ),
+      );
+      await t.pumpAndSettle();
+      final dynamic shell = t.state(find.byType(EmbeddedShell));
+      const storage = FlutterSecureStorage();
+      await storage.write(key: shell.host, value: 'fixture-pin');
+      await storage.write(key: shell.loginPreference, value: 'fixture-login');
+      await shell.identity.save('fixture-identity');
+      expect(await shell.verify('fixture-pin'), isTrue);
+      Future<void> tap(String text) async {
+        final f = find.text(text);
+        await t.ensureVisible(f);
+        await t.pumpAndSettle();
+        await t.tap(f);
+        await t.pumpAndSettle();
+      }
+
+      await tap('Host trust');
+      await tap('Forget host fingerprint');
+      await tap('Forget');
+      expect(await storage.read(key: shell.host), isNull);
+      expect(await storage.read(key: shell.loginPreference), 'fixture-login');
+      expect(await shell.identity.exists(), isTrue);
+      final verification = shell.verify('fixture-pin');
+      await t.pumpAndSettle();
+      expect(find.text('Verify SSH host key'), findsOneWidget);
+      await tap('Cancel');
+      expect(await verification, isFalse);
+      await t.pumpWidget(const SizedBox());
+    },
+  );
   testWidgets('Failed SSH setup offers a private in-memory log', (t) async {
     FlutterSecureStorage.setMockInitialValues({});
     await t.pumpWidget(

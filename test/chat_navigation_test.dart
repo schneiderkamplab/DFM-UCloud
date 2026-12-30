@@ -51,6 +51,91 @@ void main() {
   Widget app(Cloud client) => MaterialApp(
     home: AssistantChat(client, {'a': 'Lab'}, 'a', null, (_, _, _) {}),
   );
+
+  testWidgets(
+    'Restored long chat stays lazy and holds its place during a new reply',
+    (t) async {
+      await ChatProfile.storage.write(
+        key: key,
+        value: jsonEncode({
+          'updated': DateTime.now().toIso8601String(),
+          'lines': [
+            for (int i = 0; i < 100; i++)
+              {'role': 'You', 'text': 'Question number $i'},
+          ],
+        }),
+      );
+      await t.pumpWidget(app(api));
+      await t.pumpAndSettle();
+      final dynamic chat = t.state(find.byType(AssistantChat));
+      final ScrollController scroll = chat.scroll;
+      expect(
+        find.textContaining('Question number').evaluate().length,
+        lessThan(35),
+      );
+      scroll.jumpTo(1600);
+      await t.pumpAndSettle();
+      final pos = scroll.offset;
+      chat.addLine('Assistant', 'Additional reply');
+      await t.pumpAndSettle();
+      expect(scroll.offset, pos);
+      expect(find.text('Earlier messages excluded'), findsOneWidget);
+      await t.pumpWidget(const SizedBox());
+    },
+  );
+  testWidgets(
+    'Scope shows read-only, automatic actions and expiry without making model requests',
+    (t) async {
+      final model = _Model();
+      await t.pumpWidget(
+        MaterialApp(
+          home: AssistantChat(
+            api,
+            {'a': 'Lab'},
+            'a',
+            null,
+            (_, _, _) {},
+            loadProfile: (_) async => model,
+          ),
+        ),
+      );
+      await t.pumpAndSettle();
+      final dynamic chat = t.state(find.byType(AssistantChat));
+      final choice = (
+        details: false,
+        notifications: false,
+        launches: false,
+        stops: false,
+        runtime: false,
+        grants: false,
+        waived: <String>{},
+        workspaces: {'a': 'Lab'},
+        lifetime: const Duration(seconds: 3),
+      );
+      chat.grant(choice);
+      await t.pumpAndSettle();
+      expect(find.textContaining('1 workspace · Read only'), findsOneWidget);
+      chat.grant((
+        details: false,
+        notifications: false,
+        launches: false,
+        stops: false,
+        runtime: true,
+        grants: false,
+        waived: <String>{'ucloud_extend_job'},
+        workspaces: {'a': 'Lab'},
+        lifetime: const Duration(seconds: 3),
+      ));
+      await t.pumpAndSettle();
+      expect(find.textContaining('Automatic actions'), findsOneWidget);
+      chat.expires = DateTime.now().subtract(const Duration(seconds: 1));
+      await t.pump(const Duration(seconds: 1));
+      await t.pumpAndSettle();
+      expect(find.textContaining('MCP off'), findsOneWidget);
+      expect(model.requests, isEmpty);
+      await t.pumpWidget(const SizedBox());
+    },
+  );
   testWidgets(
     'Desktop migrates a saved chat, switches drafts, renames and confirms deletion',
     (t) async {

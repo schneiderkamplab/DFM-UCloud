@@ -453,7 +453,9 @@ void main() {
     final dynamic home = t.state(find.byType(Home));
     home.goSpace('nlp', 'Orchard', 5);
     await t.pumpAndSettle();
-    await t.tap(find.byTooltip('Go to path'));
+    await t.tap(find.byTooltip('File tools'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Go to path'));
     await t.pumpAndSettle();
     final field = find.descendant(
       of: find.byType(AlertDialog),

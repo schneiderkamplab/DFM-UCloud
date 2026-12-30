@@ -24,91 +24,15 @@ String remaining(Json job) {
       : '${d.inMinutes}m left';
 }
 
-class _Space {
-  final String? id;
-  final String name;
-  final List<Json> running, waiting, balances, addresses;
-  final List<String> problems;
-  _Space(
-    this.id,
-    this.name,
-    this.running,
-    this.waiting,
-    this.balances,
-    this.addresses,
-    this.problems,
-  );
-  int get total => running.length + waiting.length;
-  Iterable<Json> get low => balances.where((a) => Allocation.from(a).nearLimit);
-  JobConnections connection(Json j) => JobConnections(
-    j,
-    addresses,
-    unavailable: problems.contains('IPs') ? 'Lookup failed' : null,
-  );
-
-  static Future<_Space> fetch(
-    Cloud api,
-    String? id,
-    String name,
-    bool Function() valid,
-  ) async {
-    final problems = <String>[];
-    Future<List<Json>> read(String label, String path, [String? state]) async {
-      if (!valid()) return [];
-      try {
-        final data = await api.list(
-          path,
-          project: id,
-          query: state == null
-              ? {}
-              : {
-                  'filterState': state,
-                  'includeProduct': 'true',
-                  'includeApplication': 'true',
-                  if (state == 'RUNNING') 'includeUpdates': 'true',
-                },
-        );
-        return data.where((r) {
-          final owner = r['owner'];
-          if (owner is Map &&
-              owner.containsKey('project') &&
-              owner['project'] != id) {
-            return false;
-          }
-          return state == null || r['status']?['state'] == state;
-        }).toList();
-      } catch (_) {
-        problems.add(label);
-        return [];
-      }
-    }
-
-    final activity = await Future.wait([
-      read('Running', 'jobs/browse', 'RUNNING'),
-      read('Queue', 'jobs/browse', 'IN_QUEUE'),
-    ]);
-    final resources = await Future.wait([
-      read('Allocations', 'accounting/v2/browseWallets'),
-      if (activity.first.isNotEmpty) read('IPs', 'networkips/browse'),
-    ]);
-    return _Space(
-      id,
-      name,
-      activity.first,
-      activity.last,
-      resources.first,
-      resources.length > 1 ? resources.last : [],
-      problems,
-    );
-  }
-}
+typedef _Space = SpaceSnapshot;
 
 enum _Filter { all, running, queued, limits, workspaces, partial }
 
 typedef _Run = (_Space, Json);
 
 class _Board {
-  final spaces = <String?, _Space>{};
+  final data = DashboardSnapshot();
+  Map<String?, _Space> get spaces => data.spaces;
   ({String? id})? selection;
   _Space? get scope => selection == null ? null : spaces[selection!.id];
   set scope(_Space? s) => selection = s == null ? null : (id: s.id);
@@ -117,11 +41,14 @@ class _Board {
   final focus = FocusNode();
   _Filter filter = _Filter.all;
   DateTime? checked;
+  String? directoryError, removedWorkspace;
+
   bool mine = false;
   final density = <InterfaceDetail, bool>{};
   bool compact(InterfaceDetail level) => density[level] ?? !level.full;
   int done = 0;
   void dispose() {
+    data.invalidate();
     search.dispose();
     focus.dispose();
   }
@@ -129,62 +56,73 @@ class _Board {
 
 extension _Global on _HomeState {
   Future<void> gather(int ticket) async {
-    bool valid() => mounted && generation == ticket;
-    var list = <Json>[];
-    try {
-      list = await api.workspaceProjects();
-    } catch (e) {
-      if (valid()) errors.add('Projects • ${message(e)}');
+    final user = api.user;
+    bool valid() =>
+        mounted && generation == ticket && api.user == user && !api.closed;
+    final cycle = board.data.begin(api);
+    final result = await board.data.directory(api);
+    final list = result.directory;
+    if (list == null) {
+      final e = result.error!;
+      if (valid()) {
+        updateHome(() {
+          board.directoryError = message(e);
+          errors.add('Projects • ${board.directoryError}');
+          dashboardReady = false;
+          loading = false;
+        });
+      }
+      return;
     }
     if (!valid()) return;
-    final directory = <String?, String>{
-      if (api.personalAvailable) null: 'My workspace',
-      for (final p in list) p['id']: p['specification']['title'],
-    };
+    projects = list;
+    final directory = workspaceNames;
     updateHome(() {
-      projects = list;
-      if (errors.isEmpty) {
-        _views.removeWhere((id, _) => !directory.containsKey(id));
+      board.directoryError = null;
+      navigation.retain(directory);
+      expandedPages.removeWhere((key) => !directory.containsKey(key.$1));
+      board.expanded.removeWhere((key) => !directory.containsKey(key.$1));
+      if (fileClipboard.project != null &&
+          !directory.containsKey(fileClipboard.project)) {
+        fileClipboard.paths.clear();
       }
-      if (!directory.containsKey(project) && errors.isEmpty) {
-        project = null;
-        title = 'My workspace';
+      if (!directory.containsKey(project)) {
+        project = directory.keys.firstOrNull;
+        title = directory[project] ?? 'My workspace';
+        selectedJob = null;
+        jobs = [];
+        queue = [];
+        ips = [];
+        balances = [];
+        status = {};
+        navigation.resetHistory();
       }
-      board.spaces.removeWhere((k, v) => !directory.containsKey(k));
       if (board.selection != null &&
           !directory.containsKey(board.selection!.id)) {
+        board.removedWorkspace = board.scope?.name ?? 'The selected workspace';
         board.scope = null;
       }
+      board.spaces.removeWhere((k, v) => !directory.containsKey(k));
+      if (selectedJob != null && !directory.containsKey(selectedScope)) {
+        selectedJob = null;
+      }
       board.done = 0;
-      dashboardReady = errors.isEmpty;
+      dashboardReady = true;
     });
     if (errors.isEmpty && await resumeLocation(directory, ticket)) return;
     await resumeSharing();
-    final tasks = directory.entries.toList()
-      ..sort(
-        (a, b) => (board.spaces[b.key]?.total ?? 0).compareTo(
-          board.spaces[a.key]?.total ?? 0,
-        ),
-      );
-    int next = 0;
-    Future<void> worker() async {
-      while (valid() && next < tasks.length) {
-        final e = tasks[next++];
-        final result = await _Space.fetch(api, e.key, e.value, valid);
-        if (valid()) {
-          updateHome(() {
-            board.spaces[e.key] = result;
-            board.done++;
-          });
-        }
+    final jobsOnly = globalJobs;
+    await board.data.refresh(api, directory, cycle, (complete) {
+      if (valid()) {
+        updateHome(() {
+          if (complete) board.done++;
+        });
       }
-    }
-
-    await Future.wait(List.generate(3, (_) => worker()));
+    }, wallets: !jobsOnly);
     if (valid()) {
       updateHome(() {
         loading = false;
-        board.checked = DateTime.now();
+        board.checked = jobsOnly ? null : DateTime.now();
         if (board.filter == _Filter.partial &&
             board.spaces.values.every((s) => s.problems.isEmpty)) {
           board.filter = _Filter.all;
@@ -193,7 +131,41 @@ extension _Global on _HomeState {
     }
   }
 
+  bool get directoryUnavailable =>
+      (tab == 3 || globalJobs) && board.directoryError != null;
+
+  Widget directoryRecovery() {
+    final last = board.checked;
+    final scope = board.scope?.name;
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.cloud_off_outlined, size: 32),
+            const SizedBox(height: 12),
+            Text('Could not refresh workspaces', style: strong),
+            if (scope != null) Text('Selected workspace · $scope'),
+            if (last != null)
+              Text(
+                'Last update · ${TimeOfDay.fromDateTime(last).format(context)}',
+              ),
+            Text(board.directoryError!, textAlign: TextAlign.center),
+            const SizedBox(height: 12),
+            FilledButton.icon(
+              onPressed: loading ? null : refreshWorkspace,
+              icon: const Icon(Icons.refresh),
+              label: const Text('Retry'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Future<_Space?> chooseDestination() async {
+    if (directoryUnavailable) return null;
     final id = await _workspacePicker(
       context,
       {for (final s in board.spaces.values) s.id ?? '': s.name},
@@ -287,7 +259,7 @@ extension _Global on _HomeState {
               onTap: () => change(f),
               borderRadius: BorderRadius.circular(9),
               child: Container(
-                height: 42,
+                constraints: BoxConstraints(minHeight: _hitHeight(context, 42)),
                 padding: const EdgeInsets.symmetric(horizontal: 4),
                 alignment: Alignment.center,
                 child: FittedBox(
@@ -374,6 +346,18 @@ extension _Global on _HomeState {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     const SizedBox(height: 12),
+                    if (board.removedWorkspace case final String removed)
+                      ListTile(
+                        title: Text(
+                          '$removed is no longer available. Showing all workspaces.',
+                        ),
+                        trailing: IconButton(
+                          tooltip: 'Dismiss',
+                          icon: const Icon(Icons.close),
+                          onPressed: () =>
+                              updateHome(() => board.removedWorkspace = null),
+                        ),
+                      ),
                     if (!api.demo)
                       ExpansionTile(
                         title: const Text(
@@ -390,6 +374,7 @@ extension _Global on _HomeState {
                                 child: PopupMenuButton<int>(
                                   tooltip: 'Filter by workspace',
                                   onSelected: (i) => updateHome(() {
+                                    board.removedWorkspace = null;
                                     board.scope = i == 0 ? null : all[i - 1];
                                     if (directory) board.filter = _Filter.all;
                                   }),
@@ -442,6 +427,8 @@ extension _Global on _HomeState {
                                               Text(
                                                 loading
                                                     ? 'Checking ${board.done} of $workspaceCount'
+                                                    : failures.isNotEmpty
+                                                    ? 'Partial update'
                                                     : 'Updated $stamp',
                                                 style: small,
                                               ),
@@ -552,9 +539,7 @@ extension _Global on _HomeState {
                               size: 18,
                               color: muted,
                             ),
-                            onPressed: () => updateHome(
-                              () => board.density[detail] = !dense,
-                            ),
+                            onPressed: () => setCompact(!dense),
                           ),
                       ],
                     ),

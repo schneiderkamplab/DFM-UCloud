@@ -28,8 +28,7 @@ extension _Preferences on _HomeState {
       ? 'Workspace tokens'
       : 'Browser sign-in';
   Map<String, String> get accountSpaces => {
-    if (api.personalAvailable) personalId: 'My workspace',
-    for (final p in projects) p['id']: p['specification']['title'],
+    for (final e in workspaceNames.entries) e.key ?? personalId: e.value,
   };
 
   void openHub(_Hub target, [int? page]) {
@@ -138,15 +137,20 @@ extension _Preferences on _HomeState {
             ),
           ),
         ),
-        _SectionBar(
-          current.tabs,
-          page,
-          (i) => openHub(current, i),
-          level: hubDetail,
-          group: !detail.full && hubDetail.full,
-          keepAgent: agent != null,
+        Row(
+          children: [
+            Expanded(
+              child: _SectionBar(
+                current.tabs,
+                page,
+                (i) => openHub(current, i),
+                level: detail,
+                hideAgent: access && agent == null && !detail.full,
+              ),
+            ),
+            hubMenu(),
+          ],
         ),
-        moreTools(panel: true),
         if (access)
           accessSegments()
         else if (settingsTab == 2)
@@ -333,6 +337,7 @@ class _AppearancePanel extends StatelessWidget {
             onTap: home.chooseDetail,
           ),
         ]),
+        home.refreshSettings(),
         SettingsSection('Theme', [
           LayoutBuilder(
             builder: (context, c) {

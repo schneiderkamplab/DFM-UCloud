@@ -966,8 +966,120 @@ class _AssistantChatState extends State<AssistantChat> {
     Guide.assistant,
     from: widget.tourStart,
   );
+  Future<void> continueTask() async {
+    final owner = history.current;
+    final before = lines.lastIndexWhere((v) => v.role == 'New context');
+    final earlier = lines.take(before < 0 ? lines.length : before);
+    String excerpt(String role) {
+      final text = earlier.where((l) => l.role == role).lastOrNull?.text ?? '';
+      if (sensitiveSetting.hasMatch(text)) return '';
+      return text.characters.take(800).toString();
+    }
+
+    final summary = await _input(
+      context,
+      'Continue a previous task',
+      'Edit summary',
+      lines: 6,
+      introduction: const Text(
+        'These excerpts stay local until you press Send. Remove anything the current model should not see.',
+      ),
+      initial:
+          'Task: ${excerpt("You")}\nLast response: ${excerpt("Assistant")}\nNext step: ',
+      action: 'Insert into draft',
+      validate: (v) => sensitiveSetting.hasMatch(v)
+          ? 'Remove possible credentials.'
+          : v.length + input.text.length + 1 > 16000
+          ? 'Shorten your summary.'
+          : null,
+    );
+    if (!mounted || busy || history.current != owner || summary == null) return;
+    input.text = [summary, if (input.text.isNotEmpty) input.text].join('\n');
+    history.rememberDraft(input.text);
+    composerFocus.requestFocus();
+    setState(() {});
+  }
+
+  Widget scopeButton(ChatProfile v, SharingChoice? p) {
+    final review = p == null
+        ? 'MCP off'
+        : p.waived.isNotEmpty
+        ? 'Automatic actions'
+        : p.launches || p.runtime || p.stops || p.grants || p.notifications
+        ? 'Review required'
+        : 'Read only';
+    final source = v.builtin
+        ? (v.base.scheme == 'gguf' ? 'On device' : 'Apple')
+        : v.base.host;
+    final count = p == null
+        ? ''
+        : '${p.workspaces.length} ${p.workspaces.length == 1 ? "workspace" : "workspaces"} · ';
+    return InkWell(
+      onTap: () => showDialog<void>(
+        context: context,
+        builder: (c) => AlertDialog(
+          title: const Text('Next message'),
+          scrollable: true,
+          content: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('${v.model} · $source'),
+              Text(review, style: strong),
+              if (p != null) ...[
+                Text(
+                  [
+                    p.details ? 'Detailed job data' : 'Basic data',
+                    if (p.launches) 'Start and clone',
+                    if (p.runtime) 'Adjust time',
+                    if (p.stops) 'Stop',
+                    if (p.grants) 'Applications',
+                    if (p.notifications) 'Alert rules',
+                  ].join(' · '),
+                ),
+                if (p.waived.isNotEmpty)
+                  Text(
+                    'Automatic · ${p.waived.map((k) => AgentJobs.actions[k]).join(", ")}',
+                  ),
+                if (expires != null) Text('Expires ${expires!.toLocal()}'),
+                for (final entry in p.workspaces.entries)
+                  Text('${entry.value} · ${entry.key}'),
+              ],
+              Text(
+                engines.containsKey(history.current)
+                    ? 'This conversation uses the current model context. Older turns may be summarized.'
+                    : 'Earlier messages are excluded. Only your next draft will be sent.',
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(c),
+              child: const Text('Close'),
+            ),
+          ],
+        ),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.info_outline, size: 16),
+          const SizedBox(width: 5),
+          Expanded(
+            child: Text(
+              '$count$review · $source · ${v.model}',
+              style: small,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget conversation() {
-    final v = profile, p = access;
+    final v = profile, p = allowed ? access : null;
+    final boundary = lines.isNotEmpty && !engines.containsKey(history.current);
+
     return SafeArea(
       child: Center(
         child: ConstrainedBox(
@@ -983,154 +1095,177 @@ class _AssistantChatState extends State<AssistantChat> {
                   'Tool receipts and custom models',
                 ),
               Expanded(
-                child: ListView(
-                  key: ObjectKey(history.current),
+                child: CustomScrollView(
+                  key: PageStorageKey(history.current),
                   controller: scroll,
-                  padding: const EdgeInsets.all(14),
-                  children: [
-                    if (loading)
-                      const LinearProgressIndicator()
-                    else ...[
-                      if (v == null &&
-                          widget.book != null &&
-                          !widget.api.demo &&
-                          widget.tourStart == null)
-                        GuideTip(widget.book!, Guide.model, () async {
-                          if (await walkThrough(
-                                    context,
-                                    widget.book!,
-                                    Guide.model,
-                                  ) !=
-                                  null &&
-                              mounted) {
-                            await settings();
-                          }
-                        }),
-                      if (v != null && p != null)
-                        ListTile(
-                          contentPadding: EdgeInsets.zero,
-                          title: Text(v.model, style: strong),
-                          subtitle: Text(p.workspaces.values.join(', ')),
-                          onTap: () => setState(() => expanded = !expanded),
-                          trailing: Icon(
-                            expanded ? Icons.expand_less : Icons.expand_more,
-                          ),
-                        ),
-                      if (v == null || p == null || expanded)
-                        SettingsSection(
-                          'Model',
-                          [
-                            if (v == null)
-                              const Text(
-                                'Choose a provider or run a model on this device.',
-                              )
+                  slivers: [
+                    SliverPadding(
+                      padding: const EdgeInsets.all(14),
+                      sliver: SliverToBoxAdapter(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            if (loading)
+                              const LinearProgressIndicator()
                             else ...[
-                              Text(v.model, style: strong),
-                              if (v.source != v.model) Text(v.source),
-                              if (!v.builtin)
-                                SettingDetail(
-                                  'AI billing',
-                                  v.billing ?? 'Set by the supplied credential',
+                              if (v == null &&
+                                  widget.book != null &&
+                                  !widget.api.demo &&
+                                  widget.tourStart == null)
+                                GuideTip(widget.book!, Guide.model, () async {
+                                  if (await walkThrough(
+                                            context,
+                                            widget.book!,
+                                            Guide.model,
+                                          ) !=
+                                          null &&
+                                      mounted) {
+                                    await settings();
+                                  }
+                                }),
+                              if (v != null && p != null)
+                                ListTile(
+                                  contentPadding: EdgeInsets.zero,
+                                  title: Text(v.model, style: strong),
+                                  subtitle: Text(
+                                    p.workspaces.values.join(', '),
+                                  ),
+                                  onTap: () =>
+                                      setState(() => expanded = !expanded),
+                                  trailing: Icon(
+                                    expanded
+                                        ? Icons.expand_less
+                                        : Icons.expand_more,
+                                  ),
+                                ),
+                              if (v == null || p == null || expanded)
+                                SettingsSection(
+                                  'Model',
+                                  [
+                                    if (v == null)
+                                      const Text(
+                                        'Choose a provider or run a model on this device.',
+                                      )
+                                    else ...[
+                                      Text(v.model, style: strong),
+                                      if (v.source != v.model) Text(v.source),
+                                      if (!v.builtin)
+                                        SettingDetail(
+                                          'AI billing',
+                                          v.billing ??
+                                              'Set by the supplied credential',
+                                        ),
+                                    ],
+                                    if (v == null && input.text.isNotEmpty)
+                                      TextField(
+                                        controller: input,
+                                        focusNode: composerFocus,
+                                        minLines: 2,
+                                        maxLines: 5,
+                                        decoration: const InputDecoration(
+                                          labelText: 'Unsent draft',
+                                          helperText: 'Choose a model to send this draft.',
+                                          helperMaxLines: 2,
+                                          border: OutlineInputBorder(),
+                                        ),
+                                      ),
+                                    if (v == null)
+                                      FilledButton(
+                                        onPressed: settings,
+                                        child: const Text('Configure model'),
+                                      ),
+                                  ],
+                                  action: v == null
+                                      ? null
+                                      : TextButton(
+                                          onPressed: busy ? null : settings,
+                                          child: const Text('Change'),
+                                        ),
+                                ),
+                              if (v != null)
+                                SettingsSection('MCP access · All chats', [
+                                  if (p == null) ...[
+                                    const Text(
+                                      'Use the lightbulb beside your message for examples. Enable MCP for all chats to share workspace data and tool results with the selected model.',
+                                    ),
+                                    if (widget.server?.active == true &&
+                                        widget.server?.projects != null)
+                                      OutlinedButton(
+                                        onPressed: busy ? null : reuse,
+                                        child: const Text(
+                                          'Use active MCP permissions',
+                                        ),
+                                      ),
+                                    OutlinedButton(
+                                      onPressed: busy ? null : permissions,
+                                      child: const Text('Configure MCP access'),
+                                    ),
+                                  ] else ...[
+                                    if (expanded)
+                                      Text(
+                                        p.workspaces.values.join(' · '),
+                                        style: strong,
+                                      ),
+                                    Text(
+                                      [
+                                        p.details
+                                            ? 'Detailed job data'
+                                            : 'Basic data',
+                                        if (p.launches) 'Start and clone',
+                                        if (p.stops) 'Stop',
+                                        if (p.runtime) 'Adjust time',
+                                        if (p.grants) 'Application drafts',
+                                        if (p.notifications) 'Alert rules',
+                                      ].join(' · '),
+                                    ),
+                                    if (p.waived.isNotEmpty)
+                                      SettingNotice(
+                                        'Without confirmation · ${p.waived.map((k) => AgentJobs.actions[k]).join(", ")}',
+                                        warning: true,
+                                      ),
+                                    if (expanded)
+                                      Text(
+                                        expires == null
+                                            ? 'Until Assistant closes'
+                                            : 'Until ${MaterialLocalizations.of(context).formatShortDate(expires!)} · ${TimeOfDay.fromDateTime(expires!).format(context)}',
+                                        style: small,
+                                      ),
+                                    Wrap(
+                                      children: [
+                                        TextButton(
+                                          onPressed: busy ? null : permissions,
+                                          child: const Text('Change access'),
+                                        ),
+                                        TextButton(
+                                          onPressed: stopAccess,
+                                          child: const Text('Stop access'),
+                                        ),
+                                      ],
+                                    ),
+                                  ],
+                                ]),
+                              if (lines.isEmpty && v == null)
+                                const Text(
+                                  'After setup, choose which workspaces and actions the assistant can use.',
+                                ),
+                              if (lines.isEmpty && p != null)
+                                const Text(
+                                  'Review the action list before repeating a request.',
                                 ),
                             ],
-                            if (v == null && input.text.isNotEmpty)
-                              TextField(
-                                controller: input,
-                                focusNode: composerFocus,
-                                minLines: 2,
-                                maxLines: 5,
-                                decoration: const InputDecoration(
-                                  labelText: 'Unsent draft',
-                                  helperText:
-                                      'Choose a model to send this draft.',
-                                  helperMaxLines: 2,
-                                  border: OutlineInputBorder(),
-                                ),
-                              ),
-                            if (v == null)
-                              FilledButton(
-                                onPressed: settings,
-                                child: const Text('Configure model'),
-                              ),
                           ],
-                          action: v == null
-                              ? null
-                              : TextButton(
-                                  onPressed: busy ? null : settings,
-                                  child: const Text('Change'),
-                                ),
                         ),
-                      if (v != null)
-                        SettingsSection('MCP access · All chats', [
-                          if (p == null) ...[
-                            const Text(
-                              'Use the lightbulb beside your message for examples. Enable MCP for all chats to share workspace data and tool results with the selected model.',
-                            ),
-                            if (widget.server?.active == true &&
-                                widget.server?.projects != null)
-                              OutlinedButton(
-                                onPressed: busy ? null : reuse,
-                                child: const Text('Use active MCP permissions'),
-                              ),
-                            OutlinedButton(
-                              onPressed: busy ? null : permissions,
-                              child: const Text('Configure MCP access'),
-                            ),
-                          ] else ...[
-                            if (expanded)
-                              Text(
-                                p.workspaces.values.join(' · '),
-                                style: strong,
-                              ),
-                            Text(
-                              [
-                                p.details ? 'Detailed job data' : 'Basic data',
-                                if (p.launches) 'Start and clone',
-                                if (p.stops) 'Stop',
-                                if (p.runtime) 'Adjust time',
-                                if (p.grants) 'Application drafts',
-                                if (p.notifications) 'Alert rules',
-                              ].join(' · '),
-                            ),
-                            if (p.waived.isNotEmpty)
-                              SettingNotice(
-                                'Without confirmation · ${p.waived.map((k) => AgentJobs.actions[k]).join(", ")}',
-                                warning: true,
-                              ),
-                            if (expanded)
-                              Text(
-                                expires == null
-                                    ? 'Until Assistant closes'
-                                    : 'Until ${MaterialLocalizations.of(context).formatShortDate(expires!)} · ${TimeOfDay.fromDateTime(expires!).format(context)}',
-                                style: small,
-                              ),
-                            Wrap(
-                              children: [
-                                TextButton(
-                                  onPressed: busy ? null : permissions,
-                                  child: const Text('Change access'),
-                                ),
-                                TextButton(
-                                  onPressed: stopAccess,
-                                  child: const Text('Stop access'),
-                                ),
-                              ],
-                            ),
-                          ],
-                        ]),
-                      if (lines.isEmpty && v == null)
-                        const Text(
-                          'After setup, choose which workspaces and actions the assistant can use.',
-                        ),
-                      if (lines.isEmpty && p != null)
-                        const Text(
-                          'Review the action list before repeating a request.',
-                        ),
-                      for (final (i, l) in lines.indexed)
-                        if (l.role == 'MCP')
-                          toolLine(i, l.text)
-                        else
-                          Container(
+                      ),
+                    ),
+                    SliverPadding(
+                      padding: const EdgeInsets.symmetric(horizontal: 14),
+                      sliver: SliverList.builder(
+                        itemCount: lines.length,
+                        itemBuilder: (_, i) {
+                          final l = lines[i];
+                          if (l.role == 'MCP') return toolLine(i, l.text);
+                          return Container(
+                            key: ValueKey(i),
                             margin: const EdgeInsets.only(bottom: 10),
                             padding: const EdgeInsets.all(12),
                             decoration: BoxDecoration(
@@ -1155,8 +1290,10 @@ class _AssistantChatState extends State<AssistantChat> {
                                   recovery(),
                               ],
                             ),
-                          ),
-                    ],
+                          );
+                        },
+                      ),
+                    ),
                   ],
                 ),
               ),
@@ -1182,12 +1319,22 @@ class _AssistantChatState extends State<AssistantChat> {
                   padding: const EdgeInsets.fromLTRB(12, 4, 12, 10),
                   child: Column(
                     children: [
-                      Text(
-                        '${v.model} · ${v.builtin ? (v.base.scheme == 'gguf' ? 'On device' : 'Apple') : v.base.host} · ${p == null ? "MCP off" : "${p.workspaces.length} ${p.workspaces.length == 1 ? 'workspace' : 'workspaces'}"}${p == null || p.waived.isEmpty ? "" : " · Automatic actions"}',
-                        style: small,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
+                      scopeButton(v, p),
+                      if (boundary)
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                'Earlier messages excluded',
+                                style: small,
+                              ),
+                            ),
+                            TextButton(
+                              onPressed: busy ? null : continueTask,
+                              child: const Text('Edit summary'),
+                            ),
+                          ],
+                        ),
                       if (!chatDetail.basic)
                         if (history.current.usage case final ContextUsage usage)
                           Tooltip(

@@ -54,6 +54,10 @@ Future<String?> cloneJob(
   return result;
 }
 
+// Older browse responses omit permissions. A fresh review still verifies access.
+bool _readOnlyJob(Json job) =>
+    job['permissions']?['myself'] is List && !_edits(job);
+
 class JobView extends StatefulWidget {
   final Cloud api;
   final String? project;
@@ -332,7 +336,7 @@ class _JobViewState extends State<JobView> {
         ? amber
         : muted;
 
-    final actions = <Widget>[
+    final connections = <Widget>[
       if (running)
         ...jobActions(
           context,
@@ -345,6 +349,8 @@ class _JobViewState extends State<JobView> {
           detail: true,
           rank: rank,
         ),
+    ];
+    final actions = <ButtonStyleButton>[
       if (running && !widget.api.demo) ...[
         if (_jobInterface(widget.job, 'terminal'))
           OutlinedButton.icon(
@@ -393,7 +399,7 @@ class _JobViewState extends State<JobView> {
           icon: const Icon(Icons.edit_outlined),
           label: const Text('Rename job'),
         ),
-      if (running)
+      if (running && !_readOnlyJob(widget.job))
         OutlinedButton(
           onPressed: () => reviewRuntime(
             context,
@@ -431,7 +437,7 @@ class _JobViewState extends State<JobView> {
             }
           },
         ),
-      if (state == 'RUNNING' || state == 'IN_QUEUE')
+      if ((running || queued) && !_readOnlyJob(widget.job))
         OutlinedButton.icon(
           style: OutlinedButton.styleFrom(foregroundColor: danger),
           icon: const Icon(Icons.stop_circle_outlined),
@@ -594,11 +600,37 @@ class _JobViewState extends State<JobView> {
             constraints: const BoxConstraints(maxWidth: 1120),
             child: Column(
               children: [
-                if (actions.isNotEmpty)
-                  SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
-                    child: Row(spacing: 8, children: actions),
+                if (connections.isNotEmpty || actions.isNotEmpty)
+                  LayoutBuilder(
+                    builder: (c, box) => Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      child: Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        children: [
+                          ...connections,
+                          if (box.maxWidth >= 760)
+                            ...actions
+                          else if (actions.isNotEmpty)
+                            MenuAnchor(
+                              menuChildren: [
+                                for (final action in actions)
+                                  MenuItemButton(
+                                    onPressed: action.onPressed,
+                                    style: action.style,
+                                    child: action.child!,
+                                  ),
+                              ],
+                              builder: (c, menu, _) => OutlinedButton.icon(
+                                icon: const Icon(Icons.more_horiz),
+                                label: const Text('Actions'),
+                                onPressed: () =>
+                                    menu.isOpen ? menu.close() : menu.open(),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
                   ),
                 Row(
                   children: [

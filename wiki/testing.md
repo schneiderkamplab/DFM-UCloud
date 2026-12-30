@@ -5,6 +5,23 @@ description: Reproduce offline interactions and estimate Dart feature coverage a
 ---
 # Automated user journeys
 
+## 3.4.0 fixture checks
+
+Run `flutter test --no-pub test/roadmap_test.dart test/workspace_refresh_test.dart test/review340_test.dart` for focused checks. Run the entire suite for editor, grant, SSH and Assistant interactions. All test identities, jobs, applications and storage are synthetic.
+
+The [visual review test](../test/review340_test.dart) writes 12 local Jobs and Drives captures under `build/review340/`. Inspect both themes at 375 × 800, 320 × 640 with 160% type, and 1180 × 800. Check the first visible row, search and filter controls, breadcrumbs and sort direction. The test checks touch targets on the phone layout. Fixture fonts can differ from native text. The images are review aids and do not enforce pixel equality.
+
+On 2026-12-30 a local macOS profile harness compared eager and lazy creation using the same active Jobs cards with 1,000 synthetic jobs. After warmup, six alternating trials per strategy recorded the maximum Flutter frame build duration in each 330 ms sample. The median of those maxima fell from 29.97 ms to 9.40 ms. The initial layout created 13 cards instead of 1,000. These measurements describe this viewport and machine only.
+
+### Native checks before publication
+
+- Verify clean installation and upgrade on physical phones, including device unlock and retained workspace, sort order, interface detail and refresh preference.
+- Check keyboard focus, tab order, Escape, Quick find and focus restoration on all three desktops. Use a fixture terminal for Enter, Shift+Enter, Ctrl and Meta.
+- Inspect Jobs, Drives and Assistant with 160% type in both themes. Check screen-reader labels, active scope, sort order, action menus and retry announcements with native assistive technology.
+- Check offline recovery, foreground resume and manual refresh against synthetic data. Keep uploads, real submissions and workload actions disabled.
+
+## General fixture suite
+
 Run from the repository root with the pinned Flutter toolchain and dependencies already installed.
 
 ```sh

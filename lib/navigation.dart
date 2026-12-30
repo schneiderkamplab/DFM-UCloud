@@ -12,8 +12,7 @@ extension _Navigation on _HomeState {
     final current = forJobs && allJobs ? all : project ?? '';
     final spaces = <String, String>{
       if (forJobs && workspaceCount > 1) all: 'All workspaces',
-      if (api.personalAvailable) '': 'My workspace',
-      for (final p in projects) p['id']: p['specification']['title'],
+      for (final entry in workspaceNames.entries) entry.key ?? '': entry.value,
     };
     final id = await _workspacePicker(
       context,
@@ -137,6 +136,83 @@ Future<String?> _workspacePicker(
           ],
         );
       },
+    ),
+  );
+}
+
+// Qualify only ambiguous names. Preserve the full ID in the picker.
+Map<String?, String> _workspaceNames(List<Json> projects, bool personal) {
+  final names = <String?, String>{
+    if (personal) null: 'My workspace',
+    for (final p in projects) p['id']: p['specification']['title'],
+  };
+  final counts = <String, int>{};
+  for (final name in names.values) {
+    counts[name] = (counts[name] ?? 0) + 1;
+  }
+  return names.map((id, name) {
+    if (id == null || counts[name] == 1) return MapEntry(id, name);
+    final short = id.length <= 8 ? id : id.substring(0, 8);
+    final unique =
+        names.keys
+            .whereType<String>()
+            .where((s) => s.startsWith(short))
+            .length ==
+        1;
+    return MapEntry(id, '$name · ${unique ? short : id}');
+  });
+}
+
+class _WorkspaceHeading extends StatelessWidget {
+  const _WorkspaceHeading(
+    this.heading, {
+    required this.name,
+    required this.change,
+    this.sidebar = false,
+  });
+  final Widget? heading;
+  final String name;
+  final VoidCallback? change;
+  final bool sidebar;
+  @override
+  Widget build(BuildContext context) => Semantics(
+    button: true,
+    child: Tooltip(
+      message: 'Switch workspace',
+      child: InkWell(
+        onTap: change,
+        borderRadius: BorderRadius.circular(8),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(minHeight: _hitHeight(context, 40)),
+          child: Padding(
+            padding: EdgeInsets.symmetric(
+              horizontal: sidebar ? 8 : 0,
+              vertical: sidebar ? 8 : 2,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                ?heading,
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Flexible(
+                      child: Text(
+                        name,
+                        style: sidebar ? strong : small,
+                        overflow: TextOverflow.ellipsis,
+                        maxLines: sidebar ? 1 : 2,
+                      ),
+                    ),
+                    Icon(Icons.expand_more, size: 17, color: muted),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     ),
   );
 }

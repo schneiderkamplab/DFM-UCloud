@@ -269,85 +269,107 @@ class _PastJobsState extends State<_PastJobs> {
         )
         .toList();
     final filters = ['All outcomes', ..._pastStates.values];
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        widget.search,
-        Subtabs(
-          ['All', ..._pastStates.values],
-          filters.indexOf(outcome),
-          (i) => setState(() => outcome = filters[i]),
-        ),
-        Container(
-          margin: const EdgeInsets.symmetric(vertical: 10),
-          padding: const EdgeInsets.all(10),
-          decoration: BoxDecoration(
-            color: selectionTint,
-            borderRadius: BorderRadius.circular(10),
+    return CustomScrollView(
+      key: PageStorageKey(('past', widget.key)),
+      slivers: [
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+          sliver: SliverToBoxAdapter(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                widget.search,
+                Subtabs(
+                  ['All', ..._pastStates.values],
+                  filters.indexOf(outcome),
+                  (i) => setState(() => outcome = filters[i]),
+                ),
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    spacing: 10,
+                    children: [
+                      Text('Past jobs · ${matches.length}', style: strong),
+                      Text(
+                        '${jobs.length} loaded · Submission date',
+                        style: small,
+                      ),
+                    ],
+                  ),
+                ),
+                if (matches.isEmpty &&
+                    !loading &&
+                    (widget.query.isNotEmpty || outcome != 'All outcomes'))
+                  TextButton(
+                    onPressed: () {
+                      setState(() => outcome = 'All outcomes');
+                      widget.clear();
+                    },
+                    child: const Text('Clear all filters'),
+                  ),
+                if (scanning)
+                  TextButton(
+                    onPressed: () => setState(() => scanning = false),
+                    child: Text('Cancel search · ${jobs.length} loaded'),
+                  )
+                else if (!loading &&
+                    more &&
+                    failures.isEmpty &&
+                    (widget.query.isNotEmpty || outcome != 'All outcomes'))
+                  TextButton(
+                    onPressed: scan,
+                    child: const Text('Search all older jobs'),
+                  ),
+              ],
+            ),
           ),
-          child: Text(
-            'Review & rerun opens a copy you can edit. You choose when to submit it.',
-            style: small,
+        ),
+        SliverPadding(
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          sliver: SliverList.builder(
+            itemCount: matches.length,
+            itemBuilder: (_, index) {
+              final entry = matches[index];
+              return KeyedSubtree(
+                key: ValueKey((entry.scope, entry.job['id'])),
+                child: tile(entry),
+              );
+            },
           ),
         ),
-        Padding(
-          padding: const EdgeInsets.only(bottom: 10),
-          child: Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            spacing: 10,
+        SliverToBoxAdapter(
+          child: Column(
             children: [
-              Text('Past jobs · ${matches.length}', style: strong),
-              Text('${jobs.length} loaded · Submission date', style: small),
+              if (loading)
+                const LinearProgressIndicator()
+              else if (failures.isNotEmpty) ...[
+                for (final error in failures.values)
+                  Text(error, style: TextStyle(color: amber)),
+                TextButton(
+                  onPressed: loadPage,
+                  child: const Text('Retry history'),
+                ),
+              ] else ...[
+                if (matches.isEmpty)
+                  Text(
+                    more
+                        ? 'No matching past jobs on loaded pages'
+                        : jobs.isEmpty
+                        ? 'No past jobs in this workspace'
+                        : 'No matching past jobs',
+                  ),
+                if (more)
+                  OutlinedButton(
+                    onPressed: loadPage,
+                    child: const Text('Load older jobs'),
+                  )
+                else if (matches.isNotEmpty)
+                  Center(child: Text('End of history', style: small)),
+              ],
             ],
           ),
         ),
-        if (matches.isEmpty &&
-            !loading &&
-            (widget.query.isNotEmpty || outcome != 'All outcomes'))
-          TextButton(
-            onPressed: () {
-              setState(() => outcome = 'All outcomes');
-              widget.clear();
-            },
-            child: const Text('Clear all filters'),
-          ),
-        if (scanning)
-          TextButton(
-            onPressed: () => setState(() => scanning = false),
-            child: Text('Cancel search · ${jobs.length} loaded'),
-          )
-        else if (!loading &&
-            more &&
-            failures.isEmpty &&
-            (widget.query.isNotEmpty || outcome != 'All outcomes'))
-          TextButton(
-            onPressed: scan,
-            child: const Text('Search all older jobs'),
-          ),
-        for (final job in matches) tile(job),
-        if (loading)
-          const LinearProgressIndicator()
-        else if (failures.isNotEmpty) ...[
-          for (final error in failures.values)
-            Text(error, style: TextStyle(color: amber)),
-          TextButton(onPressed: loadPage, child: const Text('Retry history')),
-        ] else ...[
-          if (matches.isEmpty)
-            Text(
-              more
-                  ? 'No matching past jobs on loaded pages'
-                  : jobs.isEmpty
-                  ? 'No past jobs in this workspace'
-                  : 'No matching past jobs',
-            ),
-          if (more)
-            OutlinedButton(
-              onPressed: loadPage,
-              child: const Text('Load older jobs'),
-            )
-          else if (matches.isNotEmpty)
-            Center(child: Text('End of history', style: small)),
-        ],
       ],
     );
   }
