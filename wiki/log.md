@@ -2,6 +2,8 @@
 
 ## 2026-12-30
 
+* Published [3.1.1](state.md) with audited local Apple packages and verified Windows, Linux and Android artifacts. Fixed Windows DPAPI response handling before publication. Uploaded the TestFlight build and installed and launched the Mac release.
+
 * Prepared 3.1.1+31. Included the startup and key export polkit policy in the Linux tarball as well as the Debian package.
 
 * Removed bundled OpenBSD bcrypt and Blowfish from Apple builds. Added [Mac system OpenSSH import and iOS transfer guidance](dashboard.md#ssh-keys-on-all-devices) and [stripped binary checks](release.md). The new checks rejected the previous local Mac executable and iOS archive.
