@@ -2,7 +2,7 @@
 
 ## 2026-12-30
 
-* Published [3.1.1](state.md) with audited local Apple packages and verified Windows, Linux and Android artifacts. Fixed Windows DPAPI response handling before publication. Uploaded the TestFlight build and installed and launched the Mac release.
+* Published [3.1.1](state.md) with audited local Apple packages and verified Windows, Linux and Android artifacts. Fixed Windows DPAPI response handling before publication. Installed and launched the Mac release. Verified TestFlight 2612.30.1 in both internal groups and submitted it for review in both external groups.
 
 * Prepared 3.1.1+31. Included the startup and key export polkit policy in the Linux tarball as well as the Debian package.
 
