@@ -8,6 +8,7 @@ class Configuration extends StatefulWidget {
   final Json product;
   final StorageSources? storage;
   final bool mounts;
+  final InterfaceDetail detail;
   final Map<String, String> drives;
   const Configuration(
     this.options,
@@ -18,6 +19,7 @@ class Configuration extends StatefulWidget {
     this.drives = const {},
     this.storage,
     this.mounts = true,
+    this.detail = InterfaceDetail.expert,
     super.key,
   });
   @override
@@ -210,6 +212,8 @@ class _ConfigurationState extends State<Configuration> {
     for (final entry in fields.entries) {
       final def = entry.value, name = entry.key;
       if (def['optional'] == true && !data.values.containsKey(name)) {
+        if (def['type'] == 'modules' && widget.detail.basic) continue;
+        if (def['type'] == 'workflow' && !widget.detail.full) continue;
         if (JobOptions.supported.contains(def['type'])) optional[name] = def;
         continue;
       }
@@ -316,19 +320,20 @@ class _ConfigurationState extends State<Configuration> {
             'Writable folders share changes with the original files.',
             warning: true,
           ),
-        const Divider(height: 28),
-        Wrap(
-          alignment: WrapAlignment.spaceBetween,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            Text('Advanced settings', style: strong),
-            TextButton.icon(
-              icon: const Icon(Icons.code),
-              label: const Text('Edit JSON'),
-              onPressed: advanced,
-            ),
-          ],
-        ),
+        if (widget.detail.full) const Divider(height: 28),
+        if (widget.detail.full)
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text('Advanced settings', style: strong),
+              TextButton.icon(
+                icon: const Icon(Icons.code),
+                label: const Text('Edit JSON'),
+                onPressed: advanced,
+              ),
+            ],
+          ),
       ],
     );
   }

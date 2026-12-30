@@ -3,6 +3,7 @@ part of 'main.dart';
 class Launch extends StatefulWidget {
   final String? sourceId, initialApp, initialFolder, initialFile;
   final bool rerun, openWith, guided;
+  final InterfaceDetail detail;
   final VoidCallback? changeWorkspace;
   final String? archiveFormat;
   final Cloud api;
@@ -15,6 +16,7 @@ class Launch extends StatefulWidget {
     this.project,
     this.title, {
     this.sourceId,
+    this.detail = InterfaceDetail.expert,
     this.initialApp,
     this.openWith = false,
     this.archiveFormat,
@@ -32,6 +34,11 @@ class Launch extends StatefulWidget {
 }
 
 class _LaunchState extends State<Launch> with _DraftEditor<Launch> {
+  bool extraTools = false;
+  InterfaceDetail get editorDetail =>
+      extraTools || cloning || widget.proposal != null
+      ? InterfaceDetail.expert
+      : widget.detail;
   bool sending = false, accepted = false;
   late int? guideStep = widget.guided ? 1 : null;
   Future<KeyReadiness>? readiness;
@@ -1252,6 +1259,16 @@ class _LaunchState extends State<Launch> with _DraftEditor<Launch> {
                 key: ObjectKey(options),
                 child: _launchBody(
                   [
+                    if (!cloning && widget.proposal == null && !providerForm)
+                      _MoreTools(
+                        widget.detail,
+                        extraTools,
+                        () => setState(() => extraTools = !extraTools),
+                        app == null
+                            ? 'Saved settings'
+                            : 'Provider connections and modules',
+                        app == null ? 'Parameter files' : 'Workflows and JSON',
+                      ),
                     if (widget.proposal != null)
                       _launchNote(
                         'Agent request ${widget.proposal!.arguments["requestId"]} · Check hardware, scripts and shared files. Back cancels the request.',
@@ -1326,13 +1343,14 @@ class _LaunchState extends State<Launch> with _DraftEditor<Launch> {
                             icon: const Icon(Icons.bookmark_add_outlined),
                             label: const Text("Save settings"),
                           ),
-                          OutlinedButton.icon(
-                            onPressed: busy || product == null
-                                ? null
-                                : exportParameters,
-                            icon: const Icon(Icons.file_download_outlined),
-                            label: const Text("Export settings"),
-                          ),
+                          if (editorDetail.full)
+                            OutlinedButton.icon(
+                              onPressed: busy || product == null
+                                  ? null
+                                  : exportParameters,
+                              icon: const Icon(Icons.file_download_outlined),
+                              label: const Text("Export settings"),
+                            ),
                         ],
                       ),
                   ],

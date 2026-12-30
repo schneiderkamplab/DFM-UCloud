@@ -144,19 +144,19 @@ class _TokensState extends State<_Tokens> {
                           icon: const Icon(Icons.refresh),
                           label: const Text('Refresh'),
                         ),
-                        if (home.api.canProvision)
+                        if (home.api.canProvision && home.hubDetail.full)
                           OutlinedButton.icon(
                             onPressed: () => home.serviceAccess(reload),
                             icon: const Icon(Icons.tune),
                             label: const Text('Service token'),
                           ),
-                        if (home.api.canProvision)
+                        if (home.api.canProvision && !home.hubDetail.basic)
                           FilledButton.icon(
                             icon: const Icon(Icons.add),
                             label: const Text('Create token'),
                             onPressed: () => setState(() => index = 1),
                           )
-                        else
+                        else if (!home.api.canProvision)
                           const Text(
                             'Browser sign-in required to create tokens.',
                           ),

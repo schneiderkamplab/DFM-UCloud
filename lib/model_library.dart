@@ -1,16 +1,26 @@
 part of 'main.dart';
 
 class ModelLibrary extends StatefulWidget {
+  final bool showCustom;
   final String? selected;
   final ValueChanged<ModelFile?> onChanged;
   final ValueChanged<bool> onBusy;
-  const ModelLibrary(this.selected, this.onChanged, this.onBusy, {super.key});
+  const ModelLibrary(
+    this.selected,
+    this.onChanged,
+    this.onBusy, {
+    this.showCustom = true,
+    super.key,
+  });
   @override
   State<ModelLibrary> createState() => _ModelLibraryState();
 }
 
 class _ModelLibraryState extends State<ModelLibrary> {
   final repo = TextEditingController();
+  Iterable<ModelPreset> get options => ModelPreset.values.where(
+    (v) => widget.showCustom || v != ModelPreset.custom || preset == v,
+  );
   ModelPreset preset = ModelPreset.gemma;
   List<ModelFile> files = [], choices = [];
   String? error;
@@ -201,7 +211,7 @@ class _ModelLibraryState extends State<ModelLibrary> {
           decoration: const InputDecoration(labelText: 'Embedded model'),
           itemHeight: null,
           items: [
-            for (final option in ModelPreset.values)
+            for (final option in options)
               DropdownMenuItem(
                 value: option,
                 child: Padding(
@@ -222,7 +232,7 @@ class _ModelLibraryState extends State<ModelLibrary> {
               ),
           ],
           selectedItemBuilder: (context) => [
-            for (final option in ModelPreset.values)
+            for (final option in options)
               Align(
                 alignment: Alignment.centerLeft,
                 child: Text(option.title, overflow: TextOverflow.ellipsis),

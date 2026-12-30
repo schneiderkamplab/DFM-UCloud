@@ -32,6 +32,7 @@ List<Widget> jobActions(
   Json job,
   JobConnections info,
   JobConnections? Function() current, {
+  InterfaceDetail level = InterfaceDetail.expert,
   bool detail = false,
   int rank = 0,
 }) {
@@ -71,11 +72,17 @@ List<Widget> jobActions(
         'SSH',
         Icons.terminal,
         (_) => TerminalDialog(
+          simple: level.basic,
           account: api.user,
           jobName: jobName(job),
           manageKeys: api.demo
               ? null
-              : (_) => KeyManager(api, project, project ?? "My workspace"),
+              : (_) => KeyManager(
+                  api,
+                  project,
+                  project ?? "My workspace",
+                  showExport: level.full,
+                ),
           target: target,
           jobId: id,
           demo: api.demo,

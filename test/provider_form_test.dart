@@ -42,6 +42,102 @@ class _Fixture extends Preview {
 
 void main() {
   testWidgets(
+    'Filter a provider table, expand navigation and toggle masked values',
+    (t) async {
+      final api = _Fixture();
+      await t.pumpWidget(
+        MaterialApp(
+          home: ProviderForm(
+            api: api,
+            scope: 'test',
+            workspace: 'Lab',
+            name: 'app',
+            version: '1',
+            products: const [],
+          ),
+        ),
+      );
+      api.incoming.add([
+        ...header(18),
+        ...text('form'),
+        ...fixtureNode(
+          'page',
+          'form',
+          children: [
+            fixtureNode(
+              'filter',
+              'table_filter',
+              props: {'stateKey': 'machines'},
+            ),
+            fixtureNode(
+              'list',
+              'table',
+              path: 'rows',
+              props: {
+                'stateKey': 'machines',
+                'columns': [
+                  {'key': 'name', 'value': 'Machine'},
+                ],
+              },
+            ),
+            fixtureNode(
+              'tree',
+              'nav_tree',
+              props: {
+                'items': [
+                  {
+                    'id': 'category',
+                    'label': 'Systems',
+                    'children': [
+                      {'id': 'logs', 'label': 'Logs'},
+                    ],
+                  },
+                ],
+              },
+            ),
+            fixtureNode(
+              'private',
+              'input_secret',
+              path: 'field',
+              props: {'label': 'Masked'},
+            ),
+            fixtureNode(
+              'link',
+              'external_link_button',
+              props: {'href': 'http://example.invalid'},
+            ),
+          ],
+        ),
+        ...fixtureMap({
+          'rows': [
+            {'name': 'Alpha'},
+            {'name': 'Beta'},
+          ],
+          'field': 'sample',
+        }),
+      ]);
+      await t.pumpAndSettle();
+      expect(find.text('Machine · Alpha'), findsOneWidget);
+      expect(find.text('Machine · Beta'), findsOneWidget);
+      await t.fillControl(find.byKey(const ValueKey('machines')), 'ALP');
+      expect(find.text('Machine · Alpha'), findsOneWidget);
+      expect(find.text('Machine · Beta'), findsNothing);
+      await t.fillControl(find.byKey(const ValueKey('machines')), 'missing');
+      expect(find.text('No matching rows'), findsOneWidget);
+      await t.tapControl(find.byIcon(Icons.expand_more).last);
+      expect(find.text('Logs'), findsOneWidget);
+      expect(find.text('sample'), findsNothing);
+      await t.tapControl(find.byTooltip('Show value'));
+      expect(find.text('sample'), findsOneWidget);
+      await t.tapControl(find.byTooltip('Hide value'));
+      expect(find.text('sample'), findsNothing);
+      expect(find.text('Website unavailable'), findsOneWidget);
+      expect(api.sent, isEmpty);
+      await t.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
     'A provider shortcut reveals invalid fields and respects review',
     (t) async {
       final api = _Fixture();

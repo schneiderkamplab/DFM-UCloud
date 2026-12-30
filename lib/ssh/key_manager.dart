@@ -29,6 +29,7 @@ class KeyManager extends StatefulWidget {
     this.project,
     this.workspace, {
     this.pane,
+    this.showExport = true,
     this.missingKeyHelp,
     this.authenticate = authenticateKeyCopy,
     this.onTransfer,
@@ -36,6 +37,7 @@ class KeyManager extends StatefulWidget {
     super.key,
   });
   final KeyPane? pane;
+  final bool showExport;
   final Widget? missingKeyHelp;
   final DeviceAuthentication authenticate;
   final String? selectedFingerprint;
@@ -227,11 +229,12 @@ class _KeyManagerState extends State<KeyManager> {
                         : sendSaved(key),
               label: const Text('Send key'),
             ),
-            OutlinedButton.icon(
-              icon: const Icon(Icons.lock_outline, size: 16),
-              onPressed: busy ? null : () => run(() => exportKey(key)),
-              label: const Text('Export private key'),
-            ),
+            if (widget.showExport)
+              OutlinedButton.icon(
+                icon: const Icon(Icons.lock_outline, size: 16),
+                onPressed: busy ? null : () => run(() => exportKey(key)),
+                label: const Text('Export private key'),
+              ),
           ],
         ),
       ],

@@ -7,6 +7,16 @@ description: Ordered work and acceptance checks.
 
 ## Product roadmap
 
+- [x] Simplify [job cards](interface-modes.md#job-cards) while keeping SSH, Web and job details accessible in one step.
+
+- [x] Refine [interface modes](interface-modes.md), group additional controls by level and preserve required or selected launch inputs.
+
+- [x] Add [automated journeys](testing.md) for all drive and file sort options, job filters, account and service access, launch components, reservations, invitations and notifications.
+- [x] Reach 90% [feature coverage](testing.md), exercise all five previously untouched files and verify paginated grant history and roles on a shared 18-workspace fixture.
+- [ ] Deepen archive and synchronization coverage, custom application catalog management and embedded chat. Verify native device authentication, SSH session integration and remote input on real hosts.
+- [x] Implement [Beginner, Advanced and Expert](interface-modes.md) across the shared client, including saved preferences and temporary expansion.
+- [ ] Verify first-install and upgrade behavior on physical mobile devices and native Windows and Linux, including large text and keyboard navigation.
+
 - [ ] Review [renewals](guides.md#prepare-a-renewal) with overlapping awards, missing expiry, multiple periods, Back and Cancel. Verify the draft before any submission.
 - [x] Add optional [guided applications, launches and transfers](guides.md#guided-tasks) with editable steps and separate review.
 - [ ] Review the three guided paths on the installed Mac. Check new-project applications from the personal workspace, workspace changes before app selection, SSH readiness, read-only destinations and conflict handling. Cancel at review when testing.

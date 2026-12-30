@@ -715,8 +715,10 @@ class _PlaygroundState extends State<_Playground> with WidgetsBindingObserver {
         actions: [
           toggle('streaming', 'Stream replies'),
           setting('maxCompletionTokens', 'Output tokens'),
-          setting('temperature', 'Temperature (0–2)'),
-          setting('topP', 'Top P'),
+          if (widget.home.workspaceDetail.full) ...[
+            setting('temperature', 'Temperature (0–2)'),
+            setting('topP', 'Top P'),
+          ],
           setting('systemPrompt', 'System prompt'),
           if (efforts.isNotEmpty)
             ExpansionTile(
@@ -752,7 +754,12 @@ class _PlaygroundState extends State<_Playground> with WidgetsBindingObserver {
             ),
           ExpansionTile(
             title: const Text('Advanced settings'),
+
             children: [
+              if (!widget.home.workspaceDetail.full) ...[
+                setting('temperature', 'Temperature (0–2)'),
+                setting('topP', 'Top P'),
+              ],
               setting('presencePenalty', 'Presence penalty (−2 to 2)'),
               setting('frequencyPenalty', 'Frequency penalty (−2 to 2)'),
               toggle('logprobs', 'Log probabilities'),

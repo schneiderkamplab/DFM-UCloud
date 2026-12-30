@@ -148,6 +148,7 @@ extension _WorkspaceJobs on _HomeState {
             query,
             searchBox(localSearch, localFocus, 'Search loaded jobs'),
             showSubmission,
+            level: workspaceDetail,
             key: ValueKey((
               project,
               allJobs,
@@ -188,7 +189,7 @@ extension _WorkspaceJobs on _HomeState {
                         ]),
                 ),
               ),
-              if (matches.length > 1)
+              if (!workspaceDetail.basic && matches.length > 1)
                 OutlinedButton.icon(
                   onPressed: busy ? null : () => reviewSelection(matches),
                   icon: const Icon(Icons.checklist),
@@ -274,6 +275,40 @@ extension _WorkspaceJobs on _HomeState {
     final time = remaining(job);
     final expandedSet = _views.putIfAbsent(scope, _WorkspaceView.new).expanded;
     final expanded = expandedSet.contains(id);
+    final compact = tab == 3 ? board.compact(detail) : !workspaceDetail.full;
+    final brief = compact && !expanded;
+    final owner = job['owner']?['createdBy'];
+    final identity = [
+      if (!brief || !workspaceDetail.basic) '#$id',
+      if (space != null) label,
+      if (owner != null && (space != null || brief && owner != api.user))
+        owner == api.user ? 'You' : owner,
+    ];
+    final machine = [
+      if (!brief) spec['application']['name'],
+      if (!brief || !workspaceDetail.basic) ?spec['product']?['id'],
+      if (!running && !brief) queuedHardware(job),
+    ];
+    void toggleInfo() => updateHome(() {
+      if (!expandedSet.remove(id)) expandedSet.add(id);
+    });
+    final connections = running
+        ? jobActions(
+            context,
+            api,
+            scope,
+            job,
+            info,
+            current,
+            level: workspaceDetail,
+          )
+        : <Widget>[];
+    final toggle = IconButton(
+      tooltip: expanded ? 'Hide details' : 'Show details',
+      onPressed: toggleInfo,
+      icon: Icon(expanded ? Icons.expand_less : Icons.expand_more),
+    );
+
     return Padding(
       key: ValueKey((scope, id, running)),
       padding: const EdgeInsets.only(bottom: 7),
@@ -284,11 +319,13 @@ extension _WorkspaceJobs on _HomeState {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               _JobHeader(
-                details: OutlinedButton(
-                  style: _jobButtonStyle(context),
-                  onPressed: details,
-                  child: const Text('Details'),
-                ),
+                details: compact
+                    ? toggle
+                    : OutlinedButton(
+                        style: _jobButtonStyle(context),
+                        onPressed: details,
+                        child: const Text('Details'),
+                      ),
                 summary: (trailing) => Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -307,16 +344,31 @@ extension _WorkspaceJobs on _HomeState {
                                 runSpacing: 4,
                                 crossAxisAlignment: WrapCrossAlignment.center,
                                 children: [
-                                  Text(
-                                    sideBySide &&
-                                            id == selectedJob &&
-                                            scope == selectedScope &&
-                                            id != submittedId
-                                        ? '✓ ${jobName(job)}'
-                                        : jobName(job),
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: strong.copyWith(fontSize: 16),
+                                  Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Flexible(
+                                        child: Text(
+                                          sideBySide &&
+                                                  id == selectedJob &&
+                                                  scope == selectedScope &&
+                                                  id != submittedId
+                                              ? '✓ ${jobName(job)}'
+                                              : jobName(job),
+                                          maxLines: 2,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: strong.copyWith(fontSize: 16),
+                                        ),
+                                      ),
+                                      if (compact)
+                                        const Tooltip(
+                                          message: 'Details',
+                                          child: Icon(
+                                            Icons.chevron_right,
+                                            size: 18,
+                                          ),
+                                        ),
+                                    ],
                                   ),
                                   Container(
                                     padding: const EdgeInsets.symmetric(
@@ -369,108 +421,84 @@ extension _WorkspaceJobs on _HomeState {
                         ),
                       ),
                     ),
-                    Wrap(
-                      spacing: 10,
-                      runSpacing: 2,
-                      children: [
-                        Text(
-                          [
-                            '#$id',
-                            if (space != null) label,
-                            if (space != null &&
-                                job['owner']?['createdBy'] != null)
-                              job['owner']['createdBy'] == api.user
-                                  ? 'You'
-                                  : job['owner']['createdBy'],
-                          ].join(' · '),
-                          style: small,
-                        ),
-                        Text(
-                          [
-                            if (space == null || !board.dense)
-                              spec['application']['name'],
-                            ?spec['product']?['id'],
-                            if (!running) queuedHardware(job),
-                          ].join(' · '),
-                          style: small,
-                        ),
-                      ],
-                    ),
+                    if (identity.isNotEmpty || machine.isNotEmpty)
+                      Text([...identity, ...machine].join(' · '), style: small),
                   ],
                 ),
-                actions: Wrap(
-                  spacing: 8,
-                  runSpacing: 3,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    if (running)
-                      ...jobActions(context, api, scope, job, info, current),
-                    Wrap(
-                      spacing: 6,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        if (running)
-                          OutlinedButton(
-                            style: _jobButtonStyle(context),
-                            onPressed: () async {
-                              final changed = await reviewRuntime(
-                                context,
-                                api,
-                                scope,
-                                label,
-                                id,
-                                authorized: () => current() != null,
-                              );
-                              if (mounted && changed != null) {
-                                board.checked = null;
-                                load();
-                              }
-                            },
-                            child: const Text('Adjust time'),
-                          ),
-                        OutlinedButton(
-                          style: _jobButtonStyle(context),
-                          onPressed: () async {
-                            final result = await cloneJob(
-                              context,
-                              api,
-                              scope,
-                              label,
-                              job,
-                            );
-                            if (mounted && result != null) {
-                              showSubmission(scope, label, result);
-                            }
-                          },
-                          child: const Text('Clone'),
-                        ),
-                      ],
-                    ),
-                    OutlinedButton(
-                      style: _jobButtonStyle(context),
-                      onPressed: () => updateHome(() {
-                        if (expanded) {
-                          expandedSet.remove(id);
-                        } else {
-                          expandedSet.add(id);
-                        }
-                      }),
-                      child: Tooltip(
-                        message: expanded ? 'Hide details' : 'Show details',
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(running ? 'Addresses' : 'Queue info'),
-                            Icon(
-                              expanded ? Icons.expand_less : Icons.expand_more,
-                              size: 17,
+                actions: brief && connections.isEmpty
+                    ? null
+                    : Wrap(
+                        spacing: 8,
+                        runSpacing: 3,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          ...connections,
+                          if (!brief)
+                            Wrap(
+                              spacing: 6,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                if (running)
+                                  OutlinedButton(
+                                    style: _jobButtonStyle(context),
+                                    onPressed: () async {
+                                      final changed = await reviewRuntime(
+                                        context,
+                                        api,
+                                        scope,
+                                        label,
+                                        id,
+                                        authorized: () => current() != null,
+                                      );
+                                      if (mounted && changed != null) {
+                                        board.checked = null;
+                                        load();
+                                      }
+                                    },
+                                    child: const Text('Adjust time'),
+                                  ),
+                                OutlinedButton(
+                                  style: _jobButtonStyle(context),
+                                  onPressed: () async {
+                                    final result = await cloneJob(
+                                      context,
+                                      api,
+                                      scope,
+                                      label,
+                                      job,
+                                    );
+                                    if (mounted && result != null) {
+                                      showSubmission(scope, label, result);
+                                    }
+                                  },
+                                  child: const Text('Clone'),
+                                ),
+                              ],
                             ),
-                          ],
-                        ),
+                          if (!compact)
+                            OutlinedButton(
+                              style: _jobButtonStyle(context),
+                              onPressed: toggleInfo,
+                              child: Tooltip(
+                                message: expanded
+                                    ? 'Hide details'
+                                    : 'Show details',
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text(running ? 'Addresses' : 'Queue info'),
+                                    Icon(
+                                      expanded
+                                          ? Icons.expand_less
+                                          : Icons.expand_more,
+                                      size: 17,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                        ],
                       ),
-                    ),
-                  ],
-                ),
               ),
               if (expanded && space != null) ...[
                 if (info.ssh != null)
@@ -512,7 +540,7 @@ extension _WorkspaceJobs on _HomeState {
 class _JobHeader extends StatelessWidget {
   final Widget Function(Widget?) summary;
   final Widget? details;
-  final Widget actions;
+  final Widget? actions;
   const _JobHeader({
     required this.summary,
     required this.actions,
@@ -531,17 +559,21 @@ class _JobHeader extends StatelessWidget {
               const SizedBox(width: 12),
               ?details,
               if (details != null) const SizedBox(width: 8),
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 425),
-                child: actions,
-              ),
+              if (actions != null)
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 425),
+                  child: actions,
+                ),
             ],
           ),
         );
       }
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [summary(details), const SizedBox(height: 6), actions],
+        children: [
+          summary(details),
+          if (actions != null) ...[const SizedBox(height: 6), actions!],
+        ],
       );
     },
   );

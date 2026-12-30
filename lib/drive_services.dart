@@ -573,7 +573,8 @@ extension _DriveServices on _DrivesState {
                                 Icons.dns_outlined,
                                 () => syncStatus(provider),
                               ),
-                              if (reply['etag'] is String &&
+                              if (home.workspaceDetail.full &&
+                                  reply['etag'] is String &&
                                   (reply['etag'] as String).isNotEmpty)
                                 _action(
                                   'Reset synchronization',

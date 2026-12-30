@@ -8,6 +8,8 @@ import 'package:ucloud_app/provider_inputs.dart';
 import 'package:ucloud_app/connections.dart';
 import 'package:ucloud_app/cloud.dart';
 
+import 'frame_fixture.dart';
+
 void main() {
   test(
     'Usage stays with the replying model and avoids mixed session prices',
@@ -122,50 +124,7 @@ void main() {
   for (final invalid in [false, true]) {
     test('fragmented remote framebuffer, invalid bounds $invalid', () async {
       final responses = <List<int>>[];
-      final input = [
-        ...ascii.encode('RFB 003.008\n'),
-        1,
-        1,
-        0,
-        0,
-        0,
-        0,
-        0,
-        2,
-        0,
-        1,
-        ...List.filled(20, 0),
-        2,
-        3,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        1,
-        65,
-        0,
-        0,
-        0,
-        1,
-        0,
-        1,
-        0,
-        0,
-        0,
-        invalid ? 2 : 1,
-        0,
-        1,
-        0,
-        0,
-        0,
-        0,
-        255,
-        1,
-        2,
-        0,
-      ];
+      final input = frameFixture(invalid: invalid);
       final remote = RemoteFrame((
         events: Stream.fromIterable(input.map((v) => Uint8List.fromList([v]))),
         send: (frame) async {

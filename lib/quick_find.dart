@@ -35,6 +35,12 @@ extension _QuickFind on _HomeState {
                 selectSection(sub.$1);
               },
             ),
+      (
+        Icons.tune,
+        'Interface detail',
+        'Beginner · Advanced · Expert',
+        chooseDetail,
+      ),
       for (final name in accountPages)
         (Icons.person_outline, name, 'Account', () => accountPage(name)),
       for (final h in _Hub.values)

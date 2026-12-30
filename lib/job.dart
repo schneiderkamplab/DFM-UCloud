@@ -63,12 +63,14 @@ class JobView extends StatefulWidget {
   final ValueChanged<String>? onSubmitted;
   final JobConnections connections;
   final String title;
+  final InterfaceDetail detail;
   const JobView(
     this.api,
     this.project,
     this.job,
     this.connections,
     this.title, {
+    this.detail = InterfaceDetail.expert,
     this.paneClose,
     this.ask,
     this.onSubmitted,
@@ -339,6 +341,7 @@ class _JobViewState extends State<JobView> {
           widget.job,
           widget.connections,
           currentConnections,
+          level: widget.detail,
           detail: true,
           rank: rank,
         ),
@@ -678,6 +681,7 @@ class _JobViewState extends State<JobView> {
                                 TelemetryCharts(
                                   Observations.of(widget.api)
                                       .history(widget.project, id, rank),
+                                  simple: widget.detail.basic,
                                   key: ValueKey(('history', id, rank)),
                                 ),
                               ],
@@ -716,6 +720,7 @@ class _JobViewState extends State<JobView> {
                             ),
                           TelemetryCharts(
                             metrics.samples,
+                            simple: widget.detail.basic,
                             key: ValueKey((id, rank)),
                             preferences: widget.api.demo
                                 ? null

@@ -152,7 +152,7 @@ extension _LaunchEditor on _LaunchState {
   }
 
   List<Widget> discovery() => [
-    if (widget.proposal == null)
+    if (widget.proposal == null && !editorDetail.basic)
       Align(
         alignment: Alignment.centerLeft,
         child: OutlinedButton.icon(
@@ -161,7 +161,7 @@ extension _LaunchEditor on _LaunchState {
           label: const Text("My saved settings"),
         ),
       ),
-    if (widget.proposal == null)
+    if (widget.proposal == null && editorDetail.full)
       ExpansionTile(
         title: const Text('Import JobParameters.json'),
         leading: const Icon(Icons.file_open_outlined),
@@ -263,7 +263,8 @@ extension _LaunchEditor on _LaunchState {
     ),
     if (guideStep == null || guideStep == 1)
       _launchCard('Resources', key: sections['resources'], [
-        if (widget.proposal == null)
+        if (widget.proposal == null &&
+            (!editorDetail.basic || products.isEmpty))
           Align(
             alignment: Alignment.centerLeft,
             child: OutlinedButton.icon(
@@ -368,6 +369,7 @@ extension _LaunchEditor on _LaunchState {
               drives: drives,
               storage: storage,
               mounts: mountsAllowed,
+              detail: editorDetail,
               key: ObjectKey(options),
             ),
           ],

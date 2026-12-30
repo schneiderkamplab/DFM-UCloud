@@ -153,11 +153,12 @@ extension _AllocationPage on _HomeState {
     spacing: 8,
     runSpacing: 6,
     children: [
-      FilledButton.tonalIcon(
-        icon: const Icon(Icons.note_add_outlined, size: 17),
-        label: const Text('Apply for resources'),
-        onPressed: busy ? null : () => applyForResources(scope),
-      ),
+      if (!workspaceDetail.basic)
+        FilledButton.tonalIcon(
+          icon: const Icon(Icons.note_add_outlined, size: 17),
+          label: const Text('Apply for resources'),
+          onPressed: busy ? null : () => applyForResources(scope),
+        ),
       OutlinedButton.icon(
         icon: const Icon(Icons.auto_awesome_outlined, size: 17),
         label: const Text('Guided application'),
@@ -228,7 +229,9 @@ extension _AllocationPage on _HomeState {
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
           Text(workspaceStamp, style: small),
-          if (shown.isNotEmpty && !failed('Allocations'))
+          if (!workspaceDetail.basic &&
+              shown.isNotEmpty &&
+              !failed('Allocations'))
             OutlinedButton.icon(
               onPressed: loading || busy
                   ? null

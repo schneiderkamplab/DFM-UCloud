@@ -21,7 +21,7 @@ class TerminalDialog extends StatefulWidget {
   final String jobId, account;
   final String? jobName;
   final WidgetBuilder? manageKeys;
-  final bool demo;
+  final bool demo, simple;
   final bool Function() current;
   const TerminalDialog({
     required this.target,
@@ -30,6 +30,7 @@ class TerminalDialog extends StatefulWidget {
     this.manageKeys,
     required this.account,
     required this.demo,
+    this.simple = false,
     required this.current,
     super.key,
   });
@@ -128,6 +129,7 @@ class _TerminalDialogState extends State<TerminalDialog> {
 
   int revision = 0;
   bool hasITerm = false, busy = false;
+  bool showOptions = false;
   ShellMode mode = ShellMode.plain;
   late String session;
   String? error;
@@ -277,83 +279,108 @@ class _TerminalDialogState extends State<TerminalDialog> {
               if (widget.target.user != null)
                 SettingDetail('User', widget.target.user!),
             ]),
-            SettingsSection('Open with', [
-              if (!widget.demo) ...[
-                DropdownButtonFormField<String>(
-                  decoration: const InputDecoration(labelText: 'Terminal app'),
-                  key: ValueKey(external),
-                  initialValue: external?.name ?? 'embedded',
+            if (widget.simple && external == null && mode == ShellMode.plain)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(
+                  widget.demo ? 'Plain SSH' : 'Embedded terminal · Plain SSH',
+                ),
+                subtitle: Text(
+                  showOptions ? 'Show less' : 'Show more · Terminal and tmux',
+                ),
+                trailing: Icon(
+                  showOptions ? Icons.expand_less : Icons.expand_more,
+                ),
+                onTap: busy
+                    ? null
+                    : () => setState(() => showOptions = !showOptions),
+              ),
+            if (!widget.simple ||
+                showOptions ||
+                external != null ||
+                mode != ShellMode.plain)
+              SettingsSection('Open with', [
+                if (!widget.demo) ...[
+                  DropdownButtonFormField<String>(
+                    decoration: const InputDecoration(
+                      labelText: 'Terminal app',
+                    ),
+                    key: ValueKey(external),
+                    initialValue: external?.name ?? 'embedded',
+                    isExpanded: true,
+                    items: [
+                      const DropdownMenuItem(
+                        value: 'embedded',
+                        child: Text('Embedded terminal'),
+                      ),
+                      for (final app in available)
+                        DropdownMenuItem(
+                          value: app.name,
+                          child: Text(app.label),
+                        ),
+                    ],
+                    onChanged: busy
+                        ? null
+                        : (v) => setState(() {
+                            external = SshApp.values
+                                .where((e) => e.name == v)
+                                .firstOrNull;
+                            if (external != null &&
+                                !iTerm &&
+                                mode == ShellMode.integrated) {
+                              mode = ShellMode.tmux;
+                            }
+                            error = null;
+                          }),
+                  ),
+                  const SizedBox(height: 12),
+                ],
+                DropdownButtonFormField<ShellMode>(
+                  key: ValueKey((mode, external)),
+                  initialValue: mode,
                   isExpanded: true,
+                  decoration: const InputDecoration(labelText: 'Connection'),
                   items: [
                     const DropdownMenuItem(
-                      value: 'embedded',
-                      child: Text('Embedded terminal'),
+                      value: ShellMode.plain,
+                      child: Text('Plain SSH'),
                     ),
-                    for (final app in available)
-                      DropdownMenuItem(value: app.name, child: Text(app.label)),
+                    const DropdownMenuItem(
+                      value: ShellMode.tmux,
+                      child: Text('tmux'),
+                    ),
+                    if (!widget.demo && external == null)
+                      const DropdownMenuItem(
+                        value: ShellMode.integrated,
+                        child: Text('tmux -CC · Window and pane picker'),
+                      ),
+                    if (iTerm)
+                      const DropdownMenuItem(
+                        value: ShellMode.integrated,
+                        child: Text('tmux -CC · Tabs in a new window'),
+                      ),
                   ],
                   onChanged: busy
                       ? null
-                      : (v) => setState(() {
-                          external = SshApp.values
-                              .where((e) => e.name == v)
-                              .firstOrNull;
-                          if (external != null &&
-                              !iTerm &&
-                              mode == ShellMode.integrated) {
-                            mode = ShellMode.tmux;
-                          }
-                          error = null;
-                        }),
+                      : (value) => setState(() => mode = value!),
                 ),
-                const SizedBox(height: 12),
-              ],
-              DropdownButtonFormField<ShellMode>(
-                key: ValueKey((mode, external)),
-                initialValue: mode,
-                isExpanded: true,
-                decoration: const InputDecoration(labelText: 'Connection'),
-                items: [
-                  const DropdownMenuItem(
-                    value: ShellMode.plain,
-                    child: Text('Plain SSH'),
-                  ),
-                  const DropdownMenuItem(
-                    value: ShellMode.tmux,
-                    child: Text('tmux'),
-                  ),
-                  if (!widget.demo && external == null)
-                    const DropdownMenuItem(
-                      value: ShellMode.integrated,
-                      child: Text('tmux -CC · Window and pane picker'),
+                if (mode != ShellMode.plain) ...[
+                  const SizedBox(height: 12),
+                  if (chooseAtLogin)
+                    const Text(
+                      'Choose an existing session or enter a name on the SSH login screen.',
+                    )
+                  else
+                    TmuxSessionField(
+                      key: ValueKey(revision),
+                      name: session,
+                      enabled: !busy,
+                      onChanged: (v) => setState(() => session = v),
                     ),
-                  if (iTerm)
-                    const DropdownMenuItem(
-                      value: ShellMode.integrated,
-                      child: Text('tmux -CC · Tabs in a new window'),
-                    ),
+                  if (mode == ShellMode.integrated)
+                    const Text('Use control mode only with a trusted host.'),
                 ],
-                onChanged: busy
-                    ? null
-                    : (value) => setState(() => mode = value!),
-              ),
-              if (mode != ShellMode.plain) ...[
-                const SizedBox(height: 12),
-                if (chooseAtLogin)
-                  const Text(
-                    'Choose an existing session or enter a name on the SSH login screen.',
-                  )
-                else
-                  TmuxSessionField(
-                    key: ValueKey(revision),
-                    name: session,
-                    enabled: !busy,
-                    onChanged: (v) => setState(() => session = v),
-                  ),
-                if (mode == ShellMode.integrated)
-                  const Text('Use control mode only with a trusted host.'),
-              ],
-            ]),
+              ]),
             if (valid && !chooseAtLogin)
               ExpansionTile(
                 tilePadding: EdgeInsets.zero,

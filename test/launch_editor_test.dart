@@ -490,6 +490,18 @@ void main() {
     await tap(t, 'My saved settings');
     await tap(t, 'Fixture template');
     expect(find.text('7'), findsWidgets);
+    for (final confirm in ['Cancel', 'Confirm']) {
+      await start();
+      await tap(t, 'My saved settings');
+      await t.tapControl(find.byTooltip('Delete settings'));
+      await tap(t, confirm);
+    }
+    await start();
+    await tap(t, 'My saved settings');
+    expect(
+      find.textContaining('No saved settings in Example lab'),
+      findsOneWidget,
+    );
     expect(api.calls, 0);
     await t.pumpWidget(const SizedBox());
   });

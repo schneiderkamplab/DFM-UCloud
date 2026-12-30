@@ -103,6 +103,7 @@ extension _HomeGuides on _HomeState {
         openHub(_Hub.access, 2);
       case Guide.transfer:
         navigate(5);
+        updateHome(() => expandedPages.add(workspaceKey));
         selectSection(0);
       case Guide.launch:
         await startApp(guided: true);
@@ -153,6 +154,13 @@ extension _HomeGuides on _HomeState {
       openChat(tourStart: from ?? guideBook.step(g));
       return;
     }
+    final originalTab = tab,
+        originalHub = hub,
+        originalAccess = accessTab,
+        originalSettings = settingsTab;
+    final originalSections = Map<int, int>.from(viewMemory.sections);
+    final originalHistory = priorPages.toList(),
+        originalForward = laterPages.toList();
     const destinations = {
       Guide.dashboard: 3,
       Guide.jobs: 1,
@@ -228,11 +236,42 @@ extension _HomeGuides on _HomeState {
       context,
       guideBook,
       g,
+      lessons: tours[g]!
+          .where((lesson) => _visibleAt(lesson.target, detail))
+          .map(
+            (lesson) =>
+                g == Guide.jobs &&
+                    !workspaceDetail.full &&
+                    lesson.target == 'Adjust time'
+                ? const Lesson(
+                    'Show details',
+                    'More job actions',
+                    'Expand a job to adjust time, clone it or view connection and queue information.',
+                  )
+                : lesson,
+          )
+          .toList(),
       prepare: prepare,
       navigate: follow,
       from: from,
     );
-    if (mounted) guideScaffold.currentState?.closeDrawer();
+    if (!mounted) return;
+    guideScaffold.currentState?.closeDrawer();
+    if (tab != originalTab) navigate(originalTab);
+    updateHome(() {
+      hub = originalHub;
+      accessTab = originalAccess;
+      settingsTab = originalSettings;
+      viewMemory.sections
+        ..clear()
+        ..addAll(originalSections);
+      priorPages
+        ..clear()
+        ..addAll(originalHistory);
+      laterPages
+        ..clear()
+        ..addAll(originalForward);
+    });
   }
 }
 
@@ -317,6 +356,13 @@ class _GuideLibraryState extends State<_GuideLibrary> {
     child: Scaffold(
       appBar: AppBar(
         title: const Text('Help & guides'),
+        actions: [
+          IconButton(
+            tooltip: 'Interface detail',
+            icon: const Icon(Icons.tune),
+            onPressed: home.chooseDetail,
+          ),
+        ],
         bottom: const TabBar(
           isScrollable: true,
           tabAlignment: TabAlignment.start,

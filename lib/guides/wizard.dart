@@ -198,6 +198,7 @@ Future<String?> guideCard(
   int? step,
   int? total,
   String? heading,
+  Widget? extra,
 }) => showDialog<String>(
   context: context,
   builder: (c) {
@@ -262,6 +263,7 @@ Future<String?> guideCard(
             const SizedBox(height: 10),
             Text(page.$3, style: const TextStyle(height: 1.45)),
             const SizedBox(height: 18),
+            ?extra,
             for (final entry in actions.entries)
               Padding(
                 padding: const EdgeInsets.only(top: 4),

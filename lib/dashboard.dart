@@ -117,7 +117,9 @@ class _Board {
   final focus = FocusNode();
   _Filter filter = _Filter.all;
   DateTime? checked;
-  bool mine = false, dense = false;
+  bool mine = false;
+  final density = <InterfaceDetail, bool>{};
+  bool compact(InterfaceDetail level) => density[level] ?? !level.full;
   int done = 0;
   void dispose() {
     search.dispose();
@@ -203,6 +205,7 @@ extension _Global on _HomeState {
   }
 
   Widget activity(bool narrow) {
+    final dense = board.compact(detail);
     final all = board.spaces.values.toList()
       ..sort(
         (a, b) => a.total != b.total
@@ -539,18 +542,19 @@ extension _Global on _HomeState {
                           )
                         else
                           IconButton(
-                            tooltip: board.dense
+                            tooltip: dense
                                 ? 'Show expanded rows'
                                 : 'Show compact rows',
                             icon: Icon(
-                              board.dense
+                              dense
                                   ? Icons.view_agenda_outlined
                                   : Icons.density_small,
                               size: 18,
                               color: muted,
                             ),
-                            onPressed: () =>
-                                updateHome(() => board.dense = !board.dense),
+                            onPressed: () => updateHome(
+                              () => board.density[detail] = !dense,
+                            ),
                           ),
                       ],
                     ),

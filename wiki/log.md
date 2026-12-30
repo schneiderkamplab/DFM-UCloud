@@ -2,6 +2,18 @@
 
 ## 2026-12-30
 
+* Installed and restarted the [compact job cards](interface-modes.md#job-cards) build locally without backup. Verified the installed app and process. No publication.
+
+* Simplified [job cards](interface-modes.md#job-cards) in Beginner and Advanced. Added five fixture variants and verified the local build.
+
+* Rebalanced [interface modes](interface-modes.md) and separated More tools and Expert tools in a single expansion. Fixed an overflow caught at 375 logical pixels. Passed 711 [fixture tests](testing.md) and verified the restarted local macOS build.
+
+* Implemented [interface modes](interface-modes.md), guided defaults and temporary expansion. Passed 708 [fixture tests](testing.md), analysis and local macOS checks. Replaced and launched the local build without backup. No release.
+
+* Reached 59/63 [feature areas](testing.md) with 700 passing host tests, added a shared research fixture and covered all five untouched files. Fixed synchronization dialog sizing. Recorded [interface modes](interface-modes.md) as a proposal.
+
+* Expanded [offline UI testing](testing.md) with 12 journeys across five platform variants and a repeatable coverage report. Fixed immediate directory refresh failures so Retry reloads the list without repeating a confirmed action.
+
 * Completed [3.2.0 TestFlight](state.md) compliance and verified Testing in both internal groups and Waiting for Review in both external groups.
 
 * Published [3.2.0](state.md), synchronized grant inputs in native fixtures, verified the five platform packages, installed and launched macOS and uploaded iOS build 2612.30.2.

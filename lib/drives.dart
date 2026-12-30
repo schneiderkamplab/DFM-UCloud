@@ -766,6 +766,8 @@ class _DrivesState extends State<_Drives> {
                   operate(a, id, folder: folder);
                 }
               },
+              level: home.workspaceDetail,
+              group: !home.detail.full && home.workspaceDetail.full,
             ),
     );
   }
@@ -1033,33 +1035,37 @@ class _DrivesState extends State<_Drives> {
                   icon: const Icon(Icons.drive_file_move_outline),
                   label: const Text('Guided transfer'),
                 ),
-              _actions([
-                'Copy paths',
-                if (mode == 4) ...[
-                  'Copy to folder',
-                  if (selected.values.every((v) => v)) ...[
-                    'Restore',
-                    'Delete permanently',
-                  ],
-                ] else ...[
-                  'Copy for paste',
-                  if (selected.values.every((v) => v)) 'Cut',
-                  if (listed
-                          .where(
-                            (e) =>
-                                selected.containsKey(e['id']) &&
-                                e['status']?['type'] == 'DIRECTORY',
-                          )
-                          .length ==
-                      selected.length)
-                    'Transfer to provider',
-                  'Copy to folder',
-                  if (selected.values.every((v) => v)) ...[
-                    'Move to folder',
-                    'Move to trash',
+              _actions(
+                [
+                  'Copy paths',
+                  if (mode == 4) ...[
+                    'Copy to folder',
+                    if (selected.values.every((v) => v)) ...[
+                      'Restore',
+                      'Delete permanently',
+                    ],
+                  ] else ...[
+                    'Copy for paste',
+                    if (selected.values.every((v) => v)) 'Cut',
+                    if (listed
+                            .where(
+                              (e) =>
+                                  selected.containsKey(e['id']) &&
+                                  e['status']?['type'] == 'DIRECTORY',
+                            )
+                            .length ==
+                        selected.length)
+                      'Transfer to provider',
+                    'Copy to folder',
+                    if (selected.values.every((v) => v)) ...[
+                      'Move to folder',
+                      'Move to trash',
+                    ],
                   ],
                 ],
-              ], batch),
+                batch,
+                level: home.workspaceDetail,
+              ),
               TextButton(
                 onPressed: () => setState(selected.clear),
                 child: const Text('Clear selection'),
@@ -1095,6 +1101,7 @@ class _DrivesState extends State<_Drives> {
                     : a == 'New file'
                     ? create(a)
                     : operate(a, path, folder: true),
+                level: home.workspaceDetail,
               ),
             ],
           ),

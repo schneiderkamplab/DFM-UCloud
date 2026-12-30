@@ -4,7 +4,7 @@ extension _Catalog on _HomeState {
   Widget catalog(bool custom) {
     final scope = project, memory = viewMemory;
     const tabs = ['Discover', 'Favorites', 'My apps', 'Repositories'];
-    final visible = [0, 1, if (custom) 2, 3];
+    final visible = [0, 1, if (custom) 2, if (workspaceDetail.full) 3];
     return StatefulBuilder(
       builder: (c, change) {
         final tab = visible.contains(memory.catalogTab) ? memory.catalogTab : 0,
@@ -187,7 +187,7 @@ extension _Catalog on _HomeState {
                   'Discover',
                   'Favorites',
                   if (custom) 'My apps',
-                  'Repos',
+                  if (workspaceDetail.full) 'Repos',
                 ],
               ),
               if (tab < 2)
@@ -474,7 +474,7 @@ extension _Catalog on _HomeState {
                           context,
                           MaterialPageRoute(
                             builder: (_) =>
-                                _StackProgress(api, scope, activeJobs),
+                                StackProgress(api, scope, activeJobs),
                           ),
                         );
                       },

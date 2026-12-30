@@ -9,18 +9,7 @@ import 'package:ucloud_app/cloud.dart';
 import 'package:ucloud_app/main.dart';
 import 'package:ucloud_app/thresholds.dart';
 
-class _Local extends DeviceAlerts {
-  _Local() : super(Preview()) {
-    ready = true;
-    busy = false;
-  }
-  String saved = '';
-  @override
-  AlertRules get rules => _local;
-  late final _local = AlertRules((s) async {
-    saved = s;
-  });
-}
+import 'fixture_alerts.dart';
 
 void main() {
   test('Job and wallet rules share reads, ignore missing data and re-arm only after recovery', () async {
@@ -152,7 +141,7 @@ void main() {
   testWidgets('Configure an alert without a model or system permission', (
     t,
   ) async {
-    final d = _Local();
+    final d = FixtureAlerts();
     addTearDown(d.dispose);
     await t.pumpWidget(MaterialApp(home: Scaffold(body: d.tile({'a': 'DFM'}))));
     Future<void> tap(String label) async {
@@ -177,7 +166,7 @@ void main() {
   testWidgets(
     'Chat MCP creates, reads, changes, cancels and deletes through real review dialog',
     (t) async {
-      final d = _Local();
+      final d = FixtureAlerts();
       addTearDown(d.dispose);
       late BuildContext context;
       await t.pumpWidget(

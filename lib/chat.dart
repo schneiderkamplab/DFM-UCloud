@@ -20,6 +20,7 @@ extension _HomeChat on _HomeState {
           device: api.demo ? null : alerts,
           initialAccess: initialAccess,
           draft: draft,
+          detail: detail,
           workspaceChat: () {
             Navigator.pop(context);
             goSpace(project, title, 4);
@@ -67,6 +68,7 @@ class AssistantChat extends StatefulWidget {
   final String current;
   final AgentServer? server;
   final void Function(String?, JobRequest, String) submitted;
+  final InterfaceDetail detail;
   const AssistantChat(
     this.api,
     this.spaces,
@@ -77,6 +79,7 @@ class AssistantChat extends StatefulWidget {
     this.book,
     this.loadProfile = ChatProfile.load,
     this.device,
+    this.detail = InterfaceDetail.expert,
     this.workspaceChat,
     this.initialAccess,
     this.draft,
@@ -91,6 +94,9 @@ class AssistantChat extends StatefulWidget {
 class _AssistantChatState extends State<AssistantChat> {
   final input = TextEditingController();
   final scroll = ScrollController();
+  bool extraTools = false;
+  InterfaceDetail get chatDetail =>
+      extraTools ? InterfaceDetail.expert : widget.detail;
   late final history = _ChatHistory.forApi(widget.api);
   List<_Line> get lines => history.current.lines;
   Map<int, ChatResult> get results => history.current.results;
@@ -284,6 +290,7 @@ class _AssistantChatState extends State<AssistantChat> {
             job,
             JobConnections(job, const []),
             widget.spaces[scope]!,
+            detail: chatDetail,
             onSubmitted: (id) => cloned = id,
           ),
         ),
@@ -332,6 +339,7 @@ class _AssistantChatState extends State<AssistantChat> {
       value,
       key: PageStorageKey((epoch, index)),
       result: result,
+      showReceipt: chatDetail.full,
       waiting: pending == index,
       openWorkspace: busy || access == null || widget.onWorkspace == null
           ? null
@@ -690,7 +698,12 @@ class _AssistantChatState extends State<AssistantChat> {
     final result = await Navigator.push<Object>(
       context,
       MaterialPageRoute(
-        builder: (_) => ModelSettings(widget.api, widget.spaces, profile),
+        builder: (_) => ModelSettings(
+          widget.api,
+          widget.spaces,
+          profile,
+          detail: chatDetail,
+        ),
       ),
     );
     if (!mounted || result == null) return;
@@ -913,7 +926,7 @@ class _AssistantChatState extends State<AssistantChat> {
               tooltip: 'Assistant tour',
               onPressed: loading ? null : showTour,
             ),
-          if (widget.workspaceChat != null)
+          if (!chatDetail.basic && widget.workspaceChat != null)
             IconButton(
               tooltip: 'Workspace chat',
               onPressed: busy || loading ? null : widget.workspaceChat,
@@ -961,6 +974,14 @@ class _AssistantChatState extends State<AssistantChat> {
           constraints: const BoxConstraints(maxWidth: 800),
           child: Column(
             children: [
+              if (!widget.detail.full)
+                _MoreTools(
+                  widget.detail,
+                  extraTools,
+                  () => setState(() => extraTools = !extraTools),
+                  'Workspace chat, usage and on-device models',
+                  'Tool receipts and custom models',
+                ),
               Expanded(
                 child: ListView(
                   key: ObjectKey(history.current),
@@ -1167,12 +1188,13 @@ class _AssistantChatState extends State<AssistantChat> {
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                       ),
-                      if (history.current.usage case final ContextUsage usage)
-                        Tooltip(
-                          triggerMode: TooltipTriggerMode.tap,
-                          message: usage.detail,
-                          child: Text(usage.label, style: small),
-                        ),
+                      if (!chatDetail.basic)
+                        if (history.current.usage case final ContextUsage usage)
+                          Tooltip(
+                            triggerMode: TooltipTriggerMode.tap,
+                            message: usage.detail,
+                            child: Text(usage.label, style: small),
+                          ),
                       Row(
                         children: [
                           PopupMenuButton<bool>(

@@ -185,23 +185,24 @@ extension _DriveMetadata on _DrivesState {
                 ),
               );
             }),
-          _action('Restart server', Icons.restart_alt, () async {
-            await run(
-              'Restart synchronization',
-              'My workspace · $provider · #$id\nSync will pause during restart. Running the service may incur charges.',
-              () async {
-                final latest = await verifiedJob();
-                if (!active ||
-                    latest['status']?['state'] != job['status']?['state']) {
-                  throw Problem('Server state changed. Reopen status.');
-                }
-                await api.request(
-                  'iapps/syncthing/restart',
-                  body: {'provider': provider, 'productId': 'syncthing'},
-                );
-              },
-            );
-          }),
+          if (home.workspaceDetail.full)
+            _action('Restart server', Icons.restart_alt, () async {
+              await run(
+                'Restart synchronization',
+                'My workspace · $provider · #$id\nSync will pause during restart. Running the service may incur charges.',
+                () async {
+                  final latest = await verifiedJob();
+                  if (!active ||
+                      latest['status']?['state'] != job['status']?['state']) {
+                    throw Problem('Server state changed. Reopen status.');
+                  }
+                  await api.request(
+                    'iapps/syncthing/restart',
+                    body: {'provider': provider, 'productId': 'syncthing'},
+                  );
+                },
+              );
+            }),
         ],
       );
     } catch (_) {

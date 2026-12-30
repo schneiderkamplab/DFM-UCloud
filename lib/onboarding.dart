@@ -24,6 +24,8 @@ extension _SignInHelp on _EntryState {
         (!manual && !deviceBook.due(Guide.setup))) {
       return;
     }
+    final first = !manual && deviceBook.state(Guide.setup).isEmpty;
+    if (first) firstDetail = InterfaceDetail.beginner;
     if (!manual) await deviceBook.save(Guide.setup, 'offered');
     if (!mounted) return;
     final choice = await guideCard(
@@ -35,7 +37,19 @@ extension _SignInHelp on _EntryState {
         'Connect this device, set up optional SSH access and choose notifications. Or explore the guided tour with sample data.',
       ),
       {'start': 'Get started', if (!stored) 'demo': 'Explore offline demo'},
+      extra: first ? _FirstDetail((value) => firstDetail = value) : null,
     );
+    if (first && firstDetail != null) {
+      // Keep the welcome choice across external sign-in or a restart.
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        if (mounted && cloud == null) {
+          await prefs.setString(_pendingDetail, firstDetail!.name);
+        }
+      } catch (_) {
+        // The current entry can still pass the selection directly.
+      }
+    }
     if (!mounted || cloud != null) return;
     if (choice == 'demo') {
       exploreDemo();

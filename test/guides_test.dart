@@ -108,6 +108,8 @@ void main() {
     (t) async {
       await t.pumpWidget(const UCloud(home: Entry(automaticGuides: true)));
       await t.pumpAndSettle();
+      expect(find.text('Beginner'), findsOneWidget);
+      await tap(t, 'Advanced');
       await tap(t, 'Get started');
       await tap(t, 'Next');
       expect(find.text('Enter a token'), findsOneWidget);

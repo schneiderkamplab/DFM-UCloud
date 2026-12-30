@@ -13,7 +13,13 @@ enum _Metric {
 class TelemetryCharts extends StatefulWidget {
   final List<Series> samples;
   final JobChoices? preferences;
-  const TelemetryCharts(this.samples, {this.preferences, super.key});
+  final bool simple;
+  const TelemetryCharts(
+    this.samples, {
+    this.simple = false,
+    this.preferences,
+    super.key,
+  });
   @override
   State<TelemetryCharts> createState() => _TelemetryChartsState();
 }
@@ -22,6 +28,7 @@ class _TelemetryChartsState extends State<TelemetryCharts> {
   final selected = <_Metric>{};
   bool expanded = false, changed = false;
   int? focus;
+  bool more = false;
   int minutes = 15;
   double? inspect;
   @override
@@ -96,80 +103,91 @@ class _TelemetryChartsState extends State<TelemetryCharts> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (span >= 60000)
+        if (widget.simple && active.isEmpty && !expanded)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              onPressed: () => setState(() => more = !more),
+              icon: Icon(more ? Icons.expand_less : Icons.expand_more),
+              label: Text(more ? 'Show less' : 'Show more · Chart controls'),
+            ),
+          ),
+        if (!widget.simple || more || active.isNotEmpty || expanded) ...[
+          if (span >= 60000)
+            Wrap(
+              spacing: 6,
+              children: [
+                for (final n in [1, 5, 15])
+                  if (n == 1 || span > (n == 5 ? 60000 : 300000))
+                    ChoiceChip(
+                      label: Text('$n min'),
+                      selected:
+                          n ==
+                          math.min(
+                            minutes,
+                            span <= 60000
+                                ? 1
+                                : span <= 300000
+                                ? 5
+                                : 15,
+                          ),
+                      onSelected: (_) {
+                        setState(() {
+                          minutes = n;
+                          inspect = null;
+                        });
+                        remember();
+                      },
+                    ),
+              ],
+            ),
+          if (at != null && at >= 0)
+            TextButton.icon(
+              onPressed: () => setState(() => inspect = null),
+              icon: const Icon(Icons.close),
+              label: Text(
+                'Sample · ${DateTime.fromMillisecondsSinceEpoch(inspect!.round()).toLocal()}',
+              ),
+            ),
           Wrap(
             spacing: 6,
             children: [
-              for (final n in [1, 5, 15])
-                if (n == 1 || span > (n == 5 ? 60000 : 300000))
-                  ChoiceChip(
-                    label: Text('$n min'),
-                    selected:
-                        n ==
-                        math.min(
-                          minutes,
-                          span <= 60000
-                              ? 1
-                              : span <= 300000
-                              ? 5
-                              : 15,
-                        ),
-                    onSelected: (_) {
-                      setState(() {
-                        minutes = n;
-                        inspect = null;
-                      });
-                      remember();
-                    },
-                  ),
-            ],
-          ),
-        if (at != null && at >= 0)
-          TextButton.icon(
-            onPressed: () => setState(() => inspect = null),
-            icon: const Icon(Icons.close),
-            label: Text(
-              'Sample · ${DateTime.fromMillisecondsSinceEpoch(inspect!.round()).toLocal()}',
-            ),
-          ),
-        Wrap(
-          spacing: 6,
-          children: [
-            FilterChip(
-              showCheckmark: true,
-              labelStyle: small,
-              padding: EdgeInsets.zero,
-              labelPadding: const EdgeInsets.symmetric(horizontal: 6),
-              label: const Text('All'),
-              selected: active.isEmpty,
-              onSelected: (_) {
-                setState(selected.clear);
-                remember();
-              },
-            ),
-            for (final type in available)
               FilterChip(
                 showCheckmark: true,
                 labelStyle: small,
                 padding: EdgeInsets.zero,
                 labelPadding: const EdgeInsets.symmetric(horizontal: 6),
-                label: Text(type.label),
-                selected: active.contains(type),
-                onSelected: (v) {
-                  setState(() {
-                    selected.retainAll(available);
-                    if (v) {
-                      selected.add(type);
-                    } else {
-                      selected.remove(type);
-                    }
-                    if (selected.length == available.length) selected.clear();
-                  });
+                label: const Text('All'),
+                selected: active.isEmpty,
+                onSelected: (_) {
+                  setState(selected.clear);
                   remember();
                 },
               ),
-          ],
-        ),
+              for (final type in available)
+                FilterChip(
+                  showCheckmark: true,
+                  labelStyle: small,
+                  padding: EdgeInsets.zero,
+                  labelPadding: const EdgeInsets.symmetric(horizontal: 6),
+                  label: Text(type.label),
+                  selected: active.contains(type),
+                  onSelected: (v) {
+                    setState(() {
+                      selected.retainAll(available);
+                      if (v) {
+                        selected.add(type);
+                      } else {
+                        selected.remove(type);
+                      }
+                      if (selected.length == available.length) selected.clear();
+                    });
+                    remember();
+                  },
+                ),
+            ],
+          ),
+        ],
         if (show(_Metric.gpu) || show(_Metric.vram))
           gpuPanel(data, show(_Metric.gpu), show(_Metric.vram)),
         const SizedBox(height: 10),

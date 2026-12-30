@@ -140,6 +140,7 @@ part 'quick_find.dart';
 part 'find_actions.dart';
 part 'account_setup.dart';
 part 'preferences.dart';
+part 'interface_detail.dart';
 part 'account_activity.dart';
 part 'provider_connections.dart';
 part 'notification_targets.dart';
@@ -380,6 +381,7 @@ class _EntryState extends State<Entry> {
   Cloud? cloud;
   bool prompted = false;
   final deviceBook = GuideBook(null);
+  InterfaceDetail? firstDetail;
   void exploreDemo() => setState(() => cloud = Preview());
   bool waiting = false, cancelled = false;
   String? error;
@@ -430,6 +432,7 @@ class _EntryState extends State<Entry> {
 
   Future<void> signOut({bool explicitRemoval = false}) async {
     prompted = true;
+    firstDetail = null;
     final tokenSession = cloud is PlatformCloud;
     final forgetTokens = tokenSession && cloud!.remembered;
     cloud?.close();
@@ -609,6 +612,7 @@ class _EntryState extends State<Entry> {
         signOut,
         key: ObjectKey(cloud),
         automaticGuides: widget.automaticGuides,
+        firstDetail: firstDetail,
         useTokens: (session) => activateTokens(sessionOwner, session),
       );
     }
@@ -816,10 +820,12 @@ class Home extends StatefulWidget {
   final VoidCallback logout;
   final ValueChanged<PlatformCloud>? useTokens;
   final bool automaticGuides;
+  final InterfaceDetail? firstDetail;
   const Home(
     this.api,
     this.logout, {
     super.key,
+    this.firstDetail,
     this.useTokens,
     this.automaticGuides = false,
   });
@@ -828,6 +834,9 @@ class Home extends StatefulWidget {
 }
 
 class _HomeState extends State<Home> {
+  late InterfaceDetail detail = widget.firstDetail ?? InterfaceDetail.expert;
+  bool detailEdited = false;
+  final expandedPages = <(String?, int)>{};
   late final guideBook = GuideBook(api.demo ? "demo" : api.user);
   final guideScaffold = GlobalKey<ScaffoldState>();
   final priorPages = <_PageLocation>[], laterPages = <_PageLocation>[];
@@ -1072,6 +1081,7 @@ class _HomeState extends State<Home> {
   @override
   void initState() {
     super.initState();
+    final preferences = restoreDetail();
     final notifications = api.demo ? Future<void>.value() : alerts.restore();
     project = api.initialProject;
     projects = api.tokenProjects ?? [];
@@ -1079,7 +1089,7 @@ class _HomeState extends State<Home> {
     final startup = initializeSharing();
     if (widget.automaticGuides) {
       WidgetsBinding.instance.addPostFrameCallback((_) async {
-        await Future.wait([startup, notifications]);
+        await Future.wait([startup, notifications, preferences]);
         if (mounted) await onboard();
       });
     }
@@ -1334,6 +1344,7 @@ class _HomeState extends State<Home> {
       active,
       space?.connection(active) ?? connectionsFor(active),
       label,
+      detail: workspaceDetail,
       key: ValueKey((scope, selectedJob)),
       ask: (draft) => openChat(draft: draft),
       onSubmitted: (id) => showSubmission(scope, label, id),
@@ -1376,6 +1387,7 @@ class _HomeState extends State<Home> {
           job,
           info,
           label,
+          detail: workspaceDetail,
           ask: (draft) => openChat(draft: draft),
           onSubmitted: (id) => submitted = id,
         ),
@@ -1498,7 +1510,8 @@ class _HomeState extends State<Home> {
               name,
               key: ValueKey(selected),
               initialApp: application,
-              guided: guided,
+              detail: workspaceDetail,
+              guided: guided || workspaceDetail.basic && !openWith,
               openWith: openWith,
               archiveFormat: archiveFormat,
               initialFolder: folder,
@@ -1550,7 +1563,7 @@ class _HomeState extends State<Home> {
       padding: EdgeInsets.all(wide ? 22 : 12),
       children: [
         for (final e in errors) Text(e, style: TextStyle(color: amber)),
-        if (tab == 0) workspaceOverview(),
+        if (tab == 0) ...[moreTools(), workspaceOverview()],
       ],
     );
   }
@@ -1972,7 +1985,10 @@ class _HomeState extends State<Home> {
                                               size: 20,
                                             ),
                                           ),
-                                          if (tab == 2 && admin && section == 0)
+                                          if (tab == 2 &&
+                                              admin &&
+                                              section == 0 &&
+                                              !workspaceDetail.basic)
                                             ConstrainedBox(
                                               constraints: BoxConstraints(
                                                 maxWidth: c.maxWidth < 360

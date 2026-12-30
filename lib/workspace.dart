@@ -44,7 +44,7 @@ extension _WorkspaceNavigation on _HomeState {
       'Active' || 'Past' => workspaceJobs(wide, q),
       'Members' => Column(
         children: [
-          if (admin)
+          if (admin && (!workspaceDetail.basic || viewMemory.pendingMembers))
             Subtabs(
               const ['Members', 'Pending invitations'],
               viewMemory.pendingMembers ? 1 : 0,
@@ -65,7 +65,7 @@ extension _WorkspaceNavigation on _HomeState {
         api,
         project,
         'custom-applications',
-        catalog,
+        (enabled) => catalog(enabled && workspaceDetail.full),
       ),
       'Stacks' => stacks(),
       'Virtual machines' => virtualMachines(),
@@ -77,7 +77,14 @@ extension _WorkspaceNavigation on _HomeState {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _SectionBar(labels, section, selectSection),
+        _SectionBar(
+          labels,
+          section,
+          selectSection,
+          level: workspaceDetail,
+          group: !detail.full && workspaceDetail.full,
+        ),
+        moreTools(),
         Expanded(
           child: KeyedSubtree(key: key, child: body),
         ),
@@ -87,7 +94,16 @@ extension _WorkspaceNavigation on _HomeState {
 }
 
 class _SectionBar extends StatelessWidget {
-  const _SectionBar(this.labels, this.index, this.change);
+  const _SectionBar(
+    this.labels,
+    this.index,
+    this.change, {
+    this.level = InterfaceDetail.expert,
+    this.group = false,
+    this.keepAgent = false,
+  });
+  final InterfaceDetail level;
+  final bool group, keepAgent;
   final List<String> labels;
   final int index;
   final ValueChanged<int> change;
@@ -96,19 +112,56 @@ class _SectionBar extends StatelessWidget {
     color: surfaceCard,
     child: LayoutBuilder(
       builder: (context, c) {
+        final indices = [
+          for (final (i, name) in labels.indexed)
+            if (i == index ||
+                _visibleAt(name, level) ||
+                keepAgent && name == 'Agent access')
+              i,
+        ];
+        if (group) {
+          indices.sort((a, b) {
+            final byTier = _toolTier(labels[a]).index
+                .compareTo(_toolTier(labels[b]).index);
+            return byTier != 0 ? byTier : a.compareTo(b);
+          });
+        }
         return DefaultTabController(
-          key: ValueKey((labels, index)),
-          length: labels.length,
-          initialIndex: index,
+          key: ValueKey((labels, index, level, keepAgent, group)),
+          length: indices.length,
+          initialIndex: indices.indexOf(index),
           child: TabBar(
             isScrollable: true,
             labelPadding: const EdgeInsets.symmetric(horizontal: 10),
             tabAlignment: TabAlignment.start,
-            onTap: change,
+            onTap: (i) => change(indices[i]),
             indicatorColor: blue,
             labelColor: blue,
             unselectedLabelColor: muted,
-            tabs: [for (final label in labels) Tab(text: label)],
+            tabs: [
+              for (final (position, i) in indices.indexed)
+                if (group &&
+                    position > 0 &&
+                    _toolTier(labels[i]) !=
+                        _toolTier(labels[indices[position - 1]]))
+                  Tab(
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const VerticalDivider(indent: 10, endIndent: 10),
+                        const SizedBox(width: 4),
+                        Tooltip(
+                          message: _toolTier(labels[i]).toolLabel,
+                          child: Icon(_toolTier(labels[i]).icon, size: 16),
+                        ),
+                        const SizedBox(width: 5),
+                        Text(labels[i]),
+                      ],
+                    ),
+                  )
+                else
+                  Tab(text: labels[i]),
+            ],
           ),
         );
       },
@@ -145,18 +198,19 @@ class _Directory extends StatefulWidget {
 
 class _DirectoryState extends State<_Directory> {
   String query = '';
-  late Future<List<Json>> data = Future.sync(widget.load);
+  Future<List<Json>>? data;
   void reload() {
     if (mounted) {
       setState(() {
-        data = Future.sync(widget.load);
+        data = null;
       });
     }
   }
 
   @override
   Widget build(BuildContext context) => FutureBuilder<List<Json>>(
-    future: data,
+    // Attach the listener in the same frame, even when a reload fails immediately.
+    future: data ??= Future.sync(widget.load),
     builder: (context, snapshot) {
       final loaded = snapshot.connectionState == ConnectionState.done;
       final items = loaded
@@ -430,15 +484,39 @@ extension _WorkspaceReview on _HomeState {
   }
 }
 
-Widget _actions(List<String> labels, void Function(String) action) =>
-    PopupMenuButton<String>(
-      tooltip: 'Actions',
-      onSelected: action,
-      itemBuilder: (_) => [
-        for (final label in labels)
-          PopupMenuItem(value: label, child: Text(label)),
-      ],
-    );
+Widget _actions(
+  List<String> labels,
+  void Function(String) action, {
+  InterfaceDetail level = InterfaceDetail.expert,
+  bool group = false,
+}) => PopupMenuButton<String>(
+  tooltip: 'Actions',
+  onSelected: action,
+  itemBuilder: (context) {
+    final visible = labels.where((label) => _visibleAt(label, level));
+    PopupMenuItem<String> item(String label) =>
+        PopupMenuItem(value: label, child: Text(label));
+    if (!group) return visible.map(item).toList();
+    return [
+      for (final tier in InterfaceDetail.values)
+        if (visible.any((label) => _toolTier(label) == tier)) ...[
+          if (!tier.basic) ...[
+            const PopupMenuDivider(),
+            PopupMenuItem<String>(
+              enabled: false,
+              height: 30,
+              child: Text(
+                tier.toolLabel,
+                style: Theme.of(context).textTheme.labelMedium,
+              ),
+            ),
+          ],
+          for (final label in visible)
+            if (_toolTier(label) == tier) item(label),
+        ],
+    ];
+  },
+);
 Widget _action(String name, IconData icon, VoidCallback? onTap) => Align(
   alignment: Alignment.centerLeft,
   child: Padding(

@@ -3,6 +3,8 @@ okf_version: "0.2"
 ---
 # UCloud client
 
+* [Automated user journeys](testing.md) - Reproduce fixture tests and interpret coverage.
+* [Interface modes](interface-modes.md) - Choose Beginner, Advanced or Expert and reveal additional tools.
 * [Setup wizards and spotlight tours](guides.md) - Start, resume and reset in-app help.
 * [Institutional sign-in](sign-in.md) - Platform requirements, SDU registration draft and verification.
 * [Dashboard and workspace navigation](dashboard.md) - Find runs, queues and allocation warnings.

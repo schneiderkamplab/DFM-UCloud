@@ -1,15 +1,15 @@
 part of 'main.dart';
 
-class _StackProgress extends StatefulWidget {
+class StackProgress extends StatefulWidget {
   final Cloud api;
   final String? scope;
   final List<Json> jobs;
-  const _StackProgress(this.api, this.scope, this.jobs);
+  const StackProgress(this.api, this.scope, this.jobs, {super.key});
   @override
-  State<_StackProgress> createState() => _StackProgressState();
+  State<StackProgress> createState() => _StackProgressState();
 }
 
-class _StackProgressState extends State<_StackProgress> {
+class _StackProgressState extends State<StackProgress> {
   final states = <String, Initialization>{};
   final feeds = <String, JobFeed>{};
   final closed = <String>{};

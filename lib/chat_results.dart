@@ -28,7 +28,7 @@ class ChatResult {
 class ChatToolTile extends StatelessWidget {
   final String receipt;
   final ChatResult? result;
-  final bool waiting;
+  final bool waiting, showReceipt;
   final void Function(String, int)? openWorkspace;
   final ValueChanged<String>? openJob;
   final ValueChanged<Json>? editRule;
@@ -36,6 +36,7 @@ class ChatToolTile extends StatelessWidget {
     this.receipt, {
     this.result,
     this.waiting = false,
+    this.showReceipt = true,
     this.openWorkspace,
     this.openJob,
     this.editRule,
@@ -111,13 +112,14 @@ class ChatToolTile extends StatelessWidget {
         children: [
           if (r != null) ...[
             _ResultBody(r, openJob, openWorkspace, editRule),
-            ExpansionTile(
-              key: const PageStorageKey("receipt"),
-              tilePadding: EdgeInsets.zero,
-              dense: true,
-              title: Text("Tool receipt", style: small),
-              children: [SelectionArea(child: Text(receipt, style: small))],
-            ),
+            if (showReceipt || failure)
+              ExpansionTile(
+                key: const PageStorageKey("receipt"),
+                tilePadding: EdgeInsets.zero,
+                dense: true,
+                title: Text("Tool receipt", style: small),
+                children: [SelectionArea(child: Text(receipt, style: small))],
+              ),
           ] else
             SelectionArea(child: Text(receipt, style: small)),
         ],

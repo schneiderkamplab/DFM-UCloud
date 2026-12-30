@@ -145,6 +145,8 @@ void main() {
       );
       await expectLater(encryptKeyBackup(pem, 'short'), throwsFormatException);
     },
+    // Several sequential password derivations under instrumented parallel runs.
+    timeout: const Timeout(Duration(minutes: 2)),
   );
   for (final platform in TargetPlatform.values.where(
     (p) => p != TargetPlatform.fuchsia,

@@ -62,8 +62,8 @@ Future<void> _openInteractive(
               : {'folder': folder},
         );
         if (!valid()) throw const FormatException();
-        if (desktop) return _DesktopView(reply, job!, rank, valid);
-        return _ShellView(
+        if (desktop) return ProviderDesktop(reply, job!, rank, valid);
+        return ProviderTerminal(
           ProviderShell(reply, project, account, job: job, rank: rank),
           valid,
         );
@@ -122,15 +122,21 @@ class _InteractiveState extends State<_InteractiveView> {
   );
 }
 
-class _ShellView extends StatefulWidget {
+class ProviderTerminal extends StatefulWidget {
   final ProviderShell shell;
   final bool Function() active;
-  const _ShellView(this.shell, this.active);
+  final Future<InteractiveWire> Function(Uri) connect;
+  const ProviderTerminal(
+    this.shell,
+    this.active, {
+    super.key,
+    this.connect = connectInteractive,
+  });
   @override
-  State<_ShellView> createState() => _ShellState();
+  State<ProviderTerminal> createState() => _ShellState();
 }
 
-class _ShellState extends State<_ShellView> {
+class _ShellState extends State<ProviderTerminal> {
   final terminal = ShellTerminal();
   InteractiveWire? wire;
   StreamSubscription<dynamic>? subscription;
@@ -145,7 +151,7 @@ class _ShellState extends State<_ShellView> {
 
   Future<void> open() async {
     try {
-      final channel = await connectInteractive(widget.shell.uri);
+      final channel = await widget.connect(widget.shell.uri);
       if (!mounted || !widget.active()) {
         channel.close();
         return;

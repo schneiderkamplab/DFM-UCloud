@@ -60,6 +60,7 @@ extension _AccessPages on _HomeState {
           title,
           key: ValueKey(pane),
           pane: pane,
+          showExport: hubDetail.full,
           onTransfer: transferKey,
           missingKeyHelp: widget.automaticGuides ? tip(Guide.ssh) : null,
         );

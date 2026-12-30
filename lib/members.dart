@@ -205,7 +205,7 @@ extension _Members on _HomeState {
                         ),
                 ),
               ),
-              if (_editable(name, role)) ...[
+              if (!workspaceDetail.basic && _editable(name, role)) ...[
                 const SizedBox(width: 6),
                 OutlinedButton(
                   style: OutlinedButton.styleFrom(

@@ -8,10 +8,12 @@ class ModelSettings extends StatefulWidget {
   final Cloud api;
   final Map<String, String> spaces;
   final ChatProfile? current;
+  final InterfaceDetail detail;
   const ModelSettings(
     this.api,
     this.spaces,
     this.current, {
+    this.detail = InterfaceDetail.expert,
     this.initialPage = 0,
     this.onPageChanged,
     this.onSaved,
@@ -49,6 +51,8 @@ class _ModelSettingsState extends State<ModelSettings> {
       : ucloud
       ? 'cloud'
       : 'api';
+  bool more = false;
+  bool get expert => more || widget.detail.full;
   bool get remote => provider == 'cloud' || provider == 'api';
   ModelFile? selected;
   late int contextSize = widget.current?.contextSize ?? 0;
@@ -262,6 +266,14 @@ class _ModelSettingsState extends State<ModelSettings> {
 
               child: Column(
                 children: [
+                  if (widget.onSaved == null)
+                    _MoreTools(
+                      widget.detail,
+                      more,
+                      () => setState(() => more = !more),
+                      'On-device models',
+                      'Custom endpoints, models and context',
+                    ),
                   Subtabs(
                     const ['Provider', 'Models', 'Configuration'],
                     page,
@@ -290,14 +302,18 @@ class _ModelSettingsState extends State<ModelSettings> {
                                         value: 'cloud',
                                         child: Text('UCloud AI'),
                                       ),
-                                    const DropdownMenuItem(
-                                      value: 'api',
-                                      child: Text('OpenAI compatible'),
-                                    ),
-                                    const DropdownMenuItem(
-                                      value: 'gguf',
-                                      child: Text('On device · llama.cpp'),
-                                    ),
+                                    if (expert || provider == 'api')
+                                      const DropdownMenuItem(
+                                        value: 'api',
+                                        child: Text('OpenAI compatible'),
+                                      ),
+                                    if (!widget.detail.basic ||
+                                        more ||
+                                        provider == 'gguf')
+                                      const DropdownMenuItem(
+                                        value: 'gguf',
+                                        child: Text('On device · llama.cpp'),
+                                      ),
                                     for (final entry in systemModels.entries)
                                       if (available.contains(entry.key) ||
                                           provider == entry.key ||
@@ -405,6 +421,7 @@ class _ModelSettingsState extends State<ModelSettings> {
                               ),
                             if (provider == 'gguf' && supportsGguf)
                               ModelLibrary(
+                                showCustom: expert,
                                 selected?.digest ??
                                     (widget.current?.base.scheme == 'gguf'
                                         ? widget.current?.base.path
@@ -461,7 +478,9 @@ class _ModelSettingsState extends State<ModelSettings> {
                           children: [
                             if (ucloud && endpoint.text.isEmpty)
                               allowancePrompt,
-                            if (provider == 'gguf' && supportsGguf)
+                            if ((expert || contextSize != 0) &&
+                                provider == 'gguf' &&
+                                supportsGguf)
                               SettingsSection('Context window', [
                                 DropdownButtonFormField<int>(
                                   initialValue: contextSize,
@@ -657,6 +676,7 @@ class _AssistantPreferencesState extends State<_AssistantPreferences> {
           home.api,
           home.accountSpaces,
           snapshot.data,
+          detail: home.hubDetail,
           initialPage: home.modelPage,
           onPageChanged: (v) => home.modelPage = v,
           onBusy: (v) => home.panelBusy = v,

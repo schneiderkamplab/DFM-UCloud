@@ -138,15 +138,30 @@ extension _Preferences on _HomeState {
             ),
           ),
         ),
-        _SectionBar(current.tabs, page, (i) => openHub(current, i)),
+        _SectionBar(
+          current.tabs,
+          page,
+          (i) => openHub(current, i),
+          level: hubDetail,
+          group: !detail.full && hubDetail.full,
+          keepAgent: agent != null,
+        ),
+        moreTools(panel: true),
         if (access)
           accessSegments()
         else if (settingsTab == 2)
-          Subtabs(
-            const ['Inbox', 'Rules', 'Preferences'],
-            notificationsPage,
-            (i) => updateHome(() => notificationsPage = i),
-          ),
+          if (hubDetail.basic && notificationsPage != 1)
+            Subtabs(
+              const ['Inbox', 'Preferences'],
+              notificationsPage == 0 ? 0 : 1,
+              (i) => updateHome(() => notificationsPage = i == 0 ? 0 : 2),
+            )
+          else
+            Subtabs(
+              const ['Inbox', 'Rules', 'Preferences'],
+              notificationsPage,
+              (i) => updateHome(() => notificationsPage = i),
+            ),
         if (access && accessTab == 1 && accessPages[1] == 0 && !api.demo)
           ListTile(
             leading: const Icon(Icons.workspaces_outline),
@@ -183,7 +198,7 @@ extension _Preferences on _HomeState {
 
   Widget settingsContent() => switch (settingsTab) {
     0 => accountPanel(),
-    1 => const _AppearancePanel(),
+    1 => _AppearancePanel(this),
     2 =>
       api.demo
           ? _settingList([
@@ -279,7 +294,9 @@ extension _Preferences on _HomeState {
         ),
       ]),
     SettingsSection('Activity and connections', [
-      for (final name in accountPages)
+      for (final name in accountPages.where(
+        (name) => _visibleAt(name, hubDetail),
+      ))
         ListTile(
           title: Text(name),
           trailing: const Icon(Icons.chevron_right),
@@ -298,13 +315,24 @@ Widget _settingList(List<Widget> children) => Align(
 );
 
 class _AppearancePanel extends StatelessWidget {
-  const _AppearancePanel();
+  final _HomeState home;
+  const _AppearancePanel(this.home);
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: _displaySettings,
     builder: (context, _) {
       final current = _appearance.value;
       return _settingList([
+        SettingsSection('Interface detail', [
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: Icon(home.detail.icon),
+            title: Text(home.detail.label),
+            subtitle: Text(home.detail.description),
+            trailing: const Icon(Icons.unfold_more),
+            onTap: home.chooseDetail,
+          ),
+        ]),
         SettingsSection('Theme', [
           LayoutBuilder(
             builder: (context, c) {

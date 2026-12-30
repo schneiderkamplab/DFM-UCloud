@@ -251,7 +251,7 @@ extension _ProviderSections on _ProviderFormState {
           ? () => Navigator.push<void>(
               context,
               MaterialPageRoute(
-                builder: (_) => _StackProgress(widget.api, widget.scope, [job]),
+                builder: (_) => StackProgress(widget.api, widget.scope, [job]),
               ),
             )
           : null,

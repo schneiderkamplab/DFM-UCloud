@@ -118,65 +118,74 @@ extension _JobComponents on _ConfigurationState {
         Text(JobOptions.label(def), style: strong),
         if ((spec['readme'] ?? '') != '')
           AssistantReply(spec['readme'], document: true),
-        OutlinedButton.icon(
-          icon: const Icon(Icons.folder_open),
-          label: const Text('Load workflow'),
-          onPressed: () async {
-            final app = data.applicationName;
-            final next = await Navigator.push<Json>(
-              context,
-              MaterialPageRoute(
-                builder: (c) => Scaffold(
-                  appBar: AppBar(title: Text('Workflows · $app')),
-                  body: SafeArea(
-                    child: _Directory(
-                      'workflows',
-                      () async =>
-                          (await widget.api.list(
-                                'hpc/workflows/browse',
-                                project: widget.project,
-                                query: {'filterApplicationName': app},
-                              ))
-                              .where(
-                                (v) =>
-                                    v['specification']?['applicationName'] ==
-                                    app,
-                              )
-                              .toList(),
-                      (v) => v['status']?['path'] ?? '',
-                      (v, _) => ListTile(
-                        title: Text(v['status']?['path'] ?? v['id']),
-                        subtitle: Text(v['owner']?['createdBy'] ?? ''),
-                        onTap: () => Navigator.pop(c, v['specification']),
-                      ),
-                      actions: (_) => OutlinedButton(
-                        onPressed: () => Navigator.pop(
-                          c,
-                          JobOptions.initial(def)['specification'],
+        if (widget.detail.full ||
+            spec['language'] != 'JINJA2' ||
+            spec['inputs'] is! List ||
+            (spec['applicationName'] ?? data.applicationName) !=
+                data.applicationName)
+          OutlinedButton.icon(
+            icon: const Icon(Icons.folder_open),
+            label: const Text('Load workflow'),
+            onPressed: () async {
+              final app = data.applicationName;
+              final next = await Navigator.push<Json>(
+                context,
+                MaterialPageRoute(
+                  builder: (c) => Scaffold(
+                    appBar: AppBar(title: Text('Workflows · $app')),
+                    body: SafeArea(
+                      child: _Directory(
+                        'workflows',
+                        () async =>
+                            (await widget.api.list(
+                                  'hpc/workflows/browse',
+                                  project: widget.project,
+                                  query: {'filterApplicationName': app},
+                                ))
+                                .where(
+                                  (v) =>
+                                      v['specification']?['applicationName'] ==
+                                      app,
+                                )
+                                .toList(),
+                        (v) => v['status']?['path'] ?? '',
+                        (v, _) => ListTile(
+                          title: Text(v['status']?['path'] ?? v['id']),
+                          subtitle: Text(v['owner']?['createdBy'] ?? ''),
+                          onTap: () => Navigator.pop(c, v['specification']),
                         ),
-                        child: const Text('Application default'),
+                        actions: (_) => OutlinedButton(
+                          onPressed: () => Navigator.pop(
+                            c,
+                            JobOptions.initial(def)['specification'],
+                          ),
+                          child: const Text('Application default'),
+                        ),
                       ),
                     ),
                   ),
                 ),
-              ),
-            );
-            if (!mounted || next == null || widget.api.closed) return;
-            if (!await confirm(
-                  context,
-                  'Replace script?',
-                  'The current script and its additional input values will be removed from this draft.',
-                ) ||
-                !mounted) {
-              return;
-            }
-            updateBinding(() {
-              clearWorkflow(item);
-              item['specification'] = next;
-            });
-          },
-        ),
-        for (final e in {'init': 'Initialization', 'job': 'Job script'}.entries)
+              );
+              if (!mounted || next == null || widget.api.closed) return;
+              if (!await confirm(
+                    context,
+                    'Replace script?',
+                    'The current script and its additional input values will be removed from this draft.',
+                  ) ||
+                  !mounted) {
+                return;
+              }
+              updateBinding(() {
+                clearWorkflow(item);
+                item['specification'] = next;
+              });
+            },
+          ),
+        for (final e in {
+          if (widget.detail.full || (spec['init'] ?? '').toString().isNotEmpty)
+            'init': 'Initialization',
+          'job': 'Job script',
+        }.entries)
           Padding(
             padding: const EdgeInsets.only(top: 10),
             child: TextFormField(

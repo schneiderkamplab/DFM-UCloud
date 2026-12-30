@@ -110,47 +110,53 @@ class Subtabs extends StatelessWidget {
   final int index;
   final ValueChanged<int>? onChanged;
   @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, constraints) {
-      final compact =
-          constraints.maxWidth < 500 ||
-          MediaQuery.textScalerOf(context).scale(14) > 17;
-      final titles = compact ? short ?? labels : labels;
-      return Padding(
-        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
-        child: Center(
-          child: SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: SegmentedButton<int>(
-              style: SegmentedButton.styleFrom(
-                minimumSize: const Size(0, 40),
-                padding: EdgeInsets.symmetric(horizontal: compact ? 10 : 19),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10),
-                ),
+  Widget build(BuildContext context) {
+    // Alerts measure their children intrinsically. Fixed labels can scroll
+    // without measuring the parent constraints with a LayoutBuilder.
+    if (short == null) return _tabs(context, MediaQuery.sizeOf(context).width);
+    return LayoutBuilder(
+      builder: (context, constraints) => _tabs(context, constraints.maxWidth),
+    );
+  }
+
+  Widget _tabs(BuildContext context, double width) {
+    final compact =
+        width < 500 || MediaQuery.textScalerOf(context).scale(14) > 17;
+    final titles = compact ? short ?? labels : labels;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
+      child: Center(
+        child: SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: SegmentedButton<int>(
+            style: SegmentedButton.styleFrom(
+              minimumSize: const Size(0, 40),
+              padding: EdgeInsets.symmetric(horizontal: compact ? 10 : 19),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
               ),
-              showSelectedIcon: false,
-              segments: [
-                for (final (i, label) in titles.indexed)
-                  ButtonSegment(
-                    value: i,
-                    label: counts == null
-                        ? Text(label)
-                        : Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [Text(label), Text(' ${counts![i]}')],
-                          ),
-                    tooltip: labels[i],
-                  ),
-              ],
-              selected: {index},
-              onSelectionChanged: onChanged == null
-                  ? null
-                  : (values) => onChanged!(values.single),
             ),
+            showSelectedIcon: false,
+            segments: [
+              for (final (i, label) in titles.indexed)
+                ButtonSegment(
+                  value: i,
+                  label: counts == null
+                      ? Text(label)
+                      : Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [Text(label), Text(' ${counts![i]}')],
+                        ),
+                  tooltip: labels[i],
+                ),
+            ],
+            selected: {index},
+            onSelectionChanged: onChanged == null
+                ? null
+                : (values) => onChanged!(values.single),
           ),
         ),
-      );
-    },
-  );
+      ),
+    );
+  }
 }

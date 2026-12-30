@@ -1,16 +1,24 @@
 part of 'main.dart';
 
-class _DesktopView extends StatefulWidget {
+class ProviderDesktop extends StatefulWidget {
   final Json response;
   final String job;
   final int rank;
   final bool Function() active;
-  const _DesktopView(this.response, this.job, this.rank, this.active);
+  final Future<InteractiveWire> Function(Uri) connect;
+  const ProviderDesktop(
+    this.response,
+    this.job,
+    this.rank,
+    this.active, {
+    super.key,
+    this.connect = connectInteractive,
+  });
   @override
-  State<_DesktopView> createState() => _DesktopState();
+  State<ProviderDesktop> createState() => _DesktopState();
 }
 
-class _DesktopState extends State<_DesktopView> {
+class _DesktopState extends State<ProviderDesktop> {
   RemoteFrame? remote;
   ui.Image? image;
   String? failure;
@@ -57,7 +65,7 @@ class _DesktopState extends State<_DesktopView> {
   Future<void> connect() async {
     try {
       final uri = desktopAddress(widget.response, widget.job, widget.rank);
-      final wire = await connectInteractive(uri);
+      final wire = await widget.connect(uri);
       if (!mounted || !widget.active()) {
         wire.close();
         return;

@@ -36,6 +36,7 @@ typedef _PastEntry = ({String? scope, String label, Json job});
 
 class _PastJobs extends StatefulWidget {
   final Map<String?, _HistoryScope> spaces;
+  final InterfaceDetail level;
   final _History filters;
   final VoidCallback clear;
   final Cloud api;
@@ -50,6 +51,7 @@ class _PastJobs extends StatefulWidget {
     this.query,
     this.search,
     this.submitted, {
+    required this.level,
     required super.key,
   });
   @override
@@ -221,10 +223,12 @@ class _PastJobsState extends State<_PastJobs> {
                         [
                           if (widget.spaces.length > 1) entry.label,
                           ?date,
-                          '#$id',
-                          app['name'],
-                          ?app['version'],
-                          machineLabel(job),
+                          if (!widget.level.basic || date == null) '#$id',
+                          if (widget.level.full) ...[
+                            app['name'],
+                            ?app['version'],
+                          ],
+                          if (!widget.level.basic) machineLabel(job),
                         ].join(' · '),
                         style: small,
                       ),
