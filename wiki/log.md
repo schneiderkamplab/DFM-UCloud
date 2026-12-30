@@ -2,6 +2,8 @@
 
 ## 2026-12-30
 
+* Completed [3.2.0 TestFlight](state.md) compliance and verified Testing in both internal groups and Waiting for Review in both external groups.
+
 * Published [3.2.0](state.md), synchronized grant inputs in native fixtures, verified the five platform packages, installed and launched macOS and uploaded iOS build 2612.30.2.
 
 * Added optional [guided tasks](guides.md#guided-tasks) for new grants, first job launches and cross-workspace file transfers. Reused the existing forms, permission checks and confirmation screens. Added shared fixtures for all three paths. See [verification](state.md).
