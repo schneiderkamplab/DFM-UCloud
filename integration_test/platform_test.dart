@@ -61,9 +61,9 @@ void main() {
           isTrue,
         );
         final receiver = await TransferReceiver.create();
-        final ring = KeyRing(
-          'transfer-fixture-${DateTime.now().microsecondsSinceEpoch}',
-        );
+        final ringAccount =
+            'transfer-fixture-${DateTime.now().microsecondsSinceEpoch}';
+        final ring = KeyRing(ringAccount);
         final key = await DeviceKey.inspect(pem);
         try {
           final sealed = await sealTransfer(pem, await receiver.pairing());
@@ -78,7 +78,10 @@ void main() {
             (await ring.list()).single.fingerprint == key.fingerprint,
             isTrue,
           );
-          expect(await ring.read(key) == pem, isTrue);
+          // Exercise a fresh platform read as well as the write verification.
+          final reopened = KeyRing(ringAccount);
+          expect(await reopened.read(key) == pem, isTrue);
+          expect(await reopened.read(key) == pem, isTrue);
         } finally {
           receiver.close();
           await ring.put(key, null);

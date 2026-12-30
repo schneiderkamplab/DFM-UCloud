@@ -27,11 +27,9 @@ class PrivateItems {
       'unprotect',
       base64Decode(value),
     ))!;
-    try {
-      return utf8.decode(bytes);
-    } finally {
-      bytes.fillRange(0, bytes.length, 0);
-    }
+    // Flutter owns the read-only response. Decode it directly without making
+    // another plaintext byte copy. The Windows handler clears its DPAPI buffer.
+    return utf8.decode(bytes);
   }
 
   Future<void> write(String name, String pem) async {
