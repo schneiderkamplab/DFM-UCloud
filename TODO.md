@@ -23,7 +23,8 @@ The full review below is consolidated into **3.4.0+35**. The earlier 3.3.1+34 in
 | 15 | Add named journeys, light and dark captures, touch target checks and a native checklist. | See [testing](wiki/testing.md) |
 
 - [x] Add hybrid updates to 3.4.0. Use the existing task stream independently of notification permission. Merge bursts, target job and balance reads, recheck project access, and retain foreground polling for missed changes. Respect Manual only.
-- [ ] Verify and release the hybrid build for all five platforms including TestFlight.
+- [x] Verify and [publish the hybrid build](https://github.com/schneiderkamplab/DFM-UCloud/releases/tag/v3.4.0) on GitHub for all five platforms.
+- [ ] Upload the signed iOS build to TestFlight and verify tester access.
 
 ### Automatic refresh
 

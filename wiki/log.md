@@ -1,5 +1,9 @@
 # Directory Update Log
 
+## 2026-12-31
+
+* Published [3.4.0](state.md) for all five platforms on GitHub. Verified the public tag, eight digests and the installed Mac app. Recorded fixture results and the TestFlight account blocker.
+
 ## 2026-12-30
 
 * Added [hybrid updates](dashboard.md#what-updates-live) to 3.4.0 on the shared client. Added fixtures for duplicate events, permission-independent delivery, deferred updates, selective reads and manual mode.

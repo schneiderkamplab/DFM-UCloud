@@ -8,7 +8,9 @@ description: Ordered work and acceptance checks.
 ## Product roadmap
 
 - [x] Implement the [15 review items](../TODO.md) for the local 3.4.0 build, including refresh preference failure handling and the [fixture review](testing.md#340-fixture-checks).
-- [ ] Before publication, verify Windows and Linux packages and complete the [native checklist](testing.md#native-checks-before-publication). Wait for approval before distribution.
+- [x] Verify [3.4.0](state.md) packages including Windows and Linux, publish GitHub downloads and replace the local macOS app.
+- [ ] Finish TestFlight distribution of 3.4.0 (2612.30.4) once Xcode regains App Store Connect access.
+- [ ] Complete remaining [physical upgrade and assistive technology checks](testing.md#native-checks-before-publication) on dedicated devices.
 
 - [x] Implement the first [3.3.1 review build](state.md) and verify shared Flutter behavior with fixtures across five target variants.
 
