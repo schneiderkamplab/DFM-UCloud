@@ -30,7 +30,20 @@ class _Conversation {
     }
   }
 
+  Json? cached;
+  int encodedLength = -1;
   Json? encode() {
+    if (encodedLength == lines.length &&
+        cached?['name'] == name &&
+        cached?['updated'] == updated.toIso8601String()) {
+      return cached;
+    }
+    final data = _snapshot();
+    encodedLength = lines.length;
+    return cached = data == null ? null : TranscriptStore.record(data);
+  }
+
+  Json? _snapshot() {
     final safe = lines
         .where(
           (m) =>
@@ -57,6 +70,7 @@ class _ChatHistory {
       _sessions[api] ??= _ChatHistory(api.user);
   final String key;
   _ChatHistory(String user) : key = '${ChatProfile.key(user)}.history';
+  late final store = TranscriptStore(ChatProfile.storage, key);
   static Future<void>? queue;
   bool enabled = false, loaded = false;
   static const retention = Duration(days: 30);
@@ -82,12 +96,12 @@ class _ChatHistory {
   Future<void> load() async {
     if (loaded) return;
     await queue;
-    final raw = await ChatProfile.storage.read(key: key);
-    if (raw == null) {
+    final data = await store.load();
+    if (data == null) {
       loaded = true;
       return;
     }
-    final data = jsonDecode(raw) as Json;
+
     // The previous format stored one transcript at the root.
     final records = data.containsKey('chats') ? rows(data['chats']) : [data];
     final now = DateTime.now().toUtc();
@@ -128,11 +142,8 @@ class _ChatHistory {
         records.add(record);
       }
     }
-    final data = jsonEncode({'chats': records, 'selected': selected});
     final work = (queue ?? Future<void>.value()).then(
-      (_) => keep
-          ? ChatProfile.storage.write(key: key, value: data)
-          : ChatProfile.storage.delete(key: key),
+      (_) => store.save(keep ? records : null, selected),
     );
     final completion = work.catchError((Object _) {});
     queue = completion;

@@ -814,6 +814,11 @@ extension _FileActions on _DrivesState {
         body: {'path': id},
       );
       if (!mounted || !active) return;
+      if (m.estimates.reconcile(id, result)) {
+        orderFiles();
+        refreshProgress();
+        unawaited(saveEstimates());
+      }
       final all = rows(result['entries']).toList();
       final entries = storageChildren(id, all);
       final total =

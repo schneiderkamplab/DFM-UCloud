@@ -3,7 +3,8 @@ part of 'main.dart';
 extension _Overview on _HomeState {
   Widget workspaceOverview() {
     final active = [...jobs, ...queue];
-    final partial = failed('Jobs') || failed('Queue');
+    final partial =
+        failed(WorkspaceSource.running) || failed(WorkspaceSource.queued);
     final count = jobCount(active.length, partial);
     final stamp = workspaceStamp;
     Widget section(String name, String link, int dest) => Row(
@@ -16,7 +17,7 @@ extension _Overview on _HomeState {
               updateHome(() {
                 viewMemory.sections.remove(dest);
                 localSearch.clear();
-                if (dest == 1) jobFilter = null;
+                if (dest == 1) activeJobs.status = null;
                 if (dest == 4) {
                   providerFilter = null;
                   balanceFilter = _BalanceFilter.all;
@@ -85,7 +86,7 @@ extension _Overview on _HomeState {
           ),
         if (balances.isEmpty && !loading)
           Text(
-            failed('Allocations')
+            failed(WorkspaceSource.allocations)
                 ? 'Allocations unavailable'
                 : 'No allocations to display',
           ),
@@ -104,7 +105,8 @@ extension _Overview on _HomeState {
             alignment: WrapAlignment.spaceBetween,
             spacing: 10,
             children: [
-              Text(api.demo ? '$title · DEMO' : title, style: strong),
+              if (MediaQuery.sizeOf(context).width < 760 && api.demo)
+                Text('DEMO', style: strong),
               Text(stamp, style: small),
             ],
           ),

@@ -96,13 +96,32 @@ class LiveAlerts {
     return result['settings'] as Json;
   }
 
+  Future<void> _deliver(List<Json> events, bool Function() active) async {
+    try {
+      final prefs = await settings();
+      for (final event in events) {
+        if (!active() || !delivering) return;
+        final label = alertLabel(event, prefs);
+        if (label == null) continue;
+        try {
+          await show((event['id'] as int) & 0x7fffffff, label);
+        } catch (_) {
+          if (active()) report('Alert delivery failed · Live updates active');
+        }
+      }
+    } catch (_) {
+      if (active()) {
+        report('Alert preferences unavailable · Live updates active');
+      }
+    }
+  }
+
   Future<void> start() async {
     stop();
     final epoch = _epoch;
     bool active() => epoch == _epoch && !api.closed;
     if (api.demo || !active()) return;
     try {
-      if (delivering) await settings();
       if (!active()) return;
       final feed = await api.notifications();
       if (!active()) {
@@ -129,13 +148,7 @@ class LiveAlerts {
           if (delivering) events.add(event);
         }
         if (events.isEmpty) continue;
-        final prefs = await settings();
-        for (final event in events) {
-          if (!active() || !delivering) break;
-          final id = event['id'] as int;
-          final label = alertLabel(event, prefs);
-          if (label != null) await show(id & 0x7fffffff, label);
-        }
+        unawaited(_deliver(events, active));
       }
     } catch (_) {
       // No raw transport or message data in diagnostics.

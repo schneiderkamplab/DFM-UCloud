@@ -27,10 +27,6 @@ extension _Preferences on _HomeState {
       : api is PlatformCloud
       ? 'Workspace tokens'
       : 'Browser sign-in';
-  Map<String, String> get accountSpaces => {
-    for (final e in workspaceNames.entries) e.key ?? personalId: e.value,
-  };
-
   void openHub(_Hub target, [int? page]) {
     if (busy || starting || panelBusy) return;
     FocusManager.instance.primaryFocus?.unfocus();
@@ -248,7 +244,7 @@ extension _Preferences on _HomeState {
               return;
             }
             if (!mounted || busy || starting) return;
-            revoke();
+            sharing.revoke();
             widget.logout();
           },
           icon: const Icon(Icons.logout),
@@ -475,6 +471,43 @@ class _AppearancePanel extends StatelessWidget {
             'Balances, resource prices and file sizes on this device. Exported values stay unchanged.',
             style: small,
           ),
+        ]),
+        SettingsSection('Shortcuts', [
+          for (final option in [
+            ('pinDrives', 'Pin Drives on narrow screens', home.pinDrives),
+            (
+              'pinManagement',
+              'Show job management on Overview',
+              home.pinManagement,
+            ),
+          ])
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(option.$2),
+              value: option.$3,
+              onChanged: (value) async {
+                final key = '${home.detailKey}.${option.$1}';
+                home.updateHome(() {
+                  if (option.$1 == 'pinDrives') {
+                    home.pinDrives = value;
+                  } else {
+                    home.pinManagement = value;
+                  }
+                });
+                try {
+                  if (!await (await SharedPreferences.getInstance()).setBool(
+                    key,
+                    value,
+                  )) {
+                    throw StateError('Not saved');
+                  }
+                } catch (_) {
+                  if (context.mounted) {
+                    notice(context, 'Shortcut changed for this session only.');
+                  }
+                }
+              },
+            ),
         ]),
       ]);
     },

@@ -1,36 +1,5 @@
 part of 'main.dart';
 
-bool _jobMatches(
-  Json job,
-  String query,
-  String workspace, [
-  JobConnections? connection,
-]) => RegExp(r'^#\d+$').hasMatch(query)
-    ? '${job['id']}' == query.substring(1)
-    : [
-            workspace,
-            job['owner']?['createdBy'] ?? '',
-            job['specification']?['hostname'] ?? '',
-            job['specification']?['application']?['version'] ?? '',
-            connection?.ssh ?? '',
-            connection?.publicIps ?? '',
-            jobName(job),
-            machineLabel(job),
-            job['specification']['application']['name'],
-            job['id'],
-            job['status']['state'],
-            _pastStates[job['status']['state']] ?? '',
-          ]
-          .join(' ')
-          .toLowerCase()
-          .contains(query.replaceFirst(RegExp(r'^#(?=\d)'), ''));
-
-const _pastStates = {
-  'SUCCESS': 'Completed',
-  'FAILURE': 'Failed',
-  'EXPIRED': 'Expired',
-};
-
 typedef _HistoryScope = ({String name, _History history});
 typedef _PastEntry = ({String? scope, String label, Json job});
 
@@ -113,7 +82,7 @@ class _PastJobsState extends State<_PastJobs> {
           final String? cursor = page['next'];
           final entries = <String, Json>{
             for (final job in rows(page['items']))
-              if (_pastStates.containsKey(job['status']?['state']) &&
+              if (pastJobStates.containsKey(job['status']?['state']) &&
                   job['id'] is String &&
                   !(job['owner'] is Map &&
                       job['owner'].containsKey('project') &&
@@ -209,7 +178,7 @@ class _PastJobsState extends State<_PastJobs> {
                               borderRadius: BorderRadius.circular(7),
                             ),
                             child: Text(
-                              _pastStates[state]!,
+                              pastJobStates[state]!,
                               style: small.copyWith(
                                 color: color,
                                 fontWeight: FontWeight.w600,
@@ -259,8 +228,8 @@ class _PastJobsState extends State<_PastJobs> {
         .where(
           (entry) =>
               (outcome == 'All outcomes' ||
-                  _pastStates[entry.job['status']['state']] == outcome) &&
-              _jobMatches(
+                  pastJobStates[entry.job['status']['state']] == outcome) &&
+              jobMatches(
                 entry.job,
                 widget.query,
                 entry.label,
@@ -268,7 +237,7 @@ class _PastJobsState extends State<_PastJobs> {
               ),
         )
         .toList();
-    final filters = ['All outcomes', ..._pastStates.values];
+    final filters = ['All outcomes', ...pastJobStates.values];
     return CustomScrollView(
       key: PageStorageKey(('past', widget.key)),
       slivers: [
@@ -280,7 +249,7 @@ class _PastJobsState extends State<_PastJobs> {
               children: [
                 widget.search,
                 Subtabs(
-                  ['All', ..._pastStates.values],
+                  ['All', ...pastJobStates.values],
                   filters.indexOf(outcome),
                   (i) => setState(() => outcome = filters[i]),
                 ),

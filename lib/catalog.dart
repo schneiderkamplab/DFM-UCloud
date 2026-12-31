@@ -130,6 +130,23 @@ extension _Catalog on _HomeState {
                   'Authors': meta['authors']?.join(', '),
                 },
                 actions: [
+                  if (custom &&
+                      name is String &&
+                      name.startsWith('custom-') &&
+                      version is String)
+                    _action(
+                      'Manage existing version',
+                      Icons.settings_outlined,
+                      () {
+                        Navigator.pop(context);
+                        privateEditor(
+                          reload,
+                          name: name,
+                          version: version,
+                          manage: true,
+                        );
+                      },
+                    ),
                   if (custom && name is String && version is String)
                     _action(
                       name.startsWith('custom-')

@@ -1,17 +1,5 @@
 part of 'main.dart';
 
-class _JobCache {
-  Object? key;
-  List<_Run> rows = [];
-  List<_Run> get(Object inputs, List<_Run> Function() build) {
-    if (inputs != key) {
-      rows = build();
-      key = inputs;
-    }
-    return rows;
-  }
-}
-
 extension _WorkspaceJobs on _HomeState {
   String jobCount(int n, bool partial) => loading
       ? '…'
@@ -20,8 +8,8 @@ extension _WorkspaceJobs on _HomeState {
       : '$n';
   String get workspaceStamp {
     final updated = workspaceUpdated;
-    if (loading || updated == null) return 'Updating…';
     if (errors.isNotEmpty) return 'Partial update';
+    if (loading || updated == null) return 'Updating…';
     return 'Updated ${TimeOfDay.fromDateTime(updated).format(context)}';
   }
 
@@ -47,7 +35,8 @@ extension _WorkspaceJobs on _HomeState {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('Switch workspace', style: small),
+                  if (MediaQuery.sizeOf(context).width >= 360)
+                    Text('Switch workspace', style: small),
                   Text(
                     allJobs ? 'All workspaces' : title,
                     style: strong,
@@ -86,7 +75,7 @@ extension _WorkspaceJobs on _HomeState {
             jobWorkspaces(),
             const SizedBox(height: 6),
             searchBox(localSearch, localFocus, 'Search loaded jobs'),
-            for (final e in errors) Text(e, style: TextStyle(color: amber)),
+            if (errors.isNotEmpty) feedNotice(),
           ],
         ),
         showSubmission,
@@ -102,42 +91,13 @@ extension _WorkspaceJobs on _HomeState {
     final sources = allJobs
         ? board.spaces.values
         : [_Space(project, title, jobs, queue, const [], ips, [])];
-    final active = jobCache.get(
-      (
-        project,
-        title,
-        allJobs,
-        query,
-        jobSelection,
-        jobs,
-        queue,
-        ips,
-        allJobs ? Object.hashAll(sources) : null,
-        generation,
-        loading,
-      ),
-      () => filterSort(<_Run>[
-        for (final s in sources)
-          for (final j in [...s.running, ...s.waiting])
-            if (_jobMatches(
-              j,
-              query,
-              s.name,
-              allJobs ? s.connection(j) : connectionsFor(j),
-            ))
-              (s, j),
-      ]),
+    final active = activeJobs.active(
+      sources,
+      query: query,
+      revision: generation,
     );
-    bool running(_Run r) => r.$2['status']['state'] == 'RUNNING';
-    final matches = active
-        .where(
-          (r) => jobFilter == null || running(r) == (jobFilter == 'Running'),
-        )
-        .toList();
-    final recent = matches.indexWhere(
-      (r) => r.$1.id == project && r.$2['id'] == submittedId,
-    );
-    if (recent > 0) matches.insert(0, matches.removeAt(recent));
+    bool running(ActiveRun r) => r.$2['status']['state'] == 'RUNNING';
+    final matches = activeJobs.matches(active);
     final missed = allJobs
         ? [
             for (final s in sources)
@@ -148,7 +108,7 @@ extension _WorkspaceJobs on _HomeState {
         : <String>[];
     final partial = allJobs
         ? missed.isNotEmpty || errors.isNotEmpty
-        : failed('Jobs') || failed('Queue');
+        : failed(WorkspaceSource.running) || failed(WorkspaceSource.queued);
     final n = active.where(running).length;
     final filters = ['All', 'Running', 'Queued'];
     final narrow = MediaQuery.sizeOf(context).width < 700;
@@ -158,14 +118,16 @@ extension _WorkspaceJobs on _HomeState {
         jobCount(v, partial),
     ];
     void status(int i) => updateHome(() {
-      submittedId = null;
-      jobFilter = i == 0 ? null : filters[i];
+      activeJobs.clearSubmission();
+      activeJobs.status = i == 0 ? null : filters[i];
     });
-    final selected = jobFilter == null ? 0 : filters.indexOf(jobFilter!);
+    final selected = activeJobs.status == null
+        ? 0
+        : filters.indexOf(activeJobs.status!);
     final applied =
         query.isNotEmpty ||
-        jobFilter != null ||
-        jobSelection != _initialSelection;
+        activeJobs.status != null ||
+        activeJobs.selection != defaultJobSelection;
     final search = LayoutBuilder(
       builder: (c, box) {
         final condensed = box.maxWidth < 540 || large;
@@ -175,40 +137,50 @@ extension _WorkspaceJobs on _HomeState {
               child: searchBox(
                 localSearch,
                 localFocus,
-                'Find job, app, machine or ID',
+                large || box.maxWidth < 300
+                    ? 'Find job'
+                    : 'Find job, app, machine or ID',
               ),
             ),
             const SizedBox(width: 6),
-            ConstrainedBox(
-              constraints: BoxConstraints(
-                maxWidth: condensed ? box.maxWidth * .40 : box.maxWidth * .36,
-              ),
-              child: Tooltip(
-                message: 'Filters & sort',
-                child: OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(
-                    minimumSize: Size(0, _hitHeight(context, 40)),
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
-                  ),
-                  onPressed: () => filterActive([
-                    for (final s in sources)
-                      for (final j in [...s.running, ...s.waiting]) (s, j),
-                  ]),
-                  icon: const Icon(Icons.tune),
-                  label: Text(
-                    jobSelection == _initialSelection
-                        ? 'Filters & sort'
-                        : _describe([
-                            jobSelection.owner,
-                            if (jobSelection.days > 0) '${jobSelection.days}d',
-                            jobSelection.order,
-                          ]),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+            if (large || box.maxWidth < 300)
+              IconButton(
+                tooltip: 'Filters & sort',
+                onPressed: () => filterActive(activeJobs.runs(sources)),
+                icon: Badge(
+                  isLabelVisible: activeJobs.selection != defaultJobSelection,
+                  child: const Icon(Icons.tune),
+                ),
+              )
+            else
+              ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth: condensed ? box.maxWidth * .40 : box.maxWidth * .36,
+                ),
+                child: Tooltip(
+                  message: 'Filters & sort',
+                  child: OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: Size(0, _hitHeight(context, 40)),
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                    ),
+                    onPressed: () => filterActive(activeJobs.runs(sources)),
+                    icon: const Icon(Icons.tune),
+                    label: Text(
+                      activeJobs.selection == defaultJobSelection
+                          ? 'Filters & sort'
+                          : _describe([
+                              activeJobs.selection.owner,
+                              if (activeJobs.selection.days > 0)
+                                '${activeJobs.selection.days}d',
+                              activeJobs.selection.order,
+                            ]),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
                 ),
               ),
-            ),
             if (!workspaceDetail.basic && matches.length > 1)
               if (condensed)
                 IconButton(
@@ -240,7 +212,7 @@ extension _WorkspaceJobs on _HomeState {
         const SizedBox(height: 6),
         search,
       ],
-      for (final e in errors) Text(e, style: TextStyle(color: amber)),
+      if (errors.isNotEmpty) feedNotice(),
       if (widget.automaticGuides &&
           !api.demo &&
           !loading &&
@@ -312,17 +284,18 @@ extension _WorkspaceJobs on _HomeState {
             children: [
               for (final value in [
                 if (query.isNotEmpty) query,
-                ?jobFilter,
-                ?jobSelection.owner,
-                if (jobSelection.days > 0) '${jobSelection.days}d',
-                if (narrow && jobSelection.order != 'Default')
-                  jobSelection.order,
+                ?activeJobs.status,
+                ?activeJobs.selection.owner,
+                if (activeJobs.selection.days > 0)
+                  '${activeJobs.selection.days}d',
+                if (narrow && activeJobs.selection.order != 'Default')
+                  activeJobs.selection.order,
               ])
                 Chip(label: Text(value, overflow: TextOverflow.ellipsis)),
               TextButton(
                 onPressed: () => updateHome(() {
-                  jobFilter = null;
-                  jobSelection = _initialSelection;
+                  activeJobs.status = null;
+                  activeJobs.selection = defaultJobSelection;
                   localSearch.clear();
                 }),
                 child: const Text('Clear all filters'),
@@ -345,7 +318,7 @@ extension _WorkspaceJobs on _HomeState {
           Text(
             partial
                 ? 'Job list incomplete'
-                : query.isEmpty && jobFilter == null
+                : query.isEmpty && activeJobs.status == null
                 ? 'No active jobs to display'
                 : 'No matching jobs',
           ),
@@ -357,8 +330,8 @@ extension _WorkspaceJobs on _HomeState {
         allJobs,
         tab,
         section,
-        jobFilter,
-        submittedId,
+        activeJobs.status,
+        activeJobs.submitted,
       )),
       padding: EdgeInsets.all(wide ? 16 : 8),
       itemCount: 1 + matches.length,
@@ -405,6 +378,11 @@ extension _WorkspaceJobs on _HomeState {
     final expanded = expandedSet.contains(id);
     final compact = board.compact(detail);
     final brief = compact && !expanded;
+    final showManagement =
+        !brief &&
+        (navigation.page != WorkspacePage.overview ||
+            pinManagement ||
+            expanded);
     final owner = job['owner']?['createdBy'];
     final identity = [
       if (!brief || !workspaceDetail.basic) '#$id',
@@ -431,10 +409,16 @@ extension _WorkspaceJobs on _HomeState {
             level: workspaceDetail,
           )
         : <Widget>[];
-    final toggle = IconButton(
-      tooltip: expanded ? 'Hide details' : 'Show details',
-      onPressed: toggleInfo,
-      icon: Icon(expanded ? Icons.expand_less : Icons.expand_more),
+    final toggle = Semantics(
+      label: running
+          ? 'Connection addresses and job actions'
+          : 'Queue information and job actions',
+      expanded: expanded,
+      child: IconButton(
+        tooltip: expanded ? 'Hide details' : 'Show details',
+        onPressed: toggleInfo,
+        icon: Icon(expanded ? Icons.expand_less : Icons.expand_more),
+      ),
     );
 
     return Padding(
@@ -454,13 +438,13 @@ extension _WorkspaceJobs on _HomeState {
                         onPressed: details,
                         child: const Text('Details'),
                       ),
-                summary: (trailing) => Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    InkWell(
-                      key: ValueKey(('open', scope, id)),
-                      onTap: details,
-                      child: ConstrainedBox(
+                summary: (trailing) => InkWell(
+                  key: ValueKey(('open', scope, id)),
+                  onTap: details,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      ConstrainedBox(
                         constraints: BoxConstraints(
                           minHeight: _hitHeight(context, 34),
                         ),
@@ -478,9 +462,10 @@ extension _WorkspaceJobs on _HomeState {
                                       Flexible(
                                         child: Text(
                                           sideBySide &&
-                                                  id == selectedJob &&
-                                                  scope == selectedScope &&
-                                                  id != submittedId
+                                                  activeJobs.selected ==
+                                                      (scope: scope, id: id) &&
+                                                  activeJobs.selected !=
+                                                      activeJobs.submitted
                                               ? '✓ ${jobName(job)}'
                                               : jobName(job),
                                           maxLines: 2,
@@ -523,7 +508,8 @@ extension _WorkspaceJobs on _HomeState {
                                   ),
                                   if (space == null &&
                                       tab == 1 &&
-                                      id == submittedId)
+                                      activeJobs.submitted ==
+                                          (scope: scope, id: id))
                                     Text(
                                       'Submitted',
                                       style: small.copyWith(
@@ -548,10 +534,13 @@ extension _WorkspaceJobs on _HomeState {
                           ],
                         ),
                       ),
-                    ),
-                    if (identity.isNotEmpty || machine.isNotEmpty)
-                      Text([...identity, ...machine].join(' · '), style: small),
-                  ],
+                      if (identity.isNotEmpty || machine.isNotEmpty)
+                        Text(
+                          [...identity, ...machine].join(' · '),
+                          style: small,
+                        ),
+                    ],
+                  ),
                 ),
                 actions: brief && connections.isEmpty
                     ? null
@@ -561,7 +550,7 @@ extension _WorkspaceJobs on _HomeState {
                         crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
                           ...connections,
-                          if (!brief)
+                          if (showManagement)
                             Wrap(
                               spacing: 6,
                               crossAxisAlignment: WrapCrossAlignment.center,

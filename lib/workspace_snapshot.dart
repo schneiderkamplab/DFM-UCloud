@@ -1,3 +1,5 @@
+import 'package:collection/collection.dart';
+
 import 'live_changes.dart';
 import 'cloud.dart';
 import 'connections.dart';
@@ -13,9 +15,34 @@ class DashboardSnapshot {
     if (!identical(owner, _owner) || owner.user != _user) {
       _user = owner.user;
       spaces.clear();
+      _lastScan = null;
+      _pending = false;
       _owner = owner;
     }
     return ++_generation;
+  }
+
+  String? _lastScanUser;
+  DateTime? _lastScan;
+  bool _pending = false;
+
+  bool mayAffect(LiveChanges changes, String? scope) {
+    if (changes.allJobs) return true;
+    final remaining = {...changes.jobIds};
+    for (final space in spaces.values) {
+      if (space.id == scope) continue;
+      for (final row in space.running.followedBy(space.waiting)) {
+        remaining.remove(row['id']);
+      }
+    }
+    return remaining.isNotEmpty;
+  }
+
+  void allowDiscovery() => _lastScan = null;
+  bool takeDeferred() {
+    if (!_pending) return false;
+    _pending = false;
+    return true;
   }
 
   void invalidate() {
@@ -194,7 +221,18 @@ extension LiveSnapshot on DashboardSnapshot {
         if (missing.remove(job['id'])) affected.add(s.id);
       }
     }
-    final all = changes.allJobs || missing.isNotEmpty;
+    final now = DateTime.now();
+    final recent =
+        _lastScanUser == api.user &&
+        _lastScan != null &&
+        now.difference(_lastScan!) < const Duration(seconds: 10);
+    final all = (changes.allJobs || missing.isNotEmpty) && !recent;
+    if (all) {
+      _lastScanUser = api.user;
+      _lastScan = now;
+    } else if (changes.allJobs || missing.isNotEmpty) {
+      _pending = true;
+    }
     final balances = wallets && changes.wallets;
     final tasks = spaces.values
         .where((s) => balances || all || affected.contains(s.id))
@@ -208,6 +246,13 @@ extension LiveSnapshot on DashboardSnapshot {
             ? await SpaceSnapshot.fetch(api, s.id, s.name, valid)
             : s;
         if (!valid()) return;
+        final refreshAddresses =
+            jobs &&
+            (s.problems.contains('IPs') ||
+                !const SetEquality<String>().equals(
+                  {for (final row in s.running) row['id'] as String},
+                  {for (final row in data.running) row['id'] as String},
+                ));
         final result = await SpaceSnapshot.fetch(
           api,
           s.id,
@@ -215,7 +260,7 @@ extension LiveSnapshot on DashboardSnapshot {
           valid,
           activityFor: data,
           wallets: balances,
-          addresses: jobs,
+          addresses: refreshAddresses,
         );
         if (!valid()) return;
         spaces[s.id] = SpaceSnapshot(
@@ -224,7 +269,7 @@ extension LiveSnapshot on DashboardSnapshot {
           result.running,
           result.waiting,
           balances ? result.balances : s.balances,
-          jobs ? result.addresses : s.addresses,
+          refreshAddresses ? result.addresses : s.addresses,
           [
             ...result.problems,
             if (jobs && !balances && s.problems.contains('Allocations'))

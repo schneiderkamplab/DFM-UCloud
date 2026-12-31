@@ -1,17 +1,5 @@
 part of 'main.dart';
 
-String jobName(Json j) {
-  final spec = j['specification'];
-  final name = spec['name']?.toString().trim() ?? '';
-  return name.isEmpty ? spec['application']['name'] : name;
-}
-
-String machineLabel(Json j) {
-  final spec = j['specification'];
-  final nodes = spec['replicas'] ?? 1;
-  return "${nodes == 1 ? '' : '$nodes × '}${spec['product']?['id'] ?? 'Machine unavailable'}";
-}
-
 String remaining(Json job) {
   final time = job['status']?['expiresAt'];
   if (time is! int || time <= 0) return '';
@@ -27,8 +15,6 @@ String remaining(Json job) {
 typedef _Space = SpaceSnapshot;
 
 enum _Filter { all, running, queued, limits, workspaces, partial }
-
-typedef _Run = (_Space, Json);
 
 class _Board {
   final data = DashboardSnapshot();
@@ -67,7 +53,11 @@ extension _Global on _HomeState {
       if (valid()) {
         updateHome(() {
           board.directoryError = message(e);
-          errors.add('Projects • ${board.directoryError}');
+          coordinator.fail(
+            WorkspaceSource.directory,
+            message(e),
+            transient: false,
+          );
           dashboardReady = false;
           loading = false;
         });
@@ -75,40 +65,13 @@ extension _Global on _HomeState {
       return;
     }
     if (!valid()) return;
-    projects = list;
-    final directory = workspaceNames;
     updateHome(() {
       board.directoryError = null;
-      navigation.retain(directory);
-      expandedPages.removeWhere((key) => !directory.containsKey(key.$1));
-      board.expanded.removeWhere((key) => !directory.containsKey(key.$1));
-      if (fileClipboard.project != null &&
-          !directory.containsKey(fileClipboard.project)) {
-        fileClipboard.paths.clear();
-      }
-      if (!directory.containsKey(project)) {
-        project = directory.keys.firstOrNull;
-        title = directory[project] ?? 'My workspace';
-        selectedJob = null;
-        jobs = [];
-        queue = [];
-        ips = [];
-        balances = [];
-        status = {};
-        navigation.resetHistory();
-      }
-      if (board.selection != null &&
-          !directory.containsKey(board.selection!.id)) {
-        board.removedWorkspace = board.scope?.name ?? 'The selected workspace';
-        board.scope = null;
-      }
-      board.spaces.removeWhere((k, v) => !directory.containsKey(k));
-      if (selectedJob != null && !directory.containsKey(selectedScope)) {
-        selectedJob = null;
-      }
+      acceptDirectory(list);
       board.done = 0;
       dashboardReady = true;
     });
+    final directory = workspaceNames;
     if (errors.isEmpty && await resumeLocation(directory, ticket)) return;
     await resumeSharing();
     final jobsOnly = globalJobs;
@@ -203,15 +166,15 @@ extension _Global on _HomeState {
     bool fits(String text) => text.toLowerCase().contains(query);
     bool matches(_Space s, Json j) {
       if (board.mine && j['owner']?['createdBy'] != api.user) return false;
-      return _jobMatches(j, query, s.name, s.connection(j));
+      return jobMatches(j, query, s.name, s.connection(j));
     }
 
-    final running = <_Run>[
+    final running = <ActiveRun>[
       for (final s in spaces)
         for (final j in s.running)
           if (matches(s, j)) (s, j),
     ];
-    final waiting = <_Run>[
+    final waiting = <ActiveRun>[
       for (final s in spaces)
         for (final j in s.waiting)
           if (matches(s, j)) (s, j),

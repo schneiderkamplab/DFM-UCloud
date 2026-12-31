@@ -5,11 +5,59 @@ description: Reproduce offline interactions and estimate Dart feature coverage a
 ---
 # Automated user journeys
 
+## 3.5.0 scan fixtures · 2026-12-31
+
+All 820 host tests passed on macOS, with 27,717 of 34,710 Dart lines executed (79.85%). [Drive tests](../test/drive_sizes_test.dart) cover navigation during a blocked scan on five target variants, cancellation, workspace switches, session disposal, partial batches, member filtering and identical paths in personal and project storage. [Tree tests](../test/scan_estimates_test.dart) verify four simultaneous reads, page order, continued progress behind a blocked sibling and cancellation. A local 80-folder timing fixture with 25 ms per response took 2.229 and 2.225 seconds sequentially and 0.574 seconds twice with parallel reads. Both modes read 81 pages and counted 40,960 bytes. This measures synthetic latency only. The version bump and test brace cleanup followed the run. Formatting, analysis, MCP project loopback and Apple registrant and audit unit tests passed on the release tree.
+
+## 3.4.1 drive rescans · 2026-12-31
+
+All 808 host fixtures passed on macOS with 27,535/34,519 Dart lines covered (79.77%). [Persistence tests](../test/scan_estimates_test.dart) reopened all 12,001 totals from a temporary directory, checked server, workspace and account boundaries and rejected stale or mismatched timestamps. A widget refresh kept a manual 3 KiB result, accepted a newer official 5 KiB total and rejected a later stale reply. [Drive checks](../test/drive_sizes_test.dart) simulate a 4 KiB root, stale child sizes, hidden and paginated contents, 1 KiB in Trash and an actual 3 KiB listed total. Verified refresh, navigation, a denied subtree, restoring provider data, repeated wallet reads and size ordering on five Flutter platform variants. No Mimir data, real quota changes or native tests on other platforms. Analysis and formatting were clean. Built the local macOS release configuration, refreshed the ad hoc signature and verified signature, icon and binary audit. No installation or release.
+
+## 3.4.1 controller extraction · 2026-12-31
+
+On macOS, `dart format lib test` was clean on 322 files and `flutter analyze --no-pub` found no issues. The full fixture run passed 798 tests. A focused run passed 13 controller tests, including disconnect before a pending timer fires. These runs overlap. The full suite includes widget variants for each of the five targets. Project departure also passed a focused run on each variant with empty navigation history asserted.
+
+Combined LCOV from the full and focused runs recorded 27300/34270 (79.66%) across lib. All 261 reported lines in the four controllers and all 26 lines in the common job search library ran. This measures line execution only. The Flutter sharing adapter remains lightly exercised at 15/44. The [sharing fixtures](../test/sharing_controller_test.dart) use a fake server and in-memory storage, with no socket, real sharing or keychain. [Workspace tests](../test/workspace_controllers_test.dart) use a simulated clock and synthetic directories. [Job list tests](../test/active_jobs_controller_test.dart) cover duplicate IDs across scopes, cache reuse, revocation, time filters and missing expiry.
+
+Built the macOS release configuration locally and verified the ad hoc signature, packaged icon and 17 binaries. No installation, native builds for the other four targets, live UCloud calls, or publication in this pass.
+
+## 3.4.1+36 local review · 2026-12-31
+
+On macOS, `dart format lib test` left 314 files unchanged and `flutter analyze --no-pub` reported no issues. The full Flutter suite used synthetic inputs and included macOS, iOS, Android, Linux and Windows widget variants. No production service was used for testing.
+
+All **785 Flutter tests passed**. LCOV recorded 27,157 of 34,178 lines (79.46%). All 63 mapped areas met the 50% minimum and 24 met 80% in every representative file. This measure omits some branches. The report now prints the extracted files separately, including home_sharing.dart at 13/82 lines (15.9%). No sharing was enabled for this check.
+
+- [Workspace journeys](../test/workspace_refresh_test.dart) distinguish a missing project from a transient failure. [Delivery checks](../test/delivery_journal_test.dart) cover duplicate prevention and storage failure. [Alert fixtures](../test/events_test.dart) keep refresh working through preference and presentation failures.
+- [Scale checks](../test/scale_341_test.dart) exercise 1, 18 and 100 workspaces with one changed running set. Discovery used 3, 37 and 201 reads respectively with at most six simultaneous calls. A burst deferred the next discovery. An unchanged known job needed two reads. The storage test reopens 100 threads of 100 messages and checks replacement and deletion with mocked storage.
+- [Drives](../test/drive_sizes_test.dart) shows 50 preview entries before a delayed fetch completes, then orders 10,000 files. [Visual checks](../test/review340_test.dart) produce 36 local captures across six screens, light and dark themes and three widths with bundled test fonts. Narrow screens enforce Android tap targets. Manually inspected the narrow Jobs and enlarged Resources renders. These are geometry checks and sample inspections, not pixel comparisons against golden images.
+- [Eight-GPU telemetry](../test/performance_341_test.dart) replayed 6,000 batches including log output. An isolated run took 475 ms before and 57 ms after the changes. The final concurrent suite recorded 94 ms. Wall-clock values are illustrative. Assertions cover ordering, buffers, reset and peak retention. Rendering times on physical devices remain unmeasured.
+- Two Apple binary-audit and two iOS registrant Python fixtures passed. Built macOS locally with `flutter build macos --release --no-pub`. Refreshed the ad hoc envelope after nested-code verification failed. Verified the resulting signature, packaged icon and 17 binaries. No native iOS, Android, Linux or Windows build or hardware validation in this pass. No real job submission, identity, terminal, OS notification or keychain test.
+
+## 3.4.0 post-release review · 2026-12-31
+
+[Review and reproductions](review-340.md). Same production revision and macOS host before and after the additions. Run `flutter test --no-pub --coverage` and `python3 tool/coverage_report.py coverage/lcov.info`. Both runs used synthetic data. No running service, model download, production credentials or real workspace was needed.
+
+| Measure | Before | After |
+|---|---:|---:|
+| Passing host tests | 756 | 772 |
+| Areas at ≥50% in every representative file | 59/63 (93.7%) | 63/63 (100%) |
+| Areas at ≥80% in every representative file | 24/63 (38.1%) | 24/63 (38.1%) |
+| Dart lines | 26516/33669 (78.75%) | 26769/33669 (79.51%) |
+| Files at ≥50% of reported lines | 199/208 | 203/208 |
+
+Both columns use the corrected ownership mapping. J02 includes private_apps and catalog_management for authoring. J03 uses catalog for the registry and image controls. The original mapping assigned catalog_management to J03. With that original mapping the 50% figures are identical and the 80% count is 25/63 in both runs. No threshold was lowered. The map uses 100 distinct representative files. Flutter reported executable lines in 208 files, all with hits. The constants-only profile_choices file had no LCOV record.
+
+The 16 added cases cover [catalog creation, preview and guarded changes](../test/workspace_300_test.dart), [archive options and a dropped folder with hidden and nested data](../test/drive_sizes_test.dart), [sync device changes](../test/workspace_paths_test.dart), [missing or closed local models](../test/model_files_test.dart), [group actions and a changed role](../test/research_paths_test.dart), and [four live update cases](../test/workspace_refresh_test.dart). An existing registry check now verifies the exact pull reference for a selected tag, alongside the read-only permission check.
+
+The four previously weak areas are archive operations and sync (shared drive_services 250/456), authoring (catalog_management 75/115) and embedded inference (embedded_chat 100/175). The new local model cases exercise cancellation and missing files. They do not measure model quality. Beyond the original matrix, refresh_policy reached 28/28, live_changes 18/18, workspace_refresh 89/99, workspace_snapshot 119/120 and submission_receipt 43/45.
+
+Five reported files remain below half their lines. These are ssh/connection (22/153), ssh/key_import (43/137), local_files (33/123), apple_transport (66/155) and system_chat (5/38). Prioritize isolated native fixtures and file picker tests here. Physical-device checks remain separate. The 63-area result cannot establish complete end-to-end coverage or production reliability.
+
 ## 3.4.0 fixture checks
 
 Run `flutter test --no-pub test/roadmap_test.dart test/workspace_refresh_test.dart test/review340_test.dart` for focused checks. Run the entire suite for editor, grant, SSH and Assistant interactions. All test identities, jobs, applications and storage are synthetic.
 
-The [visual review test](../test/review340_test.dart) writes 12 local Jobs and Drives captures under `build/review340/`. Inspect both themes at 375 × 800, 320 × 640 with 160% type, and 1180 × 800. Check the first visible row, search and filter controls, breadcrumbs and sort direction. The test checks touch targets on the phone layout. Fixture fonts can differ from native text. The images are review aids and do not enforce pixel equality.
+The [visual review test](../test/review340_test.dart) writes 36 local captures covering Dashboard, Overview, Jobs, Drives, Project and Resources under `build/review340/`. Inspect both themes at 375 × 800, 320 × 640 with 160% type, and 1180 × 800. Check the first visible row, search and filter controls, breadcrumbs and sort direction. The test checks Android touch targets on phone layouts. The known All providers control in Resources has a temporary 44-pixel height floor. Remove the exception after correcting the [measured shortfall](review-340.md). Fixture fonts can differ from native text. The images are review aids and do not enforce pixel equality.
 
 On 2026-12-30 a local macOS profile harness compared eager and lazy creation using the same active Jobs cards with 1,000 synthetic jobs. After warmup, six alternating trials per strategy recorded the maximum Flutter frame build duration in each 330 ms sample. The median of those maxima fell from 29.97 ms to 9.40 ms. The initial layout created 13 cards instead of 1,000. These measurements describe this viewport and machine only.
 

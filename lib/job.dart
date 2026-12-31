@@ -27,7 +27,7 @@ Future<Json> _readJobSource(
       throw Problem('Source job is outside the authorized workspace.');
     }
   }
-  if (rerun && !_pastStates.containsKey(source['status']?['state'])) {
+  if (rerun && !pastJobStates.containsKey(source['status']?['state'])) {
     throw Problem('Job is no longer in history. Refresh the job list.');
   }
   return source;
@@ -86,7 +86,7 @@ class JobView extends StatefulWidget {
 
 class _JobViewState extends State<JobView> {
   JobFeed? socket;
-  Timer? timer, ageTimer;
+  Timer? timer, ageTimer, repaint;
   Metrics metrics = Metrics();
   int? adjustedExpiry;
   String? renamed;
@@ -197,6 +197,7 @@ class _JobViewState extends State<JobView> {
   void dispose() {
     epoch++;
     ageTimer?.cancel();
+    repaint?.cancel();
     timer?.cancel();
     socket?.close();
     super.dispose();
@@ -205,6 +206,8 @@ class _JobViewState extends State<JobView> {
   Future<void> connect({bool automatic = false}) async {
     if (!automatic) retries = 0;
     var retry = true;
+    repaint?.cancel();
+    repaint = null;
     final current = ++epoch;
     socket?.close();
     timer?.cancel();
@@ -268,7 +271,17 @@ class _JobViewState extends State<JobView> {
             Observations.of(widget.api)
                 .capture(widget.project, id, rank, metrics.samples);
           }
-          setState(() {});
+          if (payload['log'] != null &&
+              payload['newStatus'] == null &&
+              payload['initialJob'] == null &&
+              payload['updates'] == null) {
+            repaint ??= Timer(const Duration(milliseconds: 80), () {
+              repaint = null;
+              if (mounted && current == epoch) setState(() {});
+            });
+          } else {
+            setState(() {});
+          }
         }
       }
     } on Problem {

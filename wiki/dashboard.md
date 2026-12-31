@@ -43,13 +43,27 @@ In a text file, use ⌘F on Mac or Ctrl+F on Windows and Linux. Use the up and d
 
 ## Folder sizes
 
+**After a large deletion**, go to **Drives → Files**, open **⋯ → Rescan size** beside the drive or folder and confirm. This optional, read-only scan lists every accessible folder and page, including hidden files. It ignores indexed folder totals. Only file metadata is needed. It can take time and use mobile data. You can navigate to Jobs, Settings, another folder or another workspace. Keep the app open and signed in. Mobile operating systems can suspend the app.
+
+For a batch, choose **Drives → Files → File tools → Rescan drive sizes**. Choose **This workspace** or **All connected workspaces** (including personal storage when accessible). Review **Include member drives** and choose **Start scan**. The batch option starts from the current workspace’s member visibility setting and does not change it. Drive selection ignores search filters.
+
+The progress strip shows the current workspace and drive, their positions in the batch, and file and folder counts. The total tree size is unknown while scanning. **Cancel scan** preserves completed drives and discards the current partial result. The app scans one drive at a time with up to four concurrent folder reads, keeps each folder’s pages in order, continues after a failed drive and lists failures under **Issues**. Closing the session stops unfinished work. A scan never submits a job or changes files.
+
+The result shows the estimated logical file size, the latest UCloud total from the listing and the completion time. When the provider identifies Trash, the result splits out its contribution. Moving files to Trash can leave bytes on the drive. The scan does not empty Trash or change availability or accounting. Files may change during traversal, and providers can omit inaccessible entries.
+
+**Scanned** marks a manual total. The app remembers the drive and every scanned subfolder on this device, separately for each server, account and workspace. There is no folder-count limit. Display, size sorting and drive comparisons use the latest measured total for each path across navigation, refreshes and restarts. Memory and local storage grow with the number of folders. Preview estimates stay in memory.
+
+A newer successful manual scan or a newer timestamped **UCloud scan** for the same path replaces that total. Refresh checks visible indexed folders without walking the tree again. A modified date, file operation or fresh listing alone cannot replace a measurement. If the provider supplies no reliable scan time, use **Rescan size** again after changes. Scanning a child does not remeasure its parent. **Drive size** and **Folder size** show the source and time. **Use UCloud size** explicitly discards the selected estimate and results still tied to that scan.
+
+**File tools → Compare drive sizes** reads the latest workspace storage balances from UCloud each time. This is separate from the sum of listed drive sizes. The provider can report accounting changes later. **Storage breakdown** shows the provider index and its own update time.
+
 In **Drives → Files → All drives**, use **Sort** to order drives by name, modification date or total size in either direction. The app checks up to four visible drive roots at once. Choose **Drive size** for exact bytes. The drive list and the contents of folders have independent sort orders. Both remember the field and direction on this device for each server, account and workspace, including the personal workspace. Changing folders keeps the file order. A new workspace starts with **Name · A to Z**. The preferences contain no drive names or paths. Preview data uses session-only choices.
 
 In a project, turn off **Show member files** to hide member drives, including your own, from the drive and trash lists and their recent folder shortcuts. This preference is saved locally per account and project. Access permissions and job folder selection stay unchanged.
 
 Open a drive. A folder marked **total** includes files in subfolders. Its menu includes **Folder size** for the exact byte count. Use **Sort → Size · largest first** or **Size · smallest first** to compare folders and individual files. Unknown sizes appear below measured entries, including empty folders.
 
-If the provider omits a total, choose **Calculate size** on one folder or **Calculate missing sizes** above a size-sorted list. This reads directory listings, including hidden files. UCloud may serve cached totals. The app skips subtrees with reported totals. Cancel stops further reads. Incomplete results stay unavailable. Refresh or leave the folder to discard calculated totals.
+If the provider omits a total, choose **Calculate size** on one folder or **Calculate missing sizes** above a size-sorted list. This reads directory listings, including hidden files. UCloud may serve cached totals. The app skips subtrees with reported totals. Cancel stops further reads. Incomplete results stay unavailable. A manual refresh or leaving the folder discards these quick calculations. Explicit rescans follow the separate rules above.
 
 ## Appearance and navigation
 

@@ -11,7 +11,7 @@ import 'package:ucloud_app/status.dart';
 class _Events extends Cloud {
   _Events() : super('');
   final controller = StreamController<String>();
-  bool starts = true;
+  bool starts = true, offline = false;
   int changes = 0;
   @override
   Future<JobFeed> notifications() async =>
@@ -40,6 +40,7 @@ class _Events extends Cloud {
       return {};
     }
     expect(path, 'mail/retrieveEmailSettings');
+    if (offline) throw Problem('Offline');
     expect(body, isNull);
     return {
       'settings': {
@@ -213,6 +214,39 @@ void main() {
     device.dispose();
     api.close();
   });
+  test(
+    'Live refresh survives failed email preferences and OS delivery',
+    () async {
+      final api = _Events()..offline = true;
+      final seen = <int>[], delivered = <int>[];
+      final alerts = LiveAlerts(api, (id, text) async {
+        if (id == 2) throw StateError('unavailable');
+        delivered.add(id);
+      }, (_) {})..onNotification = (v) => seen.add(v['id']);
+      final listening = alerts.start();
+      for (var i = 1; i <= 3; i++) {
+        api.offline = i == 1;
+        api.controller.add(
+          jsonEncode({
+            'messages': [
+              {
+                'type': 'NOTIFICATION',
+                'notification': {'id': i, 'type': 'JOB_STARTED'},
+              },
+            ],
+          }),
+        );
+        await Future<void>.delayed(Duration.zero);
+      }
+      expect(seen, [1, 2, 3]);
+      expect(delivered, [3]);
+      expect(alerts.connected, isTrue);
+      alerts.stop();
+      await listening;
+      api.close();
+    },
+  );
+
   test('stream discards duplicates, tasks and disabled alerts and rereads preferences', () async {
     final api = _Events();
     final labels = <String>[];

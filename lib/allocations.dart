@@ -201,6 +201,9 @@ extension _AllocationPage on _HomeState {
     String by(Allocation a) => group == 'Provider' ? a.provider : a.name;
     if (group != 'Usage') shown.sort((a, b) => by(a).compareTo(by(b)));
     final search = searchBox(localSearch, localFocus, 'Find resource');
+    final smallView =
+        MediaQuery.sizeOf(context).width < 360 ||
+        MediaQuery.textScalerOf(context).scale(13) > 16;
     final provider = DropdownButtonFormField<String>(
       key: ValueKey(providerFilter),
       initialValue: providerFilter ?? '',
@@ -209,7 +212,8 @@ extension _AllocationPage on _HomeState {
       decoration: const InputDecoration(
         isDense: true,
         border: OutlineInputBorder(),
-        contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+        constraints: BoxConstraints(minHeight: 48),
+        contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 13),
       ),
       items: [
         for (final name in ['', ...providers])
@@ -223,15 +227,74 @@ extension _AllocationPage on _HomeState {
       ],
       onChanged: (v) => updateHome(() => providerFilter = v == '' ? null : v),
     );
+    final filters = <Widget>[
+      LayoutBuilder(
+        builder: (_, c) =>
+            c.maxWidth < 320 || MediaQuery.textScalerOf(context).scale(13) > 16
+            ? Column(children: [search, const SizedBox(height: 8), provider])
+            : Row(
+                children: [
+                  Expanded(child: search),
+                  const SizedBox(width: 8),
+                  SizedBox(
+                    width: c.maxWidth > 540 ? 220 : 144,
+                    child: provider,
+                  ),
+                ],
+              ),
+      ),
+      const SizedBox(height: 10),
+      Wrap(
+        spacing: 6,
+        runSpacing: 4,
+        children: [
+          for (final filter in _BalanceFilter.values)
+            _filterChip(
+              filter.label,
+              scoped.where(filter.matches).length,
+              balanceFilter == filter,
+              () => updateHome(() => balanceFilter = filter),
+            ),
+        ],
+      ),
+      Padding(
+        padding: const EdgeInsets.symmetric(vertical: 10),
+        child: Text(switch (balanceFilter) {
+          _BalanceFilter.all => 'Highest percentage used first',
+          _BalanceFilter.limits => 'At least 90% used',
+          _BalanceFilter.unknown => 'Balance unavailable',
+        }, style: strong),
+      ),
+      Wrap(
+        children: [
+          for (final g in ['Usage', 'Provider', 'Resource'])
+            ChoiceChip(
+              label: Text(g),
+              selected: group == g,
+              onSelected: (_) => updateHome(() => viewMemory.group = g),
+            ),
+        ],
+      ),
+    ];
     return [
       Wrap(
         alignment: WrapAlignment.spaceBetween,
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
           Text(workspaceStamp, style: small),
+          if (smallView && scope != null && !admin)
+            IconButton(
+              tooltip: 'Application eligibility',
+              icon: const Icon(Icons.info_outline),
+              onPressed: () => _details(context, 'Apply for resources', {
+                'Eligibility': status['myRole'] == null
+                    ? 'Refresh project access.'
+                    : 'Only the project PI or administrators can apply.',
+              }),
+            ),
           if (!workspaceDetail.basic &&
               shown.isNotEmpty &&
-              !failed('Allocations'))
+              !failed(WorkspaceSource.allocations))
             OutlinedButton.icon(
               onPressed: loading || busy
                   ? null
@@ -268,14 +331,14 @@ extension _AllocationPage on _HomeState {
           errors.isEmpty &&
           (scope == null || admin))
         tip(Guide.apply),
-      if (scope != null && !admin)
+      if (!smallView && scope != null && !admin)
         Text(
           status['myRole'] == null
               ? 'Application eligibility unavailable. Refresh project access.'
               : 'Only the project PI or administrators can apply for resources.',
           style: small,
         ),
-      if (failed('Allocations'))
+      if (failed(WorkspaceSource.allocations))
         OutlinedButton(
           onPressed: loading ? null : refreshWorkspace,
           child: const Text('Retry allocations'),
@@ -283,54 +346,27 @@ extension _AllocationPage on _HomeState {
       else if (balances.isEmpty) ...[
         if (!loading) const Text('No allocations in this workspace.'),
       ] else ...[
-        LayoutBuilder(
-          builder: (_, c) =>
-              c.maxWidth < 320 ||
-                  MediaQuery.textScalerOf(context).scale(13) > 16
-              ? Column(children: [search, const SizedBox(height: 8), provider])
-              : Row(
-                  children: [
-                    Expanded(child: search),
-                    const SizedBox(width: 8),
-                    SizedBox(
-                      width: c.maxWidth > 540 ? 220 : 144,
-                      child: provider,
-                    ),
-                  ],
-                ),
-        ),
-        const SizedBox(height: 10),
-        Wrap(
-          spacing: 6,
-          runSpacing: 4,
-          children: [
-            for (final filter in _BalanceFilter.values)
-              _filterChip(
-                filter.label,
-                scoped.where(filter.matches).length,
-                balanceFilter == filter,
-                () => updateHome(() => balanceFilter = filter),
-              ),
-          ],
-        ),
-        Padding(
-          padding: const EdgeInsets.symmetric(vertical: 10),
-          child: Text(switch (balanceFilter) {
-            _BalanceFilter.all => 'Highest percentage used first',
-            _BalanceFilter.limits => 'At least 90% used',
-            _BalanceFilter.unknown => 'Balance unavailable',
-          }, style: strong),
-        ),
-        Wrap(
-          children: [
-            for (final g in ['Usage', 'Provider', 'Resource'])
-              ChoiceChip(
-                label: Text(g),
-                selected: group == g,
-                onSelected: (_) => updateHome(() => viewMemory.group = g),
-              ),
-          ],
-        ),
+        if (smallView)
+          ExpansionTile(
+            tilePadding: EdgeInsets.zero,
+            leading: const Icon(Icons.tune),
+            title: Text(
+              'Filter and group',
+              style: Theme.of(context).textTheme.titleSmall,
+            ),
+            subtitle: Text(
+              _describe([
+                providerFilter ?? 'All providers',
+                balanceFilter.label,
+                group,
+                if (query.isNotEmpty) query,
+              ]),
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            children: filters,
+          )
+        else
+          ...filters,
         if (shown.isEmpty)
           panel(
             Column(

@@ -3,60 +3,18 @@ part of 'main.dart';
 extension _RefreshControl on _HomeState {
   void syncAutomatic() {
     if (!mounted) return;
-    if (refreshPolicy.seconds == 0) {
-      changeTimer?.cancel();
-      changes = LiveChanges();
-    }
+    if (refreshPolicy.seconds == 0) liveRefresh.reset();
     if (!api.demo) alerts.automatic(refreshPolicy.seconds > 0);
     updateHome(() {});
   }
 
   void liveTask(Json task) {
     if (alerts.enabled) unawaited(recordTask(api, task));
-    if (refreshPolicy.seconds == 0 ||
-        taskReference(task, api.user) == null ||
-        task['status']['state'] != 'SUCCESS') {
-      return;
-    }
-    final meta = task['meta'];
-    if (meta is! Json) return;
-    final scope = meta['workspaceProject'];
-    if (scope != null && scope is! String) return;
-    if (meta['jobId'] is String) {
-      changes.jobIds.add(meta['jobId']);
-    } else {
-      changes.transfers.add(scope as String?);
-    }
-    scheduleChanges();
+    liveRefresh.task(task, api.user);
   }
 
-  void liveProjects() {
-    if (refreshPolicy.seconds == 0) return;
-    changes.directory = true;
-    scheduleChanges();
-  }
-
-  void liveNotification(Json event) {
-    if (refreshPolicy.seconds > 0 && changes.notification(event)) {
-      scheduleChanges();
-    }
-  }
-
-  void scheduleChanges() {
-    if (!mounted || api.closed || changeTimer?.isActive == true) return;
-    changeTimer = Timer(const Duration(milliseconds: 650), applyChanges);
-  }
-
-  Future<void> applyChanges() async {
-    if (!mounted || api.closed || refreshPolicy.seconds == 0) return;
-    if (refreshBlocked) {
-      // Keep just one batch until the view is safe. Polling still covers missed events.
-      changeTimer = Timer(const Duration(seconds: 3), applyChanges);
-      return;
-    }
-    final batch = changes;
-    changes = LiveChanges();
-    final dashboard = tab == 3 || globalJobs;
+  Future<void> applyChanges(LiveChanges batch) async {
+    final dashboard = navigation.page == WorkspacePage.dashboard || globalJobs;
     if (batch.directory || (!dashboard && (batch.activity || batch.wallets))) {
       board.checked = null;
     }
@@ -73,6 +31,11 @@ extension _RefreshControl on _HomeState {
             wallets: !globalJobs,
             updated: () => updateHome(() {}),
           );
+          if (mounted &&
+              board.data.takeDeferred() &&
+              refreshPolicy.seconds > 0) {
+            liveRefresh.deferDiscovery(board.data.allowDiscovery);
+          }
         } finally {
           if (mounted && ticket == generation) {
             updateHome(() => loading = false);
@@ -81,14 +44,15 @@ extension _RefreshControl on _HomeState {
       }
       return;
     }
-    if (tab == 5 && batch.transfers.contains(project)) {
-      drivePanel?.refreshIfIdle();
+    if (navigation.page == WorkspacePage.drives &&
+        batch.transfers.contains(project)) {
+      drivePanel?.refreshIfIdle(transfer: true);
     }
     if (batch.directory) {
       await load(quiet: true);
       if (mounted &&
           !loading &&
-          !failed('Projects') &&
+          !failed(WorkspaceSource.directory) &&
           !workspaceNames.containsKey(project) &&
           !refreshBlocked) {
         navigate(3);
@@ -97,10 +61,13 @@ extension _RefreshControl on _HomeState {
     }
     final visible = workspaceFeeds(tab, section);
     final only = <Feed>{
-      if (batch.activity && visible.contains(Feed.activity)) Feed.activity,
+      if (batch.activity &&
+          visible.contains(Feed.activity) &&
+          board.data.mayAffect(batch, project))
+        Feed.activity,
       if (batch.wallets && visible.contains(Feed.allocations)) Feed.allocations,
     };
-    if (only.isNotEmpty) await _loadWorkspace(quiet: true, only: only);
+    if (only.isNotEmpty) await load(quiet: true, only: only);
   }
 
   bool get refreshBlocked =>
@@ -119,11 +86,13 @@ extension _RefreshControl on _HomeState {
     if (refreshBlocked) {
       return;
     }
-    if (tab == 5) {
-      drivePanel?.refreshIfIdle();
+    if (navigation.page == WorkspacePage.drives) {
+      if (drivePanel?.refreshIfIdle() == true) unawaited(load(quiet: true));
       return;
     }
-    if (tab == 3 || globalJobs || workspaceFeeds(tab, section).isNotEmpty) {
+    if (navigation.page == WorkspacePage.dashboard ||
+        globalJobs ||
+        workspaceFeeds(tab, section).isNotEmpty) {
       unawaited(load(quiet: true));
     }
   }

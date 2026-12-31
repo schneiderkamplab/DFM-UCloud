@@ -83,6 +83,31 @@ class _Sizes extends Preview {
   }
 }
 
+class _PagedDrive extends _Roots {
+  final resume = Completer<void>();
+  @override
+  Future<Json> request(
+    String path, {
+    String? project,
+    Json? body,
+    Map<String, String> query = const {},
+  }) async {
+    if (path != 'files/browse' || query['path'] != '/1') {
+      return super.request(path, project: project, body: body, query: query);
+    }
+    expect(body, isNull);
+    final start = int.parse(query['next'] ?? '0');
+    if (start > 0) await resume.future;
+    return {
+      'items': [
+        for (int i = start; i < start + 250; i++)
+          file('/1/item-${10000 - i}', i),
+      ],
+      if (start < 9750) 'next': '${start + 250}',
+    };
+  }
+}
+
 class _Roots extends _Sizes {
   final writes = <(String, String?, Object?, Object?)>[];
   @override
@@ -135,6 +160,99 @@ class _Roots extends _Sizes {
       };
     }
     return super.request(path, project: project, query: query);
+  }
+}
+
+class _StaleDrive extends _Roots {
+  int quotas = 0;
+  int scanTime = 1;
+  bool denied = false;
+  @override
+  Future<Json> request(
+    String path, {
+    String? project,
+    Json? body,
+    Map<String, String> query = const {},
+  }) async {
+    if (path == 'files/visualize') {
+      expect(project, 'nlp');
+      expect(body!.keys, ['path']);
+      return {
+        'complete': true,
+        'lastUpdatedAt': scanTime,
+        'entries': <Json>[
+          {'path': body['path'], 'type': 'DIRECTORY', 'sizeInBytes': 5120},
+        ],
+      };
+    }
+    expect(body, isNull);
+    if (path == 'accounting/v2/browseWallets') quotas++;
+    if (path == 'files/retrieve' && query['id'] == '/3') {
+      return folder('/3', 3500);
+    }
+    if (path == 'files/browse' && query['path']!.startsWith('/2')) {
+      expect(project, 'nlp');
+      final dir = query['path']!;
+      reads.add(dir);
+      if (dir == '/2') {
+        return {
+          'items': [
+            folder('/2/data', 99999999),
+            folder('/2/Trash', 0)..['status']['icon'] = 'DIRECTORY_TRASH',
+          ],
+        };
+      }
+      expect(query['filterHiddenFiles'], 'false');
+      if (dir == '/2/Trash') {
+        return {
+          'items': [file('/2/Trash/b', 1024)],
+        };
+      }
+      if (denied) throw Problem('Unavailable');
+      if (query['next'] == null) {
+        return {
+          'items': [file('/2/data/a', 1024)],
+          'next': '2',
+        };
+      }
+      return {
+        'items': [file('/2/data/.hidden', 1024)],
+      };
+    }
+    return super.request(path, project: project, query: query, body: body);
+  }
+}
+
+class _Batch extends _StaleDrive {
+  final visited = <(String?, String)>[];
+  @override
+  Future<Json> request(
+    String path, {
+    String? project,
+    Json? body,
+    Map<String, String> query = const {},
+  }) async {
+    if (path == 'files/collections/browse' && project != 'nlp') {
+      return {
+        'items': [
+          {
+            'id': '3',
+            'specification': {'title': 'Other'},
+          },
+        ],
+      };
+    }
+    if (path == 'files/browse') {
+      final dir = query['path']!;
+      visited.add((project, dir));
+      if (dir == '/3' && blocked != null) return blocked!.future;
+      if (dir == '/3' || dir == '/4' || dir == '/5') {
+        return {
+          'items': [file('$dir/example', project == 'nlp' ? 1024 : 8192)],
+        };
+      }
+    }
+    return super.request(path, project: project, query: query, body: body);
   }
 }
 
@@ -257,6 +375,310 @@ void main() {
     return api;
   }
 
+  Future<void> sizeAction(WidgetTester t, String name, String action) async {
+    final button = find.descendant(
+      of: find.widgetWithText(ListTile, name),
+      matching: find.byTooltip('Actions'),
+    );
+    await t.ensureVisible(button);
+    await t.tap(button);
+    await t.pumpAndSettle();
+    await t.ensureVisible(find.text(action));
+    await t.tap(find.text(action));
+    await t.pumpAndSettle();
+    if (action == 'Rescan size') {
+      await t.tap(find.text('Confirm'));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 500));
+      if (find.text('Cancel scan').evaluate().isEmpty) await t.pumpAndSettle();
+    }
+  }
+
+  Future<void> batch(WidgetTester t, {bool all = false}) async {
+    await t.tap(find.byTooltip('File tools'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Rescan drive sizes'));
+    await t.pumpAndSettle();
+    if (all) {
+      await t.tap(find.textContaining('All connected workspaces'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Include member drives'));
+    }
+    await t.tap(find.text('Start scan'));
+    await t.pumpAndSettle();
+  }
+
+  testWidgets(
+    'Workspace batch keeps good drives after an inaccessible subtree',
+    (t) async {
+      final api = _Batch()..denied = true;
+      await open(t, api);
+      await batch(t);
+      expect(api.visited.map((e) => e.$1).toSet(), {'nlp'});
+      expect(api.visited, contains(('nlp', '/5')));
+      expect(find.text('Scan incomplete'), findsOneWidget);
+      expect(find.textContaining('4 completed'), findsOneWidget);
+      await t.tap(find.text('Issues (1)'));
+      await t.pumpAndSettle();
+      expect(find.textContaining('Zeta · Could not read'), findsOneWidget);
+      expect(api.writes, isEmpty);
+    },
+  );
+
+  testWidgets(
+    'All workspaces includes personal, isolates identical paths and excludes member drives',
+    (t) async {
+      final api = _Batch();
+      await open(t, api);
+      await batch(t, all: true);
+      expect(api.visited.map((e) => e.$1).toSet(), {null, 'nlp', 'vision'});
+      expect(api.visited.any((e) => e.$2 == '/4' || e.$2 == '/5'), isFalse);
+      expect(find.text('Scan complete'), findsOneWidget);
+      expect(find.textContaining('5 completed'), findsOneWidget);
+      expect(find.textContaining('1 KiB total · Scanned'), findsOneWidget);
+      await t.tap(find.byTooltip('Dismiss scan result'));
+      await t.pumpAndSettle();
+      expect(find.text('Scan complete'), findsNothing);
+      expect(api.writes, isEmpty);
+    },
+  );
+
+  testWidgets(
+    'Switching projects keeps a scan attached to its original workspace',
+    (t) async {
+      final api = _Batch()..blocked = Completer<Json>();
+      await open(t, api);
+      final dynamic home = t.state(find.byType(Home));
+      await sizeAction(t, 'Archive', 'Rescan size');
+      home.goSpace('vision', 'Medical imaging', 1);
+      await t.pump();
+      api.blocked!.complete({
+        'items': [api.file('/3/example', 9216)],
+      });
+      await t.pumpAndSettle();
+      expect(find.text('Scan complete'), findsOneWidget);
+      expect(home.viewMemory.drives.estimates['/3'], isNull);
+      home.goSpace('nlp', 'Lab', 5);
+      await t.pumpAndSettle();
+      expect(find.textContaining('9 KiB total · Scanned'), findsOneWidget);
+      expect(api.visited, [('nlp', '/3')]);
+    },
+  );
+
+  testWidgets(
+    'Closing the session prevents reading children or publishing late results',
+    (t) async {
+      final api = _Batch()..blocked = Completer<Json>();
+      await open(t, api);
+      final dynamic home = t.state(find.byType(Home));
+      final dynamic store = home.viewMemory.drives.estimates;
+      await sizeAction(t, 'Archive', 'Rescan size');
+      await t.pumpWidget(const SizedBox());
+      api.blocked!.complete({
+        'items': [api.folder('/3/data')],
+      });
+      await t.pumpAndSettle();
+      expect(api.visited, [('nlp', '/3')]);
+      expect(store['/3'], isNull);
+    },
+  );
+  testWidgets('Cancel on Jobs discards late scan after returning to Drives', (
+    t,
+  ) async {
+    final api = _Batch()..blocked = Completer<Json>();
+    await open(t, api);
+    final dynamic home = t.state(find.byType(Home));
+    await sizeAction(t, 'Archive', 'Rescan size');
+    home.navigate(1);
+    await t.pump(const Duration(seconds: 1));
+    await t.tap(find.text('Cancel scan'));
+    await t.pumpAndSettle();
+    api.blocked!.complete({
+      'items': [api.folder('/3/data')],
+    });
+    await t.pumpAndSettle();
+    expect(find.text('Scan cancelled'), findsOneWidget);
+    expect(api.visited, [('nlp', '/3')]);
+    home.navigate(5);
+    await t.pumpAndSettle();
+    expect(find.textContaining('total · Scanned'), findsNothing);
+  });
+  testWidgets(
+    'Drive rescan replaces stale directory totals across refresh and navigation',
+    (t) async {
+      final api = _StaleDrive();
+      await open(t, api);
+      final dynamic home = t.state(find.byType(Home));
+      await sizeAction(t, 'Zeta', 'Rescan size');
+      expect(api.reads, ['/2', '/2/Trash', '/2/data', '/2/data']);
+      await sizeAction(t, 'Zeta', 'Drive size');
+      expect(find.text('In Trash'), findsOneWidget);
+      expect(find.text('1 KiB'), findsOneWidget);
+      expect(find.text('4 KiB'), findsOneWidget);
+      expect(find.textContaining('3072 bytes'), findsOneWidget);
+      await t.tap(find.text('Close'));
+      await t.pumpAndSettle();
+      home.refreshWorkspace();
+      await t.pumpAndSettle();
+      expect(home.drivePanel.refreshIfIdle(), isTrue);
+      await t.pumpAndSettle();
+      expect(api.reads, hasLength(4));
+      expect(find.textContaining('3 KiB total · Scanned'), findsOneWidget);
+      await t.tap(find.text('Zeta'));
+      await t.pumpAndSettle();
+      expect(find.textContaining('2 KiB total · Scanned'), findsOneWidget);
+      await t.tap(find.text('All drives'));
+      await t.pumpAndSettle();
+      home.navigate(1);
+      await t.pumpAndSettle();
+      home.navigate(5);
+      await t.pumpAndSettle();
+      expect(find.textContaining('3 KiB total · Scanned'), findsOneWidget);
+      api.denied = true;
+      await sizeAction(t, 'Zeta', 'Rescan size');
+      expect(find.textContaining('Scan incomplete'), findsOneWidget);
+      expect(find.textContaining('3 KiB total · Scanned'), findsOneWidget);
+      await sizeAction(t, 'Zeta', 'Use UCloud size');
+      expect(find.text('4 KiB total'), findsOneWidget);
+      expect(api.writes, isEmpty);
+      await t.pumpWidget(const SizedBox());
+    },
+  );
+  testWidgets(
+    'Refresh respects the scan timestamp instead of modification or fetch time',
+    (t) async {
+      final api = _StaleDrive();
+      await open(t, api);
+      final dynamic home = t.state(find.byType(Home));
+      await sizeAction(t, 'Zeta', 'Rescan size');
+      home.refreshWorkspace();
+      await t.pumpAndSettle();
+      expect(find.textContaining('3 KiB total · Scanned'), findsOneWidget);
+      api.scanTime = DateTime.now().millisecondsSinceEpoch;
+      home.refreshWorkspace();
+      await t.pumpAndSettle();
+      expect(find.textContaining('5 KiB total · UCloud scan'), findsOneWidget);
+      api.scanTime = 1;
+      home.refreshWorkspace();
+      await t.pumpAndSettle();
+      expect(find.textContaining('5 KiB total · UCloud scan'), findsOneWidget);
+      await t.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets('Drive comparison reads accounting again on each open', (
+    t,
+  ) async {
+    final api = _StaleDrive();
+    await open(t, api);
+    final before = api.quotas;
+    for (int i = 1; i <= 2; i++) {
+      await t.tap(find.byTooltip('File tools'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Compare drive sizes'));
+      await t.pumpAndSettle();
+      expect(api.quotas, before + i);
+      await t.tap(find.text('Close'));
+      await t.pumpAndSettle();
+    }
+    expect(api.reads, isEmpty);
+    await t.pumpWidget(const SizedBox());
+  });
+  testWidgets('10,000 files show a read-only preview before global sorting', (
+    t,
+  ) async {
+    final api = _PagedDrive();
+    await open(t, api);
+    await t.tap(find.text('Beta'));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 300));
+    expect(
+      find.text('Loading more files · Preview before sorting'),
+      findsOneWidget,
+    );
+    final dynamic home = t.state(find.byType(Home));
+    expect(home.drivePanel.previewRows, hasLength(50));
+    api.resume.complete();
+    await t.pumpAndSettle();
+    expect(home.drivePanel.listed, hasLength(10000));
+    expect(home.drivePanel.previewRows, isEmpty);
+    expect(home.drivePanel.listed.first['id'], '/1/item-1');
+    expect(api.writes, isEmpty);
+  });
+
+  testWidgets(
+    'Folder drop counts nested data, skips hidden files and waits for review',
+    (t) async {
+      final api = _Roots();
+      await open(t, api);
+      await t.tap(find.text('Beta'));
+      await t.pumpAndSettle();
+      final drop = t.widget<DropTarget>(find.byType(DropTarget).last);
+      final temp = Directory.systemTemp.createTempSync('upload-test-');
+      addTearDown(() => temp.deleteSync(recursive: true));
+      final folder = Directory('${temp.path}/dataset')..createSync();
+      Directory('${folder.path}/raw').createSync();
+      File('${folder.path}/raw/sample').writeAsBytesSync([1, 2, 3]);
+      File('${folder.path}/.ignored').writeAsBytesSync([4]);
+      await t.runAsync(() async {
+        drop.onDragDone!(
+          DropDoneDetails(
+            files: [DropItemDirectory(folder.path, [])],
+            localPosition: Offset.zero,
+            globalPosition: Offset.zero,
+          ),
+        );
+      });
+      for (
+        var i = 0;
+        i < 50 && find.textContaining('3 entries').evaluate().isEmpty;
+        i++
+      ) {
+        await t.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+        await t.pumpAndSettle();
+      }
+      expect(find.textContaining('3 entries · 3 B to upload'), findsOneWidget);
+      expect(
+        find.textContaining('1 hidden entries or links skipped'),
+        findsOneWidget,
+      );
+      expect(api.writes, isEmpty);
+      await t.tap(find.text('Cancel').last);
+      await t.pumpAndSettle();
+      expect(api.writes, isEmpty);
+    },
+  );
+
+  testWidgets(
+    'Archive choices show all output names and cancel back to the same folder',
+    (t) async {
+      final api = await open(t);
+      await t.tap(
+        find.descendant(
+          of: find.widgetWithText(ListTile, 'archive'),
+          matching: find.byTooltip('Actions'),
+        ),
+      );
+      await t.pumpAndSettle();
+      final action = find.text('Compress folder');
+      await t.ensureVisible(action);
+      await t.pumpAndSettle();
+      await t.tap(action);
+      await t.pumpAndSettle();
+      for (final ext in ['.zip', '.tar.gz', '.tar.xz', '.7z']) {
+        expect(find.text('archive$ext'), findsOneWidget);
+      }
+      expect(find.textContaining('/1/archive'), findsOneWidget);
+      await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
+      expect(find.text('archive'), findsOneWidget);
+      expect(find.text('archive.zip'), findsNothing);
+      expect(api.reads, ['/1']);
+    },
+  );
+
   testWidgets(
     'Ctrl and Shift select a visible range and filtering removes hidden selections',
     (t) async {
@@ -363,6 +785,53 @@ void main() {
   for (final platform in TargetPlatform.values.where(
     (v) => v != TargetPlatform.fuchsia,
   )) {
+    testWidgets(
+      'Scan survives navigation to Jobs and completion updates Drives $platform',
+      (t) async {
+        final api = _Batch()..blocked = Completer<Json>();
+        await open(t, api);
+        final dynamic home = t.state(find.byType(Home));
+        await sizeAction(t, 'Archive', 'Rescan size');
+        home.navigate(1);
+        await t.pump();
+        await t.pump(const Duration(seconds: 1));
+        expect(find.text('Cancel scan'), findsOneWidget);
+        expect(find.textContaining('Scanning '), findsOneWidget);
+        api.blocked!.complete({
+          'items': [api.file('/3/example', 7168)],
+        });
+        await t.pumpAndSettle();
+        expect(find.text('Scan complete'), findsOneWidget);
+        expect(find.textContaining('1 file · 1 folder'), findsOneWidget);
+        home.navigate(5);
+        await t.pumpAndSettle();
+        expect(find.textContaining('7 KiB total · Scanned'), findsOneWidget);
+        expect(api.writes, isEmpty);
+      },
+      variant: TargetPlatformVariant.only(platform),
+    );
+    testWidgets(
+      'Size order uses the scan until switching back to UCloud $platform',
+      (t) async {
+        final api = _StaleDrive();
+        await open(t, api);
+        await sort(t, 'largest');
+        double y(String name) => t.getTopLeft(find.text(name)).dy;
+        expect(y('Zeta'), lessThan(y('Archive')));
+        await sizeAction(t, 'Zeta', 'Rescan size');
+        expect(y('Archive'), lessThan(y('Zeta')));
+        final dynamic home = t.state(find.byType(Home));
+        home.refreshWorkspace();
+        await t.pumpAndSettle();
+        expect(y('Archive'), lessThan(y('Zeta')));
+        await sizeAction(t, 'Zeta', 'Use UCloud size');
+        expect(y('Zeta'), lessThan(y('Archive')));
+        expect(api.writes, isEmpty);
+        await t.pumpWidget(const SizedBox());
+      },
+      variant: TargetPlatformVariant.only(platform),
+    );
+
     testWidgets(
       'Sort order survives relaunch separately by list, user and workspace $platform',
       (t) async {
@@ -606,6 +1075,28 @@ void main() {
       await t.pumpAndSettle();
       expect(api.filters.last, 'DONT_FILTER_COLLECTIONS');
       expect(find.text('Member Files: Alex'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Idle refresh keeps the calculated order without rescanning descendants',
+    (t) async {
+      final api = await open(t);
+      await sort(t, 'largest');
+      await t.tap(find.text('Calculate missing sizes (2)'));
+      await t.pumpAndSettle();
+      final dynamic home = t.state(find.byType(Home));
+      api.reads.clear();
+      expect(home.drivePanel.refreshIfIdle(), isTrue);
+      await t.pumpAndSettle();
+      expect(api.reads, ['/1']);
+      expect(find.text('3 KiB total'), findsOneWidget);
+      expect(
+        t.getTopLeft(find.text('archive')).dy,
+        lessThan(t.getTopLeft(find.text('big')).dy),
+      );
+      expect(find.text('Recalculate previous estimates'), findsOneWidget);
+      await t.pumpWidget(const SizedBox());
     },
   );
 

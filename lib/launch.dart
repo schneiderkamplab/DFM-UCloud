@@ -39,6 +39,8 @@ class _LaunchState extends State<Launch> with _DraftEditor<Launch> {
       extraTools || cloning || widget.proposal != null
       ? InterfaceDetail.expert
       : widget.detail;
+  late final delivery = _delivery(widget.api, widget.project, grant: false);
+  bool uncertain = false;
   bool sending = false, accepted = false;
   String? rejected;
   late int? guideStep = widget.guided ? 1 : null;
@@ -779,9 +781,19 @@ class _LaunchState extends State<Launch> with _DraftEditor<Launch> {
         'resources': attachments,
         'timeAllocation': {'hours': h, 'minutes': min, 'seconds': sec},
       };
+      final owner = widget.api.user;
+      Future<Json> dispatch(Json request) => delivery.send(
+        () => widget.api.bulk('jobs', widget.project, request),
+        valid: () =>
+            mounted &&
+            !widget.api.closed &&
+            widget.api.user == owner &&
+            allowed,
+        rejected: (e) => e is DuplicateJob || e is RejectedJob,
+      );
       Json result;
       try {
-        result = await widget.api.bulk('jobs', widget.project, item);
+        result = await dispatch(item);
       } on DuplicateJob {
         sending = false;
         if (!mounted) return;
@@ -804,10 +816,7 @@ class _LaunchState extends State<Launch> with _DraftEditor<Launch> {
         widget.proposal?.state = 'submitting';
         sending = true;
         setState(() => busy = true);
-        result = await widget.api.bulk('jobs', widget.project, {
-          ...item,
-          'allowDuplicateJob': true,
-        });
+        result = await dispatch({...item, 'allowDuplicateJob': true});
       }
       if (result['id'] is! String || (result['id'] as String).trim().isEmpty) {
         throw Problem('No job ID returned.');
@@ -816,6 +825,18 @@ class _LaunchState extends State<Launch> with _DraftEditor<Launch> {
       if (saved) await persist(null);
       if (mounted && widget.proposal == null) await receipt(result['id']);
       if (mounted) Navigator.pop(context, result['id']);
+    } on DeliveryBlocked catch (e) {
+      if (!mounted) return;
+      widget.proposal?.state = 'failed';
+      if (automatic) {
+        Navigator.pop(context);
+        return;
+      }
+      setState(() {
+        sending = false;
+        busy = false;
+        error = e.text;
+      });
     } on RejectedJob catch (e) {
       if (!mounted) return;
       widget.proposal?.state = 'failed';
@@ -835,6 +856,7 @@ class _LaunchState extends State<Launch> with _DraftEditor<Launch> {
           sending = false;
           widget.proposal?.state = 'outcome_unknown';
           invalid = true;
+          uncertain = true;
           error = '${message(e)} Check Jobs before retrying.';
           busy = false;
         });
@@ -1221,7 +1243,7 @@ class _LaunchState extends State<Launch> with _DraftEditor<Launch> {
                           'Draft not saved · $draftError',
                           warning: true,
                         ),
-                      if (error.contains('Check Jobs')) ...[
+                      if (uncertain) ...[
                         _SubmissionReceipt(
                           _Outcome.unknown,
                           '${widget.title} · $name',
@@ -1268,6 +1290,13 @@ class _LaunchState extends State<Launch> with _DraftEditor<Launch> {
                 key: ObjectKey(options),
                 child: _launchBody(
                   [
+                    _PendingDelivery(
+                      delivery,
+                      widget.api,
+                      widget.project,
+                      widget.title,
+                      grant: false,
+                    ),
                     if (draftError != null)
                       draftStatus(busy: busy, automatic: false),
                     if (!cloning && widget.proposal == null && !providerForm)

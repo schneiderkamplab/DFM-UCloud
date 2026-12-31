@@ -103,3 +103,119 @@ Future<void> _checkApplications(
     ),
   );
 }
+
+DeliveryJournal _delivery(Cloud api, String? project, {required bool grant}) {
+  final store = _EditorDraft(
+    api,
+    project,
+    grant ? 'delivery.application' : 'delivery.job',
+  );
+  return DeliveryJournal(
+    store.key,
+    () async => (await store.read())?['data'] as Json?,
+    store.write,
+  );
+}
+
+class _PendingDelivery extends StatefulWidget {
+  const _PendingDelivery(
+    this.journal,
+    this.api,
+    this.scope,
+    this.title, {
+    required this.grant,
+  });
+  final DeliveryJournal journal;
+  final Cloud api;
+  final String? scope;
+  final String title;
+  final bool grant;
+  @override
+  State<_PendingDelivery> createState() => _PendingDeliveryState();
+}
+
+class _PendingDeliveryState extends State<_PendingDelivery> {
+  late final marker = widget.journal.read();
+  bool checking = false, closed = false;
+  Future<void> inspect(String attempt) async {
+    setState(() => checking = true);
+    try {
+      final api = widget.api;
+      final items = widget.grant
+          ? await _sentApplications(api, widget.scope)
+          : rows(
+              (await api.request(
+                'jobs/browse',
+                project: widget.scope,
+                query: {'itemsPerPage': '25'},
+              ))['items'],
+            );
+      if (!mounted || api.closed) return;
+      final done = await showDialog<bool>(
+        context: context,
+        builder: (c) => AlertDialog(
+          title: Text('Previous submission · ${widget.title}'),
+          scrollable: true,
+          content: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Sent for processing ${DateTime.parse(attempt).toLocal()}. No confirmation arrived. A delayed result can still appear.',
+              ),
+              for (final item in items)
+                ListTile(
+                  title: Text(
+                    '#${item["id"]} · ${widget.grant ? (item["status"]?["overallState"] ?? "Application") : jobName(item)}',
+                  ),
+                ),
+              if (items.isEmpty) const Text('No results yet.'),
+              const Text(
+                'Clearing the reminder sends nothing. Check for duplicates before submitting again.',
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(c),
+              child: const Text('Keep reminder'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(c, true),
+              child: const Text('Reviewed · Clear reminder'),
+            ),
+          ],
+        ),
+      );
+      if (done == true && mounted && !api.closed) {
+        await widget.journal.acknowledge(attempt);
+        closed = true;
+      }
+    } catch (e) {
+      if (mounted) notice(context, message(e));
+    } finally {
+      if (mounted) setState(() => checking = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<Json?>(
+    future: marker,
+    builder: (c, s) {
+      if (closed || s.data == null) return const SizedBox.shrink();
+      return Card(
+        child: ListTile(
+          title: Text(
+            widget.grant
+                ? 'Previous application unconfirmed'
+                : 'Previous job unconfirmed',
+          ),
+          subtitle: Text(widget.title),
+          trailing: TextButton(
+            onPressed: checking ? null : () => inspect(s.data!['attempt']),
+            child: const Text('Check results'),
+          ),
+        ),
+      );
+    },
+  );
+}

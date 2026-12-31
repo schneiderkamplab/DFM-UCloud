@@ -27,8 +27,8 @@ _AREAS = {
     "D09": "sync_monitor drive_services",
     "D10": "trash_selection",
     "J01": "catalog",
-    "J02": "private_apps",
-    "J03": "catalog_management",
+    "J02": "private_apps catalog_management",
+    "J03": "catalog",  # registryHelp and images live in the shared catalog
     "J04": "machine_picker",
     "J05": "job_components job_inputs",
     "J06": "advanced_settings launch_presets",
@@ -106,6 +106,21 @@ def _main(paths):
         "remote_desktop",
         "ssh/native_session",
         "stack_progress",
+        "home_navigation",
+        "home_layout",
+        "home_data",
+        "home_jobs",
+        "home_sharing",
+        "sharing_controller",
+        "live_refresh_controller",
+        "workspace_directory",
+        "active_jobs_controller",
+        "job_search",
+        "workspace_controller",
+        "workspace_loader",
+        "delivery_journal",
+        "transcript_store",
+        "sample_window",
     ):
         if name in stats:
             hit, count = stats[name]

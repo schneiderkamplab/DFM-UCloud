@@ -6,6 +6,7 @@ extension _PrivateApps on _HomeState {
     String? name,
     String? version,
     int group = 0,
+    bool manage = false,
   }) async {
     final scope = project, account = api;
     final custom = name?.startsWith('custom-') == true;
@@ -98,6 +99,7 @@ invocation: |-
             group,
             metadata,
             account,
+            manage,
           ),
         ),
       );
@@ -114,7 +116,7 @@ class _PrivateEditor extends StatefulWidget {
   final String initial;
   final List<Json> choices;
   final int group;
-  final bool canPublish;
+  final bool canPublish, manage;
   final Json? original;
   final Cloud account;
   const _PrivateEditor(
@@ -126,6 +128,7 @@ class _PrivateEditor extends StatefulWidget {
     this.group,
     this.original,
     this.account,
+    this.manage,
   );
   @override
   State<_PrivateEditor> createState() => _PrivateEditorState();
@@ -291,6 +294,7 @@ class _PrivateEditorState extends State<_PrivateEditor> {
                     },
             ),
             ExpansionTile(
+              initiallyExpanded: widget.manage,
               title: const Text('Placement and version'),
               children: [
                 for (final item in {

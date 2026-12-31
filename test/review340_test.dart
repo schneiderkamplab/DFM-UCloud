@@ -59,6 +59,8 @@ void main() {
               ? Brightness.dark
               : Brightness.light;
           addTearDown(t.platformDispatcher.clearPlatformBrightnessTestValue);
+          addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
+          addTearDown(() => t.binding.setSurfaceSize(null));
           final k = GlobalKey();
           final api = Preview();
           await t.pumpWidget(
@@ -98,6 +100,15 @@ void main() {
             }
           }
 
+          await capture('dashboard');
+          for (final page in {
+            0: 'overview',
+            2: 'project',
+            4: 'resources',
+          }.entries) {
+            h.goSpace('vision', 'Imaging', page.key);
+            await capture(page.value);
+          }
           h.goSpace('vision', 'Imaging', 1);
           await capture('jobs');
           if (w == 375) {
@@ -109,8 +120,6 @@ void main() {
           h.navigate(5);
           await capture('drives');
           await t.pumpWidget(const SizedBox.shrink());
-          t.platformDispatcher.clearTextScaleFactorTestValue();
-          await t.binding.setSurfaceSize(null);
         },
         variant: TargetPlatformVariant.only(
           w == 1180 ? TargetPlatform.macOS : TargetPlatform.android,

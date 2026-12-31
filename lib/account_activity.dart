@@ -297,32 +297,6 @@ extension _AccountActivity on _HomeState {
 
 // Serialize both alert and activity feeds. Never persist output or action permissions.
 final _taskWrites = Expando<Future<void>>();
-Json? taskReference(Json task, String user) {
-  final id = task['taskId'], time = task['modifiedAt'], status = task['status'];
-  if (id is! int ||
-      time is! int ||
-      task['createdBy'] != user ||
-      status is! Json) {
-    return null;
-  }
-  final state = status['state'];
-  if (!const {
-    'IN_QUEUE',
-    'RUNNING',
-    'SUSPENDED',
-    'CANCELLED',
-    'SUCCESS',
-    'FAILURE',
-  }.contains(state)) {
-    return null;
-  }
-  return {
-    'taskId': id,
-    'modifiedAt': time,
-    'status': {'state': state},
-  };
-}
-
 Future<List<Json>> recentTasks(Cloud api, String? project) async {
   await _taskWrites[api];
   try {

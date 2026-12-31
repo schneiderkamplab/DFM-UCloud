@@ -8,6 +8,15 @@ import 'package:ucloud_app/cloud.dart';
 
 class WorkspaceFixture extends Preview {
   @override
+  Future<List<Json>> workspaceProjects() async => [
+    ...await super.workspaceProjects(),
+    {
+      'id': 'b',
+      'specification': {'title': 'Other'},
+    },
+  ];
+
+  @override
   Future<List<Json>> userSessions() async => [
     {
       'userAgent': 'Fixture tablet',

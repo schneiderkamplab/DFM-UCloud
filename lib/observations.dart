@@ -1,3 +1,4 @@
+import 'sample_window.dart';
 import 'allocation.dart';
 import 'cloud.dart';
 import 'telemetry_series.dart';
@@ -6,17 +7,14 @@ import 'telemetry_series.dart';
 class Observations {
   static final _cache = Expando<Observations>();
   static Observations of(Cloud api) => _cache[api] ??= Observations();
-  final _ranks = <(String?, String, int), List<Series>>{};
+  final _ranks = <(String?, String, int), SampleWindow>{};
   final _balances =
       <(String?, String, String, String), List<(DateTime, num, num)>>{};
   void capture(String? project, String job, int rank, List<Series> samples) {
     if (samples.isEmpty) return;
     final key = (project, job, rank);
-    final history = _ranks.remove(key) ?? [];
-    final last = history.lastOrNull?.first ?? -1;
-    history.addAll(samples.where((v) => v.first > last));
-    history.removeWhere((s) => s.first < history.last.first - 3600000);
-    if (history.length > 4000) history.removeRange(0, history.length - 4000);
+    final history = _ranks.remove(key) ?? SampleWindow(4000, 3600000);
+    history.appendNew(samples);
     _ranks[key] = history;
     if (_ranks.length > 16) _ranks.remove(_ranks.keys.first);
   }

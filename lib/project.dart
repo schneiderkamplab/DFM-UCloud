@@ -4,7 +4,7 @@ extension _ProjectTools on _HomeState {
   Future<void> afterDeparture(String scope) async {
     final account = api;
     generation++;
-    revoke();
+    sharing.revoke();
     if (account is PlatformCloud) {
       account.remove(scope);
       if (account.connected.isEmpty) {
@@ -16,14 +16,11 @@ extension _ProjectTools on _HomeState {
     final label = next == null
         ? 'My workspace'
         : account.tokenProjects!.first['specification']['title'] as String;
-    board.spaces.remove(scope);
-    board.expanded.removeWhere((key) => key.$1 == scope);
-    if (board.selection?.id == scope) board.scope = null;
     board.checked = null;
-    if (fileClipboard.project == scope) fileClipboard.paths.clear();
-    projects = projects.where((p) => p['id'] != scope).toList();
-    goSpace(next, label, 0);
-    _views.remove(scope);
+    // Switch while navigation still knows the departing scope. Replacing the
+    // directory first would save its filters into the fallback workspace.
+    selectWorkspace(next, label, WorkspacePage.overview);
+    acceptDirectory(projects.where((p) => p['id'] != scope).toList());
     if (account is PlatformCloud && account.remembered) {
       try {
         await account.saveTokens();

@@ -10,25 +10,12 @@ extension _GroupManagement on _HomeState {
     bool valid() => mounted && source == api && !api.closed && scope == project;
     final label = category ? 'category' : 'group';
     if (group != null && group['owner']?['createdBy'] != api.user) return;
-    final name = await _input(
-      context,
-      'Application $label',
-      'Title',
-      initial: group?['specification']?['title'] ?? '',
-    );
-    if (name == null || name.trim().isEmpty || !mounted || !valid()) return;
-    final description = await _input(
-      context,
-      name,
-      'Description',
-      lines: 4,
-      allowEmpty: true,
-      initial: group?['specification']?['description'] ?? '',
-    );
-    if (description == null || !valid()) return;
+    var name = group?['specification']?['title'] as String? ?? '';
+    var description = group?['specification']?['description'] as String? ?? '';
+    final form = GlobalKey<FormState>();
     final ok = await reviewed(
       '${group == null ? "Create" : "Update"} $label',
-      _describe([name, description]),
+      'Application $label',
       () async {
         await _requirePrivateApps(source, scope);
         if (!valid()) throw Problem('Workspace changed.');
@@ -66,6 +53,30 @@ extension _GroupManagement on _HomeState {
                 },
         );
       },
+      check: () => form.currentState?.validate() == true,
+      options: Form(
+        key: form,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextFormField(
+              autofocus: true,
+              initialValue: name,
+              decoration: const InputDecoration(labelText: 'Title'),
+              onChanged: (v) => name = v.trim(),
+              validator: (v) =>
+                  v == null || v.trim().isEmpty ? 'Enter a title.' : null,
+            ),
+            TextFormField(
+              initialValue: description,
+              decoration: const InputDecoration(labelText: 'Description'),
+              minLines: 2,
+              maxLines: 4,
+              onChanged: (v) => description = v,
+            ),
+          ],
+        ),
+      ),
     );
     if (ok && valid()) reload();
   }

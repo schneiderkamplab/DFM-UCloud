@@ -147,13 +147,13 @@ void main() {
       await t.pumpAndSettle();
       final first = find.textContaining('Work item ').first;
       final pos = t.getTopLeft(first);
-      final cache = home.jobCache.rows;
+      final cache = home.activeJobs.rows;
       home.updateHome(() {
-        home.selectedJob = '45';
+        home.activeJobs.select(home.project, '45');
       });
       await t.pumpAndSettle();
       expect(t.getTopLeft(first), pos);
-      expect(identical(cache, home.jobCache.rows), isTrue);
+      expect(identical(cache, home.activeJobs.rows), isTrue);
       expect(state.position.pixels, 5000);
       await t.pumpWidget(const SizedBox());
     },

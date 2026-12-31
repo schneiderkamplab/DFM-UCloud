@@ -1,5 +1,155 @@
 # UCloud app roadmap
 
+## 3.5.0 · Local implementation and acceptance plan
+
+All five clients use the shared Flutter implementation. Fixture verification only. The 3.5.0 release includes background rescans for a drive, project or all connected workspaces. Extract typed refresh, scope, navigation, presentation and submission recovery out of the home widget. Preserve existing workspace preferences and account isolation.
+
+### How to read the priorities
+
+P1 addresses misleading state, loss of work or substantial repeated cost. P2 addresses repeated friction and maintenance risk. P3 needs measurements or less frequent workflows. Estimates are engineering days for one developer familiar with the code, including fixture tests. Shared work overlaps. Native device validation, release processes and backend changes are excluded. Observed results come from synthetic Flutter runs on macOS. Design judgments and risks inferred from code are identified separately.
+
+| Rank | Change | Impact | Days | Evidence |
+|---|---|---|---|---|
+| P1.1 | Reconcile workspace access on every successful directory update | Very high | 2–4 | Reproduced |
+| P1.2 | Distinguish stale, unavailable and genuinely empty results | Very high | 3–5 | Reproduced |
+| P1.3 | Preserve calculated folder sizes and scroll position | High | 2–4 | Reproduced |
+| P1.4 | Recover uncertain job and grant submissions after a restart | Very high | 4–7 | Code risk |
+| P1.5 | Bound refresh work for new jobs in large accounts | High | 3–5 | Measured |
+| P2.1 | Repair small touch targets and narrow-screen control density | High | 1–3 | Measured and visual |
+| P2.2 | Make location and workspace selection consistent | High | 3–5 | Visual |
+| P2.3 | Separate opening a job from expanding it and acting on it | Medium–high | 2–3 | Visual |
+| P2.4 | Separate live refresh from alert preferences and delivery | High | 2–3 | Code risk |
+| P2.5 | Give refresh and navigation one owner each | High | 5–9 staged | Code structure |
+| P2.6 | Show large folders progressively and defer metadata work | High for large drives | 4–7 | Code risk |
+| P2.7 | Make multi-step edits reversible | Medium | 1–2 for catalog | Fixture journey |
+| P2.8 | Test the full user journey and native boundaries | High | 3–6 initial | Coverage review |
+| P2.9 | Make SSH and tmux exit messages match the session | Medium | 1–2 | Code path |
+| P3.1 | Bound Assistant history work and clarify restored context | Medium | 3–5 | Code risk |
+| P3.2 | Profile heavy telemetry before optimizing it | Medium | 1–2 profiling | Code risk |
+
+### Local implementation record · 3.5.0+36
+
+The detailed findings below describe the **3.4.0 baseline**. The project keeps [the original review](wiki/review-340.md), [the current Dart file map](wiki/architecture.md) and [fixture results and gaps](wiki/testing.md) separately. Each row has an implementation in shared Flutter code. Native acceptance remains separate from the host suite.
+
+| Item | Change in this build | What to check in review |
+|---|---|---|
+| P1.1 | One directory reconciliation path in home_data.dart prunes stale selections, clipboard paths and navigation. It redirects a removed workspace and keeps failed lookups distinct. | Switch during delayed reads. Compare unavailability with removal. |
+| P1.2 | WorkspaceController and WorkspaceLoader track typed feed failures and last successful times. Temporary single-workspace failures can show up to 20 past job, queue or allocation labels. | Expand read-only details and retry. Cross-workspace summaries use their own partial-result indicators. |
+| P1.3 | Drives keeps quick estimates through idle polls. Manual scans retain every folder until a newer measurement, including across restart. See [scan scope and progress](wiki/dashboard.md#folder-sizes). | Recalculate after remote edits. Scroll restoration uses a pixel offset and cannot follow a row if it moves. |
+| P1.4 | DeliveryJournal saves an attempt marker before dispatch and blocks duplicate job or grant sends until resolved. A fresh editor can show recent results and request explicit acknowledgement. | An ambiguous send requires user review. The client cannot prove acceptance after a lost response. |
+| P1.5 | DashboardSnapshot checks known IDs first, defers repeated discovery for ten seconds and avoids IP reads for unchanged active sets. | Initial discovery remains linear. See scale_341_test.dart. |
+| P2.1 | Resources uses a collapsible filter summary and accessible provider choices. Jobs compacts search and filtering. List tiles inherit the platform font. | Check large type, narrow layouts and visibility of the first job. |
+| P2.2 | Desktop uses a single workspace selector for the active view. Appearance has an optional narrow-screen Drives shortcut when space permits. | Check return navigation with multiple projects and text enlargement. |
+| P2.3 | Job bodies open details. Connection buttons and disclosure have distinct targets. Management controls on Overview can be pinned in Appearance. | Check compact, expanded and read-only views. |
+| P2.4 | Stream events reach refresh independently of alert settings. OS delivery needs a successful settings read and retries preferences on the next batch without replaying past alerts. | Fail preferences and recover while the stream stays connected. |
+| P2.5 | Extracted request coordination and reads into libraries and Home adapters into five named parts. | Numeric route adapters and extension coupling remain. See the architecture map. |
+| P2.6 | A folder offers a read-only preview of up to 50 entries while pages load. Name-sorted drive metadata begins with 12 roots, then follows demand. | Ordering by metadata still needs all relevant values. Check navigation during pagination. |
+| P2.7 | A single editable catalog form retains title and description through validation. Existing versions have a management entry point. | Correct invalid fields before review and cancel without writing. |
+| P2.8 | Added recovery, alert, pagination, scale and telemetry fixtures to the existing journeys. Enforced tap targets without the old provider exception. | Font-pinned screenshots, geometry assertions and native fixture checks supplement coverage. Device acceptance is pending. |
+| P2.9 | Disconnect wording follows plain SSH, tmux and integrated tmux. | Check the selected session and the effect on foreground programs. |
+| P3.1 | TranscriptStore writes changed records before committing the history index. Previous excerpts are selectable and truncation is identified. | Check migration, reopening and clearing. Restoration still reads all retained threads. |
+| P3.2 | Bounded sample windows, incremental observation processing and batched log redraws reduce repeated work. | Validate peak retention and collect frame timings on physical devices before drawing conclusions about rendering. |
+
+### P1 · Correctness and continuity
+
+#### 1 · A workspace can disappear from the directory and remain selected
+
+Open single-project Jobs in Language lab in the [research fixture](test/research_fixture.dart). Remove its project from the next successful directory result while the activity endpoint still returns its previous data. Advance the clock two minutes. The project was absent from the directory but still selected with one running job. This demonstrates stale client state. The fixture establishes nothing about server permissions.
+
+[Normal load](lib/home_data.dart) replaces the project list. [Project events](lib/workspace_refresh.dart) and the [dashboard](lib/dashboard.dart) have separate reconciliation logic. Drives polling refreshes only the listing.
+
+Use one validated directory result for all three paths. Invalidate affected responses and actions, preserve unsent edits separately, explain the change once and offer a workspace picker. A directory timeout should show uncertainty and allow retry. Never infer revocation from a failed read. Test periodic, manual, resumed and event updates, a delayed response for the old workspace, the personal workspace and accounts with access to one project only.
+
+#### 2 · An outage looks too much like losing all the jobs
+
+Start with one running job and one queued job. Fail both browse calls on a timed refresh. Both collections become empty. Errors are present, but the prior useful view disappears. [Workspace loading](lib/home_data.dart) clears specific lists on failure and updates a shared timestamp on full completion. A partial success can leave that timestamp unchanged. [Dashboard snapshots](lib/workspace_snapshot.dart) separately track problems.
+
+Represent each feed with data, last success, latest attempt and a typed failure. Show “Last checked 10:34 · Jobs unavailable · Retry” beside affected results. Retain clearly marked read-only rows on transient errors only. Clear them on sign-out, lost access or scope change. Show zero only for a successful empty response. Test independent Jobs, Queue, IP and wallet failures, recovery, partial successes and navigation during retry.
+
+#### 3 · Background refresh undoes a size calculation
+
+Sort by largest, calculate missing sizes, then wait two minutes without interacting. In the [size fixture](test/drive_sizes_test.dart), archive was 3 KiB ahead of big at 2 KiB. After only the parent was read again, the total disappeared, unknown sizes increased from one to two and archive moved below big. Remembering the sort preference alone does not preserve the view.
+
+[Idle refresh](lib/drives.dart) clears [calculated sizes](lib/drives.dart). Keep recent estimates by account, workspace, drive, path and hidden-file policy. Prefer fresh provider totals. Invalidate changed ancestors on mutations and offer explicit recalculation for uncertain totals. Parent timestamps alone cannot establish recursive freshness. Verify stable row anchors across polls, hidden-file changes, moves, removals and partial scans. Avoid implicit recursive rescans.
+
+#### 4 · An uncertain submission needs to survive closing the editor
+
+[Grant receipt handling](lib/grant_application.dart) warns about missing acknowledgement in memory. [Job recovery](lib/launch.dart) depends on the words “Check Jobs” and an explicit save to preserve the unconfirmed flag. A lost response followed by closing the app could lead to a duplicate attempt. No duplicate was observed.
+
+Record a minimal pending action before dispatch, scoped to account and workspace. Reconcile with returned IDs and sent applications or jobs. Keep ambiguous matches visible, offer a review link and require a fresh decision before another attempt. Do not retry writes automatically. Reopen after a simulated lost response and verify one outgoing attempt, including for Assistant-initiated submissions. Test a definite rejection separately.
+
+#### 5 · A single notification can trigger 50 reads
+
+The 18-workspace fixture made 73 initial data calls plus a directory lookup. On the dashboard a known job cost three calls. An unknown ID cost 50, including 36 job-list reads and 14 address reads. In single-workspace Jobs a known job in a different workspace also triggered three reads. These are counts of fixture API calls, not production timings. [Batching](lib/workspace_refresh.dart) already handles bursts. [Snapshot patching](lib/workspace_snapshot.dart) broadens the search for unknown IDs.
+
+Use a validated job-to-workspace index. If a scope cannot be resolved, coalesce discovery scans, prioritize visible spaces and delay IP reads until the running set changes or a connection needs them. Preserve eventual discovery and the manual refresh option. Measure requests and peak concurrency for 1, 18 and 100 workspaces. Repeated unknown events should share a scan. A confirmed unrelated event should cost zero on a single-workspace view. The new fixture verifies actual job placement even when the event hint names the wrong project.
+
+### P2 · Interaction and maintainability
+
+#### 1 · Let the content lead on small screens
+
+The Android semantics check at 375 × 800 measured the [All providers control](lib/allocations.dart) at 144 × 44 logical pixels. Raise the interactive height to at least 48. At 320 × 640 and 160% type the first job begins around y=340, both the search hint and Filters label truncate, and Resources shows no allocation card before scrolling. The grant tab is partially visible.
+
+Keep the selected workspace and primary action visible. Combine search and filters into a compact row with an accessible label and active count. Collapse unchanged sorting and grouping into one summary. Move the role explanation next to Apply and keep it discoverable. Verify one meaningful record on the first screen at large type wherever possible, no clipped controls, full accessible names and keyboard traversal. Preserve readable type and adequate hit areas.
+
+#### 2 · Keep workspace scope visible without repeating it
+
+At 1180 pixels the Overview repeats the workspace in the sidebar, title area and content strip. On mobile Jobs has a prominent switcher while other pages use a smaller header. On Drives the bottom selection says More, and two nearby overflow buttons belong to different sets of actions. Dashboard, Overview and Jobs can each answer “what is running?” for different scopes.
+
+Keep the fixed [desktop Access and Settings entries](lib/home_layout.dart). Use one persistent scope control, distinctly labeled “All workspaces” or the project name. Use “Workspace overview” in navigation. Offer a pinned mobile destination such as Drives, with the current destination named when reached via More. Label overflow menus “More sections” and “File actions”. Verify switching between same-named projects and returning via Back restores filters, tab and scroll location without silently changing the project for a new job.
+
+#### 3 · Give every job row a predictable primary action
+
+The [Jobs screen](lib/jobs.dart) shows a right arrow next to the name and a down arrow at the right. Expert Overview gives the sample running job six actions including Details, SSH, Web and Addresses. The compact Beginner layout already does a good job of exposing connection actions.
+
+Make the row body open Details, retain explicit SSH and Web buttons, and give the disclosure a single named purpose. Move Clone, Adjust time and other secondary actions to a consistent menu or expanded row. Preserve one-step access for frequent expert actions via keyboard or optional pinning. Test row activation, selection mode, tab order and connection settings separately, including queued jobs and jobs with no interface.
+
+#### 4 · Decouple live invalidation from OS notifications
+
+[Alerts.start](lib/alerts.dart) fetches email preferences before connecting when delivery is enabled, then again for batches with notifications. An exception in preference lookup or delivery can end a healthy update stream. Polling provides recovery but increases time to visibility.
+
+Keep one event listener. Forward invalidations independently and gate notification delivery on confirmed preferences. Retry preference failures independently without replaying alerts. Test failing settings, failed display, duplicate IDs, pause, sign-out and manual mode. A job card should update even when an alert cannot be delivered.
+
+#### 5 · Move coordination out of the home widget in stages
+
+There are 64,397 Dart source lines under lib. [main.dart](lib/main.dart) alone is 2,162 lines and declares 119 parts. Splitting files has improved navigation, but many extensions still share the state of one widget. Full and partial loads take different paths. The loader parses display text with `split(' •')` to decide which errors to clear. [Typed routes](lib/workspace_routes.dart) coexist with numeric tab and section comparisons in refresh, navigation and view restoration.
+
+First extract the typed feed state needed for P1.2. Give one coordinator responsibility for cancellation, invalidation, retry, scope and freshness. Then replace numeric routing at component boundaries with route identities. Move a feature into its own library only when its required inputs and outputs are explicit. Preserve serialized preferences. Test late completions and route transitions without mounting the entire shell, then keep a smaller number of end-to-end tap tests. Avoid a simultaneous state-management rewrite.
+
+#### 6 · Make large directories useful while loading
+
+[Drive listing](lib/drives.dart) gathers all result pages before returning folder entries and starts root metadata reads even on a name sort. This can delay the first useful interaction. The lazy Jobs list is a useful precedent, though file sorting also needs correct global order.
+
+Show a cached or first-page view with progress. Use server ordering only where it matches the selected sort. Otherwise clearly flag provisional order and stabilize selection by path. Prioritize visible root metadata and cancel stale work on navigation. Track first usable row, total calls, peak memory and selection integrity on a 10,000-entry fixture, a failed middle page and an interrupted size sort.
+
+#### 7 · Keep catalog edits together
+
+Creating a [group or category](lib/catalog_management.dart) asks for title, then description, then confirmation in separate dialogs. Correcting a title at the final review means starting over. Existing-version management also lives under New private version → Placement and version.
+
+Use one editable form with inline review, retain values on Back, and offer “Manage existing version” alongside creating a new one. Keep the existing permission and source rechecks. Verify a correction, cancel, role loss and changed source without unintended fixture writes.
+
+#### 8 · Expand what the coverage result promises
+
+The [feature report](tool/coverage_report.py) is a useful regression signal. It maps representative files and some rows share the same file. Newer cross-cutting features also need explicit scenarios. Track entry, completion, cancellation, failure, restoration and scope changes for each critical journey. Include native adapters separately. A widget variant does not verify system dialogs, real device unlock, SSH negotiation, local model execution or platform file pickers.
+
+Keep the six-screen render matrix and add targeted visual comparisons with pinned fonts. Check semantics and focus order on dialogs as well as root pages. Introduce release checks for stale data, interrupted submissions and refresh request counts once the corresponding fixes land. See [fixture evidence](wiki/testing.md).
+
+#### 9 · Explain what happens when leaving an embedded terminal
+
+[The exit dialog](lib/ssh/shell.dart) uses the presence of a control object to choose between “Disconnect SSH?” and “Detach tmux?”. [Only integrated mode creates that object](lib/ssh/connection.dart). Ordinary app-launched tmux therefore gets the generic warning about foreground programs exiting, despite [requesting a tmux session](lib/ssh_target.dart).
+
+Choose guidance from the requested mode and evidence of successful attachment. For ordinary tmux, explain that disconnecting normally leaves the session available and offer the last attached session on return. Reserve a definite detach message for known attachments. Keep generic SSH wording for a user who may have started an arbitrary command. Test exit, cancellation, connection loss and resume for plain SSH, tmux and integrated tmux using a synthetic terminal.
+
+### P3 · Measure before changing architecture
+
+1. **Assistant history.** [History persistence](lib/chat_history.dart) retains up to 100 eligible lines per conversation, uses a 30-day retention policy and serializes the set together when enabled. The existing new-context marker is helpful. [Continue a previous task](lib/chat.dart) seeds “Edit summary” with up to 800 characters each from the previous user and Assistant messages. Label them “Previous excerpts”, mark truncation and let the user choose a different turn before sending. A multi-turn resource draft may depend on constraints established earlier. Measure save and restore with 100 long conversations. If slow, split the index from per-thread data and save only changed conversations. Explain what history is visible to the model after reopening and keep the active MCP scope visible. Verify deletion, retention, storage failure and account separation.
+2. **Live telemetry.** [Job updates](lib/job.dart) can rebuild the view for each packet. [Metrics](lib/cloud.dart) caps samples but removes entries from the start of a list. Profile eight GPUs, a long session and fast logs while switching tabs. If frame timings deteriorate, isolate plot repainting, batch visible updates and use a bounded queue. Verify peak values and timestamps survive sampling and reconnect.
+
+### Suggested delivery order
+
+Start with access reconciliation, typed failure states and calculated sizes. Include the small touch-target fix. Give the next increment to submission recovery and event traffic. Follow with navigation and job actions using the same scope model. Schedule larger refactors behind tests for the behavior they protect. Preserve the existing review-before-write flows, separate connection setup, remembered workspace settings and compact mode.
+
+
 ## 3.4.0 · Reliability, interaction and architecture
 
 The full review below is consolidated into **3.4.0+35**. The earlier 3.3.1+34 installation was a local checkpoint. All 15 items target the shared client on macOS, iOS, Android, Windows and Linux. The original impact and effort estimates below describe individual improvements and overlap. Administrator and provider features remain separate. [Current build evidence](wiki/state.md) · [Test procedures and remaining physical checks](wiki/testing.md).
@@ -24,7 +174,8 @@ The full review below is consolidated into **3.4.0+35**. The earlier 3.3.1+34 in
 
 - [x] Add hybrid updates to 3.4.0. Use the existing task stream independently of notification permission. Merge bursts, target job and balance reads, recheck project access, and retain foreground polling for missed changes. Respect Manual only.
 - [x] Verify and [publish the hybrid build](https://github.com/schneiderkamplab/DFM-UCloud/releases/tag/v3.4.0) on GitHub for all five platforms.
-- [ ] Upload the signed iOS build to TestFlight and verify tester access.
+- [x] Upload the signed iOS build to TestFlight, complete compliance, verify internal testing and submit both external groups.
+- [ ] Confirm 3.4.0 is installable through the public link and invitations after Apple review.
 
 ### Automatic refresh
 

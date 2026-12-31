@@ -12,7 +12,7 @@ extension _WorkspaceNavigation on _HomeState {
     rememberPage();
     final previous = globalJobs;
     updateHome(() {
-      if (tab == 1) submittedId = null;
+      if (tab == 1) activeJobs.clearSubmission();
       viewMemory.sections[tab] = index;
     });
     rememberLocation();
@@ -31,10 +31,7 @@ extension _WorkspaceNavigation on _HomeState {
     Widget list(List<Widget> children) => ListView(
       key: PageStorageKey((project, tab, name)),
       padding: EdgeInsets.all(wide ? 22 : 12),
-      children: [
-        for (final e in errors) Text(e, style: TextStyle(color: amber)),
-        ...children,
-      ],
+      children: [if (errors.isNotEmpty) feedNotice(), ...children],
     );
     final body = switch (name) {
       WorkspaceRoute.active || WorkspaceRoute.past => workspaceJobs(wide, q),
@@ -159,6 +156,8 @@ typedef _BuildRow = Widget Function(Json, VoidCallback);
 class _Directory extends StatefulWidget {
   final String label;
   final _LoadRows load;
+  final Key? scrollKey;
+  final List<Json> preview;
   final _BuildRow row;
   final ValueChanged<String>? onFilter;
   final String Function(Json) search;
@@ -174,6 +173,8 @@ class _Directory extends StatefulWidget {
     this.actions,
     this.onFilter,
     this.empty,
+    this.scrollKey,
+    this.preview = const [],
     this.initialFilter = '',
     this.recovery,
     super.key,
@@ -210,11 +211,21 @@ class _DirectoryState extends State<_Directory> {
           ? (snapshot.data ?? <Json>[])
                 .where((v) => widget.search(v).toLowerCase().contains(query))
                 .toList()
-          : <Json>[];
+          : widget.preview;
       return ListView.builder(
+        key: widget.scrollKey,
         padding: const EdgeInsets.all(14),
         itemCount: items.length + 1,
         itemBuilder: (context, index) {
+          if (index > 0 && !loaded) {
+            return ListTile(
+              title: Text(
+                widget.search(items[index - 1]),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            );
+          }
           if (index > 0) return widget.row(items[index - 1], reload);
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -233,9 +244,11 @@ class _DirectoryState extends State<_Directory> {
                     ),
                   ],
                 ),
-              ] else if (!loaded)
-                const LinearProgressIndicator()
-              else ...[
+              ] else if (!loaded) ...[
+                const LinearProgressIndicator(),
+                if (items.isNotEmpty)
+                  const Text('Loading more files · Preview before sorting'),
+              ] else ...[
                 if ((snapshot.data?.length ?? 0) > 4 || query.isNotEmpty)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 10),
@@ -422,6 +435,7 @@ extension _WorkspaceReview on _HomeState {
     String? scopeLabel,
     bool showSuccess = true,
     Widget? options,
+    bool Function()? check,
   }) async {
     final scope = project, account = api.user;
     if (busy || !mounted || api.closed) return false;
@@ -445,7 +459,9 @@ extension _WorkspaceReview on _HomeState {
             child: const Text('Cancel'),
           ),
           FilledButton(
-            onPressed: () => Navigator.pop(c, true),
+            onPressed: () {
+              if (check?.call() ?? true) Navigator.pop(c, true);
+            },
             child: Text(action),
           ),
         ],

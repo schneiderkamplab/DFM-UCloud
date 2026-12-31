@@ -20,6 +20,37 @@ class _FixturePaths extends PathProviderPlatform {
 }
 
 void main() {
+  test('Closing a model twice prevents preparation and inference even without a model file', () async {
+    final session = EmbeddedChat('absent.gguf');
+    await session.close();
+    await session.close();
+    final cancelled = throwsA(
+      isA<Problem>().having((e) => e.text, 'message', 'Generation cancelled.'),
+    );
+    await expectLater(session.prepare({'messages': []}), cancelled);
+    await expectLater(session.request({'messages': []}), cancelled);
+  });
+
+  test(
+    'A model removed before first use reports a recoverable download problem',
+    () async {
+      final dir = await Directory.systemTemp.createTemp('missing-model-');
+      addTearDown(() => dir.delete(recursive: true));
+      final session = EmbeddedChat('${dir.path}/missing.gguf');
+      addTearDown(session.close);
+      await expectLater(
+        session.request({'messages': []}),
+        throwsA(
+          isA<Problem>().having(
+            (e) => e.text,
+            'message',
+            contains('Could not run this GGUF'),
+          ),
+        ),
+      );
+    },
+  );
+
   test('Embedded tool schemas omit repeated workspace IDs only', () {
     final project = {
       'type': 'string',

@@ -922,6 +922,7 @@ class _EmbeddedShellState extends State<EmbeddedShell>
     final c = link;
     final control = c?.control;
     final live = c?.connected == true;
+    final tmux = widget.mode != ShellMode.plain;
     final compact =
         live &&
         MediaQuery.sizeOf(context).height -
@@ -934,11 +935,13 @@ class _EmbeddedShellState extends State<EmbeddedShell>
         final leave = await showDialog<bool>(
           context: context,
           builder: (c) => AlertDialog(
-            title: Text(control == null ? 'Disconnect SSH?' : 'Detach tmux?'),
+            title: Text(!tmux ? 'Disconnect SSH?' : 'Detach tmux?'),
             content: Text(
-              control == null
+              !tmux
                   ? 'Foreground programs may exit. Disconnecting does not stop the job.'
-                  : 'The tmux session and job will keep running.',
+                  : control?.selected != null
+                  ? 'The tmux session and job will keep running.'
+                  : 'The tmux session normally stays available to reattach. Disconnecting does not stop the job.',
             ),
             actions: [
               TextButton(
@@ -947,7 +950,7 @@ class _EmbeddedShellState extends State<EmbeddedShell>
               ),
               FilledButton(
                 onPressed: () => Navigator.pop(c, true),
-                child: Text(control == null ? 'Disconnect' : 'Detach'),
+                child: Text(!tmux ? 'Disconnect' : 'Detach'),
               ),
             ],
           ),
@@ -1012,7 +1015,7 @@ class _EmbeddedShellState extends State<EmbeddedShell>
                   if (live) TmuxMenu(control, c!.input),
                   if (live)
                     IconButton(
-                      tooltip: control == null ? 'Disconnect' : 'Detach tmux',
+                      tooltip: !tmux ? 'Disconnect' : 'Detach tmux',
                       onPressed: () => Navigator.maybePop(context),
                       icon: const Icon(Icons.link_off),
                     ),

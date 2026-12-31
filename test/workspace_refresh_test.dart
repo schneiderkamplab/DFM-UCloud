@@ -5,6 +5,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:ucloud_app/main.dart';
+import 'package:ucloud_app/live_changes.dart';
 import 'package:ucloud_app/refresh_policy.dart';
 import 'package:ucloud_app/cloud.dart';
 
@@ -35,6 +36,7 @@ class _DirectoryFixture extends ResearchFixture {
   bool offline = false, removed = false;
   Completer<void>? delay;
   int reads = 0;
+  bool newJob = false, unavailable = false;
   final calls = <String>[];
   @override
   Future<List<Json>> workspaceProjects() async {
@@ -56,6 +58,20 @@ class _DirectoryFixture extends ResearchFixture {
   }) async {
     if (body != null) fail('Unexpected write to $path');
     calls.add(path);
+    if (unavailable && path == 'jobs/browse') {
+      throw TemporaryFailure('Jobs temporarily unavailable');
+    }
+    if (newJob &&
+        project == 'empty' &&
+        path == 'jobs/browse' &&
+        query['filterState'] == 'RUNNING') {
+      return {
+        'items': <Json>[
+          Preview.job('999999', 'First run', 'Ubuntu', 'RUNNING')
+            ..['owner']['project'] = project,
+        ],
+      };
+    }
     return super.request(path, project: project, query: query);
   }
 }
@@ -183,27 +199,225 @@ void main() {
     },
   );
 
-  testWidgets('Drives only polls storage and skips active selection', (
-    t,
-  ) async {
-    final api = _DirectoryFixture();
-    final dynamic home = await _open(t, api);
-    home.goSpace('nlp', 'Language lab', 5);
-    await t.pumpAndSettle();
-    api.calls.clear();
-    await t.pump(const Duration(minutes: 2));
-    await t.pumpAndSettle();
-    expect(api.calls, [
-      'files/collections/browse',
-      'files/retrieve',
-      'files/retrieve',
-    ]);
-    api.calls.clear();
-    home.drivePanel.selected['/fixture'] = true;
-    await t.pump(const Duration(minutes: 2));
-    expect(api.calls, isEmpty);
-    await t.pumpWidget(const SizedBox());
-  });
+  test(
+    'Live hints classify membership, grants and incomplete job notifications',
+    () {
+      for (final type in [
+        'PROJECT_INVITE',
+        'PROJECT_USER_REMOVED',
+        'PROJECT_USER_LEFT',
+        'PROJECT_ROLE_CHANGE',
+      ]) {
+        final batch = LiveChanges();
+        expect(batch.notification({'type': type}), isTrue);
+        expect(batch.directory, isTrue);
+        expect(batch.activity || batch.wallets, isFalse);
+      }
+      for (final type in [
+        'GRANT_APPLICATION_RESPONSE',
+        'GRANT_APPLICATION_STATUS_CHANGE',
+      ]) {
+        final batch = LiveChanges();
+        expect(batch.notification({'type': type}), isTrue);
+        expect(batch.wallets, isTrue);
+        expect(batch.activity || batch.directory, isFalse);
+      }
+      for (final ids in [
+        null,
+        [],
+        ['100', 1],
+      ]) {
+        final batch = LiveChanges();
+        expect(batch.notification({'type': 'OTHER'}), isFalse);
+        expect(
+          batch.notification({
+            'type': 'JOB_FAILED',
+            'meta': {'jobIds': ids},
+          }),
+          isTrue,
+        );
+        expect(batch.allJobs, isTrue);
+        expect(batch.jobIds, isEmpty);
+      }
+    },
+  );
+
+  testWidgets(
+    'A new job is discovered in its actual workspace, then refreshed selectively',
+    (t) async {
+      final api = _DirectoryFixture();
+      final dynamic home = await _open(t, api);
+      final feed = (home.alerts as DeviceAlerts).alerts;
+      expect(home.board.spaces['empty'].running, isEmpty);
+      api.newJob = true;
+      for (final type in ['JOB_STARTED', 'JOB_EXPIRED']) {
+        api.calls.clear();
+        feed.onNotification!({
+          'type': type,
+          'meta': {
+            'jobIds': ['999999'],
+            'workspaceProject': 'nlp',
+          },
+        });
+        await t.pump(const Duration(seconds: 1));
+        await t.pumpAndSettle();
+        expect(home.board.spaces['empty'].running.single['id'], '999999');
+        expect(home.board.spaces['nlp'].running.single['id'], '100');
+        expect(api.calls, isNot(contains('accounting/v2/browseWallets')));
+        if (type == 'JOB_EXPIRED') {
+          expect(api.calls.where((v) => v == 'jobs/browse'), hasLength(2));
+        }
+      }
+      await t.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'Transfer events refresh only the active user and workspace after success',
+    (t) async {
+      final api = _DirectoryFixture();
+      final dynamic home = await _open(t, api);
+      home.goSpace('nlp', 'Language lab', 5);
+      await t.pumpAndSettle();
+      final feed = (home.alerts as DeviceAlerts).alerts;
+      api.calls.clear();
+      void emit(String user, String scope, String state, int id) =>
+          feed.onTask!({
+            'taskId': id,
+            'modifiedAt': 123,
+            'createdBy': user,
+            'meta': {'workspaceProject': scope},
+            'status': {'state': state},
+          });
+      emit('different-user', 'nlp', 'SUCCESS', 1);
+      emit(api.user, 'vision', 'SUCCESS', 2);
+      emit(api.user, 'nlp', 'FAILURE', 3);
+      emit(api.user, 'nlp', 'RUNNING', 4);
+      await t.pump(const Duration(seconds: 1));
+      await t.pumpAndSettle();
+      expect(api.calls, isEmpty);
+      emit(api.user, 'nlp', 'SUCCESS', 4);
+      emit(api.user, 'nlp', 'SUCCESS', 5);
+      await t.pump(const Duration(seconds: 1));
+      await t.pumpAndSettle();
+      expect(
+        api.calls.where((v) => v == 'files/collections/browse'),
+        hasLength(1),
+      );
+      expect(api.calls, everyElement(startsWith('files/')));
+      await t.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'Mixed event batch refreshes balances and both affected job lists once',
+    (t) async {
+      final api = _DirectoryFixture();
+      final dynamic home = await _open(t, api);
+      final feed = (home.alerts as DeviceAlerts).alerts;
+      api.calls.clear();
+      for (final id in ['100', '102', '100']) {
+        feed.onNotification!({
+          'type': 'JOB_COMPLETED',
+          'meta': {
+            'jobIds': [id],
+          },
+        });
+      }
+      feed.onNotification!({'type': 'LOW_FUNDS'});
+      await t.pump(const Duration(seconds: 1));
+      await t.pumpAndSettle();
+      expect(api.calls.where((v) => v == 'jobs/browse'), hasLength(4));
+      expect(api.calls, contains('accounting/v2/browseWallets'));
+      expect(api.reads, 1);
+      await t.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'Periodic removal clears activity, selections and navigation without an event',
+    (t) async {
+      final api = _DirectoryFixture();
+      final dynamic home = await _open(t, api);
+      home.goSpace('nlp', 'Language lab', 1);
+      await t.pumpAndSettle();
+      expect(home.jobs, hasLength(1));
+      api.offline = true;
+      await t.pump(const Duration(minutes: 2));
+      await t.pumpAndSettle();
+      expect(home.project, 'nlp');
+      api.offline = false;
+      api.removed = true;
+      await t.pump(const Duration(minutes: 2));
+      await t.pumpAndSettle();
+      expect(home.workspaceNames.containsKey('nlp'), isFalse);
+      expect(home.project, isNot('nlp'));
+      expect(home.board.spaces.containsKey('nlp'), isFalse);
+      expect(home.tab, 3);
+      expect(home.jobs, isEmpty);
+      expect(home.queue, isEmpty);
+      expect(home.activeJobs.selected, isNull);
+      await t.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'Unrelated activity is ignored and transient errors retain only read-only summaries',
+    (t) async {
+      final api = _DirectoryFixture();
+      final dynamic home = await _open(t, api);
+      home.goSpace('nlp', 'Language lab', 1);
+      await t.pumpAndSettle();
+      api.calls.clear();
+      (home.alerts as DeviceAlerts).alerts.onNotification!({
+        'type': 'JOB_COMPLETED',
+        'meta': {
+          'jobIds': ['102'],
+        },
+      });
+      await t.pump(const Duration(seconds: 1));
+      await t.pumpAndSettle();
+      expect(api.calls, isEmpty);
+      final checked = home.workspaceUpdated;
+      api.unavailable = true;
+      await t.pump(const Duration(minutes: 2));
+      await t.pumpAndSettle();
+      expect(home.workspaceUpdated, checked);
+      expect(find.textContaining('Read only'), findsNWidgets(2));
+      expect(home.jobs, isEmpty);
+      await t.tapControl(find.textContaining('Read only').first);
+      expect(find.text('Training'), findsOneWidget);
+      api.unavailable = false;
+      await t.tapControl(find.text('Retry').first);
+      expect(find.textContaining('Read only'), findsNothing);
+      expect(home.jobs, hasLength(1));
+      await t.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'Drives reconciles membership and polls storage only while idle',
+    (t) async {
+      final api = _DirectoryFixture();
+      final dynamic home = await _open(t, api);
+      home.goSpace('nlp', 'Language lab', 5);
+      await t.pumpAndSettle();
+      api.calls.clear();
+      await t.pump(const Duration(minutes: 2));
+      await t.pumpAndSettle();
+      expect(api.reads, 3);
+      expect(api.calls.where((v) => v != 'projects/v2/browse'), [
+        'files/collections/browse',
+        'files/retrieve',
+        'files/retrieve',
+      ]);
+      api.calls.clear();
+      home.drivePanel.selected['/fixture'] = true;
+      await t.pump(const Duration(minutes: 2));
+      expect(api.calls, isEmpty);
+      await t.pumpWidget(const SizedBox());
+    },
+  );
 
   for (final platform in TargetPlatform.values.where(
     (v) => v != TargetPlatform.fuchsia,

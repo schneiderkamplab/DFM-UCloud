@@ -1,4 +1,12 @@
+import 'transcript_store.dart';
+import 'delivery_journal.dart';
+import 'workspace_controller.dart';
+import 'workspace_directory.dart';
+import 'workspace_loader.dart';
+import 'active_jobs_controller.dart';
+import 'job_search.dart';
 import 'live_changes.dart';
+import 'live_refresh_controller.dart';
 import 'workspace_snapshot.dart';
 import 'refresh_policy.dart';
 import 'workspace_routes.dart';
@@ -31,6 +39,9 @@ import 'package:mime/mime.dart' show lookupMimeType;
 import 'package:share_plus/share_plus.dart' show SharePlus, ShareParams;
 
 import 'storage_map.dart';
+import 'storage_scan.dart';
+import 'storage_rescans.dart';
+import 'scan_estimates.dart';
 import 'invitation.dart';
 import 'provider_inputs.dart';
 
@@ -96,8 +107,13 @@ import 'package:flutter/foundation.dart'
 
 import 'cloud.dart';
 import 'agent.dart';
+import 'sharing_controller.dart';
 
 import 'package:flutter/services.dart';
+
+export 'job_search.dart' show jobName, machineLabel;
+export 'live_refresh_controller.dart' show taskReference;
+export 'sharing_controller.dart' show SharingChoice;
 
 part 'token_login.dart';
 part 'access_start.dart';
@@ -152,6 +168,11 @@ part 'provider_connections.dart';
 part 'notification_targets.dart';
 part 'job_preferences.dart';
 part 'access_pages.dart';
+part 'home_data.dart';
+part 'home_sharing.dart';
+part 'home_navigation.dart';
+part 'home_jobs.dart';
+part 'home_layout.dart';
 part 'workspace.dart';
 part 'workspace_refresh.dart';
 part 'feature_view.dart';
@@ -167,6 +188,7 @@ part 'tree_search.dart';
 part 'document_editor.dart';
 part 'tabular_preview.dart';
 part 'drive_sizes.dart';
+part 'drive_rescans.dart';
 part 'drive_services.dart';
 part 'drive_metadata.dart';
 part 'file_transfer.dart';
@@ -303,6 +325,9 @@ class UCloud extends StatelessWidget {
     listenable: _displaySettings,
     builder: (context, _) {
       final brightness = _brightness(MediaQuery.platformBrightnessOf(context));
+      // ListTile uses the supplied style as a complete replacement. Preserve
+      // platform font families, fallbacks and text metrics.
+      final type = ThemeData(brightness: brightness).textTheme;
       return MaterialApp(
         title: 'UCloud',
         debugShowCheckedModeBanner: false,
@@ -357,8 +382,11 @@ class UCloud extends StatelessWidget {
             ),
           ),
           listTileTheme: ListTileThemeData(
-            titleTextStyle: strong,
-            subtitleTextStyle: TextStyle(color: muted, fontSize: 13),
+            titleTextStyle: type.titleSmall?.merge(strong),
+            subtitleTextStyle: type.bodySmall?.copyWith(
+              color: muted,
+              fontSize: 13,
+            ),
           ),
 
           inputDecorationTheme: InputDecorationTheme(
@@ -842,7 +870,7 @@ class Home extends StatefulWidget {
 
 class _HomeState extends State<Home> {
   late InterfaceDetail detail = widget.firstDetail ?? InterfaceDetail.expert;
-  bool detailEdited = false;
+  bool detailEdited = false, pinDrives = false, pinManagement = false;
   final expandedPages = <(String?, int)>{};
   late final guideBook = GuideBook(api.demo ? "demo" : api.user);
   final guideScaffold = GlobalKey<ScaffoldState>();
@@ -862,256 +890,63 @@ class _HomeState extends State<Home> {
   Cloud get api => widget.api;
   late final alerts = DeviceAlerts(api)
     ..alerts.onTask = liveTask
-    ..alerts.onProjects = liveProjects
-    ..alerts.onNotification = liveNotification;
-  LiveChanges changes = LiveChanges();
-  Timer? changeTimer;
-  String? project;
-  String _title = 'My workspace';
-  String get title => workspaceNames[project] ?? _title;
-  set title(String value) => _title = value;
-  late Map<String?, String> workspaceNames;
-  late List<Json> _projects;
-  List<Json> get projects => _projects;
-  set projects(List<Json> value) {
-    workspaceNames = _workspaceNames(value, api.personalAvailable);
-    _projects = value;
-  }
+    ..alerts.onProjects = liveRefresh.projects
+    ..alerts.onNotification = liveRefresh.notification;
+  late final liveRefresh = LiveRefreshController(
+    enabled: () => !api.closed && refreshPolicy.seconds > 0,
+    blocked: () => refreshBlocked,
+    apply: applyChanges,
+  );
+  late final directoryController = WorkspaceDirectory(
+    api.tokenProjects ?? [],
+    personal: api.personalAvailable,
+    initial: api.initialProject,
+  );
+  String? get project => directoryController.selected;
+  String get title => directoryController.title;
+  Map<String?, String> get workspaceNames => directoryController.names;
+  Map<String, String> get accountSpaces => directoryController.accountSpaces;
+  List<Json> get projects => directoryController.projects;
 
   List<Json> jobs = [];
   List<Allocation> balances = [];
   String? providerFilter;
   _BalanceFilter balanceFilter = _BalanceFilter.all;
   Json status = {};
-  int get workspaceCount => projects.length + (api.personalAvailable ? 1 : 0);
+  int get workspaceCount => workspaceNames.length;
   DateTime? workspaceUpdated;
   Map<String?, _WorkspaceView> get _views => navigation.views;
   _WorkspaceView get viewMemory =>
       _views.putIfAbsent(project, _WorkspaceView.new);
   Set<String> get expandedJobs => viewMemory.expanded;
-  void rememberView() {
-    if (tab == 3) return;
-    final v = viewMemory;
-    v.search[tab] = localSearch.text;
-    v.jobs = jobFilter;
-    v.members = memberFilter;
-    v.balance = balanceFilter;
-    v.provider = providerFilter;
-    v.tab = tab;
-  }
-
-  void restoreView() {
-    final v = viewMemory;
-    localSearch.text = v.search[tab] ?? '';
-    jobSelection = _initialSelection;
-    jobFilter = v.jobs;
-    memberFilter = v.members;
-    balanceFilter = v.balance;
-    providerFilter = v.provider;
-  }
-
   bool locationChecked = false;
-  int generation = 0;
+  final coordinator = WorkspaceController();
+  int get generation => coordinator.generation;
+  set generation(int value) => coordinator.generation = value;
   int get tab => navigation.page.index;
-  set tab(int value) => navigation.page = WorkspacePage.values[value];
   bool loading = false, busy = false;
-  List<String> errors = [];
-  AgentServer? agent;
+  List<String> get errors => coordinator.messages;
   bool dashboardReady = false;
-  bool starting = false;
-  void revoke() {
-    agent?.stop();
-    agent = null;
-  }
-
-  SavedSharing? saved;
-  bool restoreFailed = false;
-  bool get paused => agent == null && (saved != null || restoreFailed);
-  bool get canSave => Platform.isMacOS && !api.demo && api is! PlatformCloud;
+  late final sharing = SharingController(
+    open: openAgent,
+    store: Platform.isMacOS && !api.demo && api is! PlatformCloud
+        ? _DeviceSharingStore(api.user)
+        : null,
+    changed: () => updateHome(() {}),
+  );
+  AgentServer? get agent => sharing.server;
+  bool get starting => sharing.busy;
   String get agentLabel => agent == null
-      ? (paused ? 'MCP paused' : 'MCP off')
+      ? (sharing.paused ? 'MCP paused' : 'MCP off')
       : 'MCP ${agent!.port}';
-  Future<String?> sharingStore(String method, [SavedSharing? grant]) =>
-      loginChannel.invokeMethod<String>('${method}Sharing', {
-        'account': api.user,
-        if (grant != null) 'value': grant.encode(),
-      });
-
-  Future<void> initializeSharing() async {
-    if (canSave) {
-      starting = true;
-      try {
-        final raw = await sharingStore('restore');
-        if (!mounted) return;
-        if (raw != null) {
-          saved = SavedSharing.decode(raw);
-        }
-      } catch (_) {
-        restoreFailed = true;
-      } finally {
-        starting = false;
-      }
-    }
-    if (mounted) await load();
-  }
-
-  Future<void> stopSharing() async {
-    if (starting) return;
-    starting = true;
-    final remove = canSave && (saved != null || restoreFailed);
-    setState(() {
-      revoke();
-      saved = null;
-      restoreFailed = false;
-    });
-    try {
-      if (remove) await sharingStore('forget');
-    } catch (_) {
-      if (mounted) {
-        setState(() => restoreFailed = true);
-        notice(
-          context,
-          'Access stopped. Could not delete the saved key. Retry Stop access.',
-        );
-      }
-    } finally {
-      starting = false;
-    }
-  }
-
-  Future<void> resumeSharing() async {
-    final grant = saved;
-    if (grant == null || agent != null || starting || !dashboardReady) return;
-    final selected = {
-      for (final e in grant.selection.entries)
-        if (e.key == personalId || projects.any((p) => p['id'] == e.key))
-          e.key: e.value,
-    };
-    if (selected.isNotEmpty) {
-      await startSharing(
-        grant.details,
-        grant.launches,
-        null,
-        selected,
-        resume: grant,
-        stops: grant.stops,
-        runtime: grant.runtime,
-        grants: grant.grants,
-        waived: grant.waived,
-      );
-    }
-  }
-
-  void submitted(String? scope, JobRequest request, String id) {
-    if (!mounted) return;
-    board.checked = null;
-    notice(
-      context,
-      '${AgentJobs.actions[request.tool] ?? 'Resource application'} · Submitted #$id',
-    );
-    if (project == scope || tab == 3) load();
-  }
-
-  Future<void> startSharing(
-    bool details,
-    bool launches,
-    Duration? lifetime,
-    Map<String, String> selected, {
-    required bool stops,
-    bool runtime = false,
-    bool grants = false,
-    Set<String> waived = const {},
-    SavedSharing? resume,
-  }) async {
-    final initial = selected.keys.first;
-    starting = true;
-    try {
-      late final AgentServer server;
-      final router = buildMcpRouter(
-        context,
-        api,
-        selected,
-        details: details,
-        launches: launches,
-        stops: stops,
-        runtime: runtime,
-        grants: grants,
-        waived: waived,
-        live: () =>
-            mounted && agent == server && server.active && !loading && !busy,
-        onSubmitted: submitted,
-      );
-      server = await AgentServer.start(
-        () => null,
-        () {
-          if (mounted && agent == server) setState(() => agent = null);
-        },
-        lifetime: lifetime,
-        resume: resume,
-        projects: router,
-      );
-      if (!mounted) {
-        server.stop();
-        return;
-      }
-      if (lifetime == null && resume == null) {
-        final grant = SavedSharing(
-          projectScope(initial),
-          selected[initial]!,
-          server.port,
-          server.token,
-          details,
-          launches,
-          workspaces: selected,
-          stops: stops,
-          runtime: runtime,
-          grants: grants,
-          waived: waived,
-        );
-        try {
-          if (canSave) await sharingStore('remember', grant);
-        } catch (_) {
-          server.stop();
-          if (mounted) {
-            notice(
-              context,
-              'Keychain could not save MCP access. Sharing is off.',
-            );
-          }
-          return;
-        }
-        if (!mounted) {
-          server.stop();
-          return;
-        }
-        saved = grant;
-      }
-      setState(() => agent = server);
-    } catch (_) {
-      if (mounted) {
-        notice(
-          context,
-          resume == null
-              ? 'Could not start local MCP.'
-              : 'MCP paused. Could not reopen its saved port.',
-        );
-      }
-      return;
-    } finally {
-      starting = false;
-    }
-  }
-
   late final refreshPolicy = RefreshPolicy(automaticRefresh, demo: api.demo);
+  final rescans = StorageRescans();
   _DrivesState? drivePanel;
   @override
   void initState() {
     super.initState();
     final preferences = restoreDetail();
     final notifications = api.demo ? Future<void>.value() : alerts.restore();
-    project = api.initialProject;
-    projects = api.tokenProjects ?? [];
-    if (project != null) title = projects.first['specification']['title'];
     final startup = initializeSharing();
     if (widget.automaticGuides) {
       WidgetsBinding.instance.addPostFrameCallback((_) async {
@@ -1124,209 +959,50 @@ class _HomeState extends State<Home> {
 
   @override
   void dispose() {
-    changeTimer?.cancel();
+    rescans.dispose();
+    liveRefresh.dispose();
     alerts.dispose();
     board.dispose();
     localSearch.dispose();
     localFocus.dispose();
-    revoke();
+    sharing.dispose();
     refreshPolicy.dispose();
     super.dispose();
   }
 
-  Object? activeScope;
-  Future<void>? pendingLoad;
-  Future<void> load({bool quiet = false}) {
-    final scope = (api, api.user, project, tab, section, globalJobs);
-    if (quiet && loading && activeScope == scope && pendingLoad != null) {
-      return pendingLoad!;
-    }
-    activeScope = scope;
-    return pendingLoad = _loadWorkspace(quiet: quiet);
-  }
-
-  Future<void> _loadWorkspace({required bool quiet, Set<Feed>? only}) async {
-    board.data.invalidate();
-    final feeds = only ?? workspaceFeeds(tab, section);
-    final ticket = ++generation, p = project, user = api.user;
-    bool current() =>
-        mounted && ticket == generation && api.user == user && !api.closed;
-    setState(() {
-      loading = true;
-      if (tab == 3 || globalJobs) board.done = 0;
-      if (only == null) {
-        errors = [];
-      } else {
-        errors.removeWhere(
-          (error) => switch (error.split(' •').first) {
-            'Jobs' || 'Queue' || 'Public IPs' => only.contains(Feed.activity),
-            'Allocations' => only.contains(Feed.allocations),
-            _ => false,
-          },
-        );
-      }
-      if (!quiet) {
-        dashboardReady = false;
-        workspaceUpdated = null;
-        queue = [];
-        ips = [];
-        jobs = [];
-        balances = [];
-        status = {};
-      }
-    });
-    if (tab == 3 || globalJobs) {
-      await gather(ticket);
-      return;
-    }
-    Future<void> run(
-      String section,
-      Future<dynamic> source,
-      void Function(dynamic) save,
-    ) async {
-      try {
-        final data = await source;
-        if (current()) setState(() => save(data));
-      } catch (e) {
-        if (current()) {
-          setState(() {
-            errors.add('$section • ${message(e)}');
-            dashboardReady = false;
-            switch (section) {
-              case 'Members':
-                status = {};
-              case 'Allocations':
-                balances = [];
-              case 'Jobs':
-                jobs = [];
-              case 'Queue':
-                queue = [];
-              case 'Public IPs':
-                ips = [];
-            }
-          });
-        }
-      }
-    }
-
-    await Future.wait([
-      if (only == null)
-        run('Projects', api.workspaceProjects(), (v) => projects = v),
-      if (feeds.contains(Feed.activity))
-        run(
-          'Jobs',
-          api.list(
-            'jobs/browse',
-            project: p,
-            query: {
-              'filterState': 'RUNNING',
-              'includeApplication': 'true',
-              'includeProduct': 'true',
-              'includeUpdates': 'true',
-            },
-          ),
-          (v) => jobs = (v as List<Json>)
-              .where((j) => j['status']['state'] == 'RUNNING')
-              .toList(),
-        ).then((_) async {
-          if (!current()) return;
-          if (jobs.isEmpty) {
-            ips = [];
-            return;
-          }
-          await run(
-            'Public IPs',
-            api.list('networkips/browse', project: p),
-            (v) => ips = v,
-          );
-        }),
-      if (feeds.contains(Feed.activity))
-        run(
-          'Queue',
-          api.list(
-            'jobs/browse',
-            project: p,
-            query: {
-              'filterState': 'IN_QUEUE',
-              'includeProduct': 'true',
-              'includeApplication': 'true',
-              'includeUpdates': 'true',
-            },
-          ),
-          (v) => queue = (v as List<Json>)
-              .where((j) => j['status']['state'] == 'IN_QUEUE')
-              .toList(),
-        ),
-      if (feeds.contains(Feed.allocations))
-        run(
-          'Allocations',
-          api.list('accounting/v2/browseWallets', project: p),
-          (v) {
-            Observations.of(api)
-                .record(p, rows(v).map(Allocation.from), DateTime.now());
-            balances = rows(v).map(Allocation.from).toList()
-              ..sort((a, b) => b.priority.compareTo(a.priority));
-            if (!balances.any((item) => item.provider == providerFilter)) {
-              providerFilter = null;
-            }
-          },
-        ),
-      if (p != null && (!quiet || feeds.contains(Feed.members)))
-        run(
-          'Members',
-          api.request(
-            'projects/v2/retrieve',
-            project: p,
-            query: {'id': p, 'includeMembers': 'true'},
-          ),
-          (v) => status = {...v['status']},
-        ),
-    ]);
-    if (current()) {
-      setState(() {
-        loading = false;
-        if (only == null) workspaceUpdated = DateTime.now();
-        dashboardReady = errors.every((e) => e.startsWith('Public IPs •'));
-      });
-      if (widget.automaticGuides &&
-          !api.demo &&
-          (jobs.isNotEmpty || queue.isNotEmpty) &&
-          guideBook.state(Guide.launch).isEmpty) {
-        unawaited(guideBook.markExperienced(Guide.launch));
-      }
-      await resumeSharing();
-    }
-  }
+  Future<void> load({bool quiet = false, Set<Feed>? only}) => coordinator.run(
+    (
+      api: api,
+      user: api.user,
+      project: project,
+      page: navigation.page,
+      section: section,
+      global: globalJobs,
+    ),
+    quiet: quiet,
+    loading: loading,
+    fetch: () => _loadWorkspace(quiet: quiet, only: only),
+  );
 
   List<Json> queue = [], ips = [];
   _MemberFilter memberFilter = _MemberFilter.all;
 
-  bool failed(String section) => errors.any((e) => e.startsWith('$section •'));
+  bool failed(WorkspaceSource source) =>
+      coordinator.failures.containsKey(source);
   JobConnections connectionsFor(Json j) => JobConnections(
     j,
     ips,
-    unavailable: failed('Public IPs')
+    unavailable: failed(WorkspaceSource.addresses)
         ? 'Lookup failed'
         : loading && ips.isEmpty
         ? 'Checking…'
         : null,
   );
 
-  void resetSearch() {
-    jobFilter = null;
-    jobSelection = _initialSelection;
-    memberFilter = _MemberFilter.all;
-    balanceFilter = _BalanceFilter.all;
-    providerFilter = null;
-    localSearch.clear();
-  }
-
   final fileClipboard = _FileClipboard();
   bool allJobs = false;
   bool get globalJobs => allJobs && tab == 1 && section <= 1;
-  final jobCache = _JobCache();
-  _JobSelection jobSelection = _initialSelection;
-  String? jobFilter;
+  final activeJobs = ActiveJobsController();
   int historyRefresh = 0;
   int sectionRevision = 0;
   void refreshWorkspace() {
@@ -1344,180 +1020,17 @@ class _HomeState extends State<Home> {
   }
 
   bool split = false, paneFits = false;
-  String? selectedJob, selectedScope;
   Widget dashboardInbox() =>
       _InboxLinks(this, key: ValueKey((api, project, board.checked)));
-  String? submittedId;
-  void showSubmission(String? scope, String label, String id) {
-    if (!mounted) return;
-    board.checked = null;
-    rememberView();
-    setState(() {
-      allJobs = false;
-      project = scope;
-      title = label;
-      tab = 1;
-      restoreView();
-      jobFilter = null;
-      viewMemory.sections.remove(1);
-      localSearch.clear();
-      selectedScope = scope;
-      selectedJob = id;
-      submittedId = id;
-      rememberLocation();
-    });
-    notice(context, 'Submitted job $id');
-    load();
-  }
-
-  bool get sideBySide => split && tab == 1 && section == 0 && paneFits;
-  Widget detailPane() {
-    final space = globalJobs ? board.spaces[selectedScope] : null;
-    final scope = globalJobs ? selectedScope : project;
-    final label = space?.name ?? title;
-    final active = [
-      if (globalJobs) ...[
-        ...?space?.running,
-        ...?space?.waiting,
-      ] else ...[
-        ...jobs,
-        ...queue,
-      ],
-    ].where((j) => j['id'] == selectedJob).firstOrNull;
-    if (active == null) {
-      return Center(
-        child: Text(
-          selectedJob == null
-              ? 'Select a job to view details'
-              : loading
-              ? 'Refreshing job…'
-              : 'This job is no longer in the active list.',
-        ),
-      );
-    }
-    return JobView(
-      api,
-      scope,
-      active,
-      space?.connection(active) ?? connectionsFor(active),
-      label,
-      detail: workspaceDetail,
-      key: ValueKey((scope, selectedJob)),
-      ask: (draft) => openChat(draft: draft),
-      onSubmitted: (id) => showSubmission(scope, label, id),
-      paneClose: (changed) {
-        setState(() => selectedJob = null);
-        if (changed) {
-          board.checked = null;
-          load(quiet: true);
-        }
-      },
-    );
-  }
-
   final board = _Board();
   final localSearch = TextEditingController();
   final localFocus = FocusNode();
   void routeNotification(Json item) => unawaited(openNotification(item));
 
   void updateHome(VoidCallback update) => setState(update);
-  Future<void> openRun(
-    String? scope,
-    String label,
-    Json job,
-    JobConnections info,
-  ) async {
-    if (sideBySide && (globalJobs || scope == project)) {
-      setState(() {
-        selectedScope = scope;
-        selectedJob = job['id'];
-      });
-      return;
-    }
-    String? submitted;
-    final created = await Navigator.push<bool>(
-      context,
-      MaterialPageRoute(
-        builder: (_) => JobView(
-          api,
-          scope,
-          job,
-          info,
-          label,
-          detail: workspaceDetail,
-          ask: (draft) => openChat(draft: draft),
-          onSubmitted: (id) => submitted = id,
-        ),
-      ),
-    );
-    if (submitted != null) {
-      showSubmission(scope, label, submitted!);
-      return;
-    }
-    if (created == true) board.checked = null;
-    if (mounted &&
-        (!loading || created == true) &&
-        (tab != 3 ||
-            board.checked == null ||
-            refreshPolicy.stale(board.checked!))) {
-      load(quiet: true);
-    }
-  }
-
-  void goSpace(String? id, String label, int dest) {
-    if (busy || starting || panelBusy) return;
-    if (project != id) {
-      navigation.resetHistory();
-    } else if (tab != dest) {
-      rememberPage();
-    }
-    hub = null;
-    final changed = project != id || tab == 3 || allJobs;
-    allJobs = false;
-    rememberView();
-    setState(() {
-      submittedId = null;
-      if (project != id || selectedScope != id) selectedJob = null;
-      project = id;
-      title = label;
-      tab = dest;
-      rememberLocation();
-      restoreView();
-    });
-    if (changed || dest == 2) {
-      load();
-    } else if (dest != 5) {
-      load(quiet: true);
-    }
-  }
-
-  void navigate(int dest) {
-    if (busy || starting || panelBusy) return;
-    if (hub != null) closeHub();
-    if (dest == tab) return;
-    if (dest != 3) {
-      goSpace(project, title, dest);
-      return;
-    }
-    rememberPage();
-    setState(() {
-      rememberView();
-      allJobs = false;
-      tab = 3;
-      rememberLocation();
-      resetSearch();
-    });
-    if (loading ||
-        board.directoryError != null ||
-        board.spaces.length != workspaceCount ||
-        projects.any((p) => !board.spaces.containsKey(p['id'])) ||
-        board.checked == null ||
-        refreshPolicy.stale(board.checked!) ||
-        errors.isNotEmpty) {
-      load();
-    }
-  }
-
+  void goSpace(String? id, String label, int dest) =>
+      selectWorkspace(id, label, WorkspacePage.values[dest]);
+  void navigate(int dest) => selectPage(WorkspacePage.values[dest]);
   Widget searchBox(TextEditingController c, FocusNode focus, String hint) =>
       TextField(
         controller: c,
@@ -1549,78 +1062,6 @@ class _HomeState extends State<Home> {
           ),
         ),
       );
-  Future<void> startApp({
-    bool guided = false,
-    String? application,
-    String? folder,
-    String? file,
-    bool openWith = false,
-    String? archiveFormat,
-  }) async {
-    if (busy) return;
-    final pick = !openWith && (tab == 3 || globalJobs);
-    final destination = pick ? await chooseDestination() : null;
-    if (!mounted || (pick && destination == null)) return;
-    var selected = destination == null ? project : destination.id;
-    var name = destination?.name ?? title;
-    final owner = api.user;
-    final id = await Navigator.push<String>(
-      context,
-      MaterialPageRoute(
-        builder: (_) => StatefulBuilder(
-          builder: (c, rebuild) {
-            final spaces = accountSpaces;
-            return Launch(
-              api,
-              selected,
-              name,
-              key: ValueKey(selected),
-              initialApp: application,
-              detail: workspaceDetail,
-              guided: guided || workspaceDetail.basic && !openWith,
-              openWith: openWith,
-              archiveFormat: archiveFormat,
-              initialFolder: folder,
-              initialFile: file,
-              changeWorkspace:
-                  spaces.length < 2 ||
-                      file != null ||
-                      folder != null ||
-                      openWith ||
-                      application != null
-                  ? null
-                  : () async {
-                      final choice = await _workspacePicker(
-                        c,
-                        spaces,
-                        selected ?? personalId,
-                        'Where should it run?',
-                      );
-                      if (!mounted ||
-                          !c.mounted ||
-                          choice == null ||
-                          choice == (selected ?? personalId) ||
-                          api.closed ||
-                          api.user != owner ||
-                          !accountSpaces.containsKey(choice)) {
-                        return;
-                      }
-                      rebuild(() {
-                        selected = choice == personalId ? null : choice;
-                        name = accountSpaces[choice]!;
-                        guided = true;
-                      });
-                    },
-            );
-          },
-        ),
-      ),
-    );
-    if (mounted && id != null) {
-      showSubmission(selected, name, id);
-    }
-  }
-
   Widget workspacePage(bool wide, bool admin) {
     final q = localSearch.text.trim().toLowerCase();
     if (tab != 0) return sectionContent(wide, q, admin);
@@ -1628,535 +1069,12 @@ class _HomeState extends State<Home> {
       key: PageStorageKey((project, tab)),
       padding: EdgeInsets.all(wide ? 22 : 12),
       children: [
-        for (final e in errors) Text(e, style: TextStyle(color: amber)),
+        if (errors.isNotEmpty) feedNotice(),
         if (tab == 0) workspaceOverview(),
       ],
     );
   }
 
   @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, c) {
-      paneFits = c.maxWidth >= 1200;
-      final wide = c.maxWidth >= 760;
-      final compact = c.maxWidth - (wide ? 206 : 0) < 650;
-      final global = tab == 3;
-      final smallHeader =
-          c.maxWidth < 360 ||
-          (compact && MediaQuery.textScalerOf(context).scale(16) > 20);
-      final labelled = !global;
-      const tabs = [
-        'Overview',
-        'Jobs',
-        'Project',
-        'Dashboard',
-        'Resources',
-        'Drives',
-      ];
-      const icons = [
-        Icons.home_outlined,
-        Icons.terminal,
-        Icons.group_outlined,
-        Icons.dashboard_outlined,
-        Icons.pie_chart_outline,
-        Icons.folder_open_outlined,
-      ];
-      final admin = canManageMembers;
-      void closeMenu() {
-        if (!wide) Navigator.pop(context);
-      }
-
-      Widget navItem(int n) => GuideAnchor(
-        tabs[n],
-        ListTile(
-          dense: true,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-          selected: hub == null && tab == n,
-          selectedTileColor: selectionTint,
-          selectedColor: blue,
-          contentPadding: const EdgeInsets.symmetric(horizontal: 12),
-          horizontalTitleGap: 8,
-          minLeadingWidth: 20,
-          leading: Icon(
-            icons[n],
-            size: 18,
-            color: hub == null && tab == n ? blue : muted,
-          ),
-          title: Text(
-            tabs[n],
-            style: TextStyle(
-              fontSize: 14,
-              color: hub == null && tab == n ? blue : ink,
-              fontWeight: hub == null && tab == n
-                  ? FontWeight.w600
-                  : FontWeight.w400,
-            ),
-          ),
-          onTap: () {
-            closeMenu();
-            navigate(n);
-          },
-        ),
-      );
-      Widget spacePicker() => _WorkspaceHeading(
-        null,
-        name: title,
-        sidebar: true,
-        change: busy || starting ? null : () => switchWorkspace(closeMenu),
-      );
-      final pageTitle = Text(
-        tabs[tab],
-        style: TextStyle(
-          fontSize: wide ? 22 : 17,
-          color: ink,
-          fontWeight: FontWeight.w700,
-          letterSpacing: -.5,
-        ),
-        overflow: TextOverflow.ellipsis,
-      );
-      final pinTools = c.maxHeight >= 670;
-      final nav = ListTileTheme(
-        data: ListTileThemeData(
-          minTileHeight: _hitHeight(context, 38),
-          dense: true,
-          minVerticalPadding: 1,
-        ),
-        child: Material(
-          color: groupTint,
-          child: Column(
-            children: [
-              Expanded(
-                child: ListView(
-                  padding: EdgeInsets.fromLTRB(10, pinTools ? 10 : 4, 10, 6),
-                  children: [
-                    Padding(
-                      padding: EdgeInsets.only(
-                        left: 9,
-                        bottom: pinTools ? 10 : 2,
-                      ),
-                      child: Row(
-                        children: [
-                          Icon(Icons.cloud_rounded, size: 29, color: blue),
-                          SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              'UCloud',
-                              style: TextStyle(
-                                color: ink,
-                                fontSize: 21,
-                                fontWeight: FontWeight.w700,
-                                letterSpacing: -.6,
-                              ),
-                            ),
-                          ),
-                          if (c.maxWidth < 480 && hub == null)
-                            guideButton(close: closeMenu),
-                          IconButton(
-                            tooltip: 'Quick find',
-                            icon: const Icon(Icons.search),
-                            onPressed: () {
-                              closeMenu();
-                              quickFind();
-                            },
-                          ),
-                        ],
-                      ),
-                    ),
-                    Padding(
-                      padding: EdgeInsets.only(left: 8, bottom: 4),
-                      child: Text('Across workspaces', style: small),
-                    ),
-                    navItem(3),
-                    ListTile(
-                      dense: true,
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                      ),
-                      horizontalTitleGap: 8,
-                      minLeadingWidth: 20,
-                      leading: const Icon(Icons.chat_bubble_outline, size: 18),
-                      title: const Text('Assistant'),
-                      onTap: busy || starting
-                          ? null
-                          : () {
-                              closeMenu();
-                              openChat();
-                            },
-                    ),
-                    Divider(height: pinTools ? 14 : 6),
-                    Padding(
-                      padding: EdgeInsets.only(left: 8),
-                      child: Text('Workspace', style: small),
-                    ),
-                    spacePicker(),
-                    for (final n in [0, 1, 5, if (project != null) 2, 4])
-                      navItem(n),
-                    if (!pinTools) ...hubItems(closeMenu),
-                  ],
-                ),
-              ),
-              const Divider(height: 1),
-              if (pinTools) ...hubItems(closeMenu),
-            ],
-          ),
-        ),
-      );
-      final shortcut = Platform.isMacOS;
-      return PopScope(
-        canPop: hub == null,
-        onPopInvokedWithResult: (didPop, _) {
-          if (!didPop && hub != null) closeHub();
-        },
-        child: CallbackShortcuts(
-          bindings: hub != null
-              ? {const SingleActivator(LogicalKeyboardKey.escape): closeHub}
-              : {
-                  const SingleActivator(
-                    LogicalKeyboardKey.arrowLeft,
-                    alt: true,
-                  ): () =>
-                      traverse(false),
-                  const SingleActivator(
-                    LogicalKeyboardKey.arrowRight,
-                    alt: true,
-                  ): () =>
-                      traverse(true),
-                  SingleActivator(
-                    LogicalKeyboardKey.keyK,
-                    meta: shortcut,
-                    control: !shortcut,
-                  ): quickFind,
-                  if (sideBySide && selectedJob != null)
-                    const SingleActivator(LogicalKeyboardKey.escape): () =>
-                        setState(() => selectedJob = null),
-                  SingleActivator(
-                    LogicalKeyboardKey.keyR,
-                    meta: shortcut,
-                    control: !shortcut,
-                  ): () {
-                    refreshWorkspace();
-                  },
-                  SingleActivator(
-                    LogicalKeyboardKey.keyF,
-                    meta: shortcut,
-                    control: !shortcut,
-                  ): () {
-                    if (tab == 0) navigate(1);
-                    (tab == 3 ? board.focus : localFocus).requestFocus();
-                  },
-                  SingleActivator(
-                    LogicalKeyboardKey.digit1,
-                    meta: shortcut,
-                    control: !shortcut,
-                  ): () =>
-                      navigate(3),
-                  SingleActivator(
-                    LogicalKeyboardKey.digit2,
-                    meta: shortcut,
-                    control: !shortcut,
-                  ): () =>
-                      navigate(1),
-                },
-          child: Focus(
-            autofocus: true,
-            child: Scaffold(
-              key: guideScaffold,
-              bottomNavigationBar:
-                  wide || MediaQuery.sizeOf(context).height < 560
-                  ? null
-                  : Builder(
-                      builder: (c) => NavigationBar(
-                        height: 64,
-                        selectedIndex: hub != null
-                            ? 3
-                            : tab == 3
-                            ? 0
-                            : tab == 1
-                            ? 1
-                            : 3,
-                        onDestinationSelected: busy || starting
-                            ? null
-                            : (i) {
-                                switch (i) {
-                                  case 0:
-                                    navigate(3);
-                                  case 1:
-                                    navigate(1);
-                                  case 2:
-                                    openChat();
-                                  case 3:
-                                    Scaffold.of(c).openDrawer();
-                                }
-                              },
-                        destinations: const [
-                          NavigationDestination(
-                            icon: Icon(Icons.dashboard_outlined),
-                            label: 'Dashboard',
-                          ),
-                          NavigationDestination(
-                            icon: Icon(Icons.terminal),
-                            label: 'Jobs',
-                          ),
-                          NavigationDestination(
-                            icon: Icon(Icons.chat_bubble_outline),
-                            label: 'Assistant',
-                          ),
-                          NavigationDestination(
-                            icon: Icon(Icons.more_horiz),
-                            label: 'More',
-                          ),
-                        ],
-                      ),
-                    ),
-              drawer: wide ? null : Drawer(child: SafeArea(child: nav)),
-              body: SafeArea(
-                child: Row(
-                  children: [
-                    if (wide) SizedBox(width: 206, child: nav),
-                    Expanded(
-                      child: Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          Offstage(
-                            offstage: hub != null,
-                            child: ExcludeFocus(
-                              excluding: hub != null,
-                              child: Column(
-                                children: [
-                                  Material(
-                                    color: surfaceCard,
-                                    child: Padding(
-                                      padding: EdgeInsets.symmetric(
-                                        horizontal: wide ? 22 : 6,
-                                        vertical: 9,
-                                      ),
-                                      child: Row(
-                                        children: [
-                                          if (!wide)
-                                            Builder(
-                                              builder: (ctx) => IconButton(
-                                                icon: const Icon(Icons.menu),
-                                                tooltip: 'Navigation',
-                                                onPressed: () =>
-                                                    Scaffold.of(ctx)
-                                                        .openDrawer(),
-                                              ),
-                                            ),
-                                          Expanded(
-                                            child: !global && tab != 1
-                                                ? _WorkspaceHeading(
-                                                    pageTitle,
-                                                    name:
-                                                        api.demo &&
-                                                            c.maxWidth < 360
-                                                        ? 'DEMO · $title'
-                                                        : title,
-                                                    change: busy || starting
-                                                        ? null
-                                                        : () => switchWorkspace(
-                                                            () {},
-                                                          ),
-                                                  )
-                                                : Column(
-                                                    crossAxisAlignment:
-                                                        CrossAxisAlignment
-                                                            .start,
-                                                    mainAxisSize:
-                                                        MainAxisSize.min,
-                                                    children: [
-                                                      pageTitle,
-                                                      if (tab == 1 &&
-                                                          api.demo &&
-                                                          c.maxWidth < 360)
-                                                        Text(
-                                                          'DEMO',
-                                                          style: small,
-                                                        ),
-                                                    ],
-                                                  ),
-                                          ),
-                                          if (api.demo &&
-                                              tab != 0 &&
-                                              (!labelled || c.maxWidth >= 360))
-                                            Padding(
-                                              padding: EdgeInsets.only(
-                                                right: 6,
-                                              ),
-                                              child: Text(
-                                                'DEMO',
-                                                style: TextStyle(
-                                                  color: sea,
-                                                  fontSize: 11,
-                                                  fontWeight: FontWeight.bold,
-                                                ),
-                                              ),
-                                            ),
-                                          if (!wide &&
-                                              (c.maxWidth >= 450 ||
-                                                  (!labelled &&
-                                                      c.maxWidth >= 360)) &&
-                                              (Platform.isMacOS ||
-                                                  Platform.isLinux ||
-                                                  Platform.isWindows))
-                                            IconButton(
-                                              icon: const Icon(
-                                                Icons.hub_outlined,
-                                                size: 19,
-                                              ),
-                                              tooltip:
-                                                  'Agent access · $agentLabel',
-                                              onPressed: () =>
-                                                  openHub(_Hub.access, 3),
-                                            ),
-                                          if (c.maxWidth >= 1200 &&
-                                              tab == 1 &&
-                                              section == 0)
-                                            IconButton(
-                                              tooltip: split
-                                                  ? 'Single pane'
-                                                  : 'Split view',
-                                              isSelected: split,
-                                              onPressed: () => setState(
-                                                () => split = !split,
-                                              ),
-                                              icon: const Icon(
-                                                Icons.vertical_split_outlined,
-                                              ),
-                                            ),
-                                          if (c.maxWidth >= 480) guideButton(),
-                                          if (tab == 0) sectionMenu(),
-                                          IconButton(
-                                            tooltip: shortcut
-                                                ? 'Refresh  ⌘R'
-                                                : 'Refresh',
-                                            onPressed: loading || busy
-                                                ? null
-                                                : refreshWorkspace,
-                                            icon: const Icon(
-                                              Icons.refresh,
-                                              size: 20,
-                                            ),
-                                          ),
-                                          if (tab == 2 &&
-                                              admin &&
-                                              section == 0 &&
-                                              !workspaceDetail.basic)
-                                            ConstrainedBox(
-                                              constraints: BoxConstraints(
-                                                maxWidth: c.maxWidth < 360
-                                                    ? 128
-                                                    : 180,
-                                              ),
-                                              child: FilledButton.icon(
-                                                style: FilledButton.styleFrom(
-                                                  padding:
-                                                      const EdgeInsets.symmetric(
-                                                        horizontal: 10,
-                                                      ),
-                                                ),
-                                                icon: const Icon(
-                                                  Icons.add,
-                                                  size: 17,
-                                                ),
-                                                label: const Text(
-                                                  'Invite member',
-                                                ),
-                                                onPressed: busy || loading
-                                                    ? null
-                                                    : invite,
-                                              ),
-                                            ),
-                                          if (tab < 4 &&
-                                              tab != 2 &&
-                                              smallHeader)
-                                            IconButton.filled(
-                                              tooltip: 'Start app',
-                                              onPressed:
-                                                  busy || directoryUnavailable
-                                                  ? null
-                                                  : startApp,
-                                              icon: const Icon(Icons.add),
-                                            )
-                                          else if (tab < 4 && tab != 2)
-                                            ConstrainedBox(
-                                              constraints: BoxConstraints(
-                                                maxWidth: c.maxWidth < 360
-                                                    ? 112
-                                                    : compact
-                                                    ? 150
-                                                    : 250,
-                                              ),
-                                              child: Tooltip(
-                                                message: global
-                                                    ? 'Choose launch workspace'
-                                                    : 'Start app in $title',
-                                                child: FilledButton.icon(
-                                                  onPressed:
-                                                      busy ||
-                                                          directoryUnavailable
-                                                      ? null
-                                                      : startApp,
-                                                  icon: const Icon(
-                                                    Icons.add,
-                                                    size: 18,
-                                                  ),
-                                                  label: Text(
-                                                    'Start app',
-                                                    maxLines: 1,
-                                                    overflow:
-                                                        TextOverflow.ellipsis,
-                                                  ),
-                                                ),
-                                              ),
-                                            ),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                  if (loading || busy)
-                                    const LinearProgressIndicator(minHeight: 2)
-                                  else
-                                    const SizedBox(height: 2),
-                                  Expanded(
-                                    child: Row(
-                                      children: [
-                                        Expanded(
-                                          flex: 5,
-                                          child: directoryUnavailable
-                                              ? directoryRecovery()
-                                              : global
-                                              ? activity(compact)
-                                              : workspacePage(
-                                                  wide && !sideBySide,
-                                                  admin,
-                                                ),
-                                        ),
-                                        if (sideBySide &&
-                                            !directoryUnavailable) ...[
-                                          const VerticalDivider(width: 1),
-                                          Expanded(
-                                            flex: 6,
-                                            child: detailPane(),
-                                          ),
-                                        ],
-                                      ],
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                          if (hub != null) hubPage(wide),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-      );
-    },
-  );
+  Widget build(BuildContext context) => homeLayout();
 }

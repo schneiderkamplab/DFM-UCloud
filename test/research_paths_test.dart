@@ -4,9 +4,41 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:ucloud_app/allocation.dart';
 import 'package:ucloud_app/main.dart';
+import 'package:ucloud_app/cloud.dart';
 
 import 'fixture_controls.dart';
 import 'research_fixture.dart';
+
+class _ProjectGroups extends ResearchFixture {
+  bool demoted = false;
+  @override
+  Future<Json> request(
+    String path, {
+    String? project,
+    Map<String, String> query = const {},
+    Json? body,
+  }) async {
+    if (body != null &&
+        const {
+          'projects/v2/renameGroup',
+          'projects/v2/groupMembers',
+          'projects/v2/deleteGroup',
+        }.contains(path)) {
+      writes.add((path, project, body));
+      return {};
+    }
+    final result = await super.request(
+      path,
+      project: project,
+      query: query,
+      body: body,
+    );
+    if (path == 'projects/v2/retrieve' && demoted) {
+      result['status']['myRole'] = 'USER';
+    }
+    return result;
+  }
+}
 
 void main() {
   setUp(() {
@@ -119,6 +151,57 @@ void main() {
       expect(api.writes, isEmpty);
     },
   );
+
+  for (final action in ['Rename', 'Add member', 'Delete group']) {
+    testWidgets('Project groups review $action and recheck current role', (
+      t,
+    ) async {
+      final api = _ProjectGroups();
+      await t.binding.setSurfaceSize(const Size(1240, 900));
+      addTearDown(() => t.binding.setSurfaceSize(null));
+      await t.pumpWidget(MaterialApp(home: Home(api, () {})));
+      await t.pumpAndSettle();
+      final dynamic home = t.state(find.byType(Home));
+      home.goSpace('nlp', 'Language lab', 2);
+      await t.pumpAndSettle();
+      Future<void> tap(String label) => t.tapControl(find.text(label).last);
+      await tap('Groups');
+      await tap('Analysts');
+      expect(find.text('No members'), findsOneWidget);
+      await tap('Close');
+      await t.tapControl(find.byTooltip('Actions').last);
+      await tap(action);
+      if (action == 'Rename') {
+        await t.enterText(find.byType(TextFormField).last, 'Reviewers');
+        await tap('Continue');
+      } else if (action == 'Add member') {
+        await tap(api.user);
+      }
+      expect(api.writes, isEmpty);
+      api.demoted = action == 'Delete group';
+      await tap(action);
+      if (api.demoted) {
+        expect(api.writes, isEmpty);
+        expect(find.textContaining('Project access changed'), findsOneWidget);
+      } else {
+        final (route, scope, payload) = api.writes.single;
+        expect(scope, 'nlp');
+        expect(
+          route,
+          action == 'Rename'
+              ? 'projects/v2/renameGroup'
+              : 'projects/v2/groupMembers',
+        );
+        expect(payload['items'].single, {
+          'group': 'nlp-team',
+          if (action == 'Rename')
+            'newTitle': 'Reviewers'
+          else
+            'username': api.user,
+        });
+      }
+    });
+  }
 
   testWidgets(
     'Invitation access checks the selected group again after review',

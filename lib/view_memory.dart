@@ -85,8 +85,7 @@ extension _Location on _HomeState {
       final entry = entries.first;
       if (dest == 3) {
         updateHome(() {
-          project = entry.key;
-          title = entry.value;
+          directoryController.select(entry.key, entry.value);
         });
         if (value.last != WorkspacePage.dashboard.name) {
           await rememberLocation();

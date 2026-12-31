@@ -2,6 +2,22 @@
 
 ## 2026-12-31
 
+* Prepared 3.5.0 with [session-owned rescans](dashboard.md#folder-sizes), project and account batches, progress, failure details and bounded concurrency. Verified [820 host tests](testing.md) with synthetic data.
+
+* Removed the folder count limit. Saved [measurements](dashboard.md#folder-sizes) across restarts and checked [provider timestamps](contracts.md#storage-measurement-times) per folder. All [808 fixture tests](testing.md) passed, including reopening 12,001 totals. Verified the local Mac build and audit. No installation or release.
+
+* Added a [read-only storage rescan](dashboard.md#folder-sizes) for stale provider totals. Tested account-scoped estimates, sorting and refresh with synthetic data. Left the installed app untouched.
+
+* Replaced and relaunched the [refactored 3.4.1+36](state.md) locally with no backup. Verified the installed signature and byte equality of the launcher and compiled Dart framework. No release.
+
+* Extracted [four feature controllers](architecture.md), kept device and presentation adapters in Home and added [widget-free fixture checks](testing.md). Verified the local Mac build without replacing the installed app.
+
+* Implemented the [3.4.1 review changes](../TODO.md), mapped the [Dart library boundaries](architecture.md) and recorded [scale, visual, recovery and build evidence](testing.md). Installed and launched build 36 locally for review. No release.
+
+* Recorded [16 prioritized findings](review-340.md), corrected the authoring and registry coverage map and expanded [automated journeys](testing.md). Verified 772 passing macOS host fixtures, clean analysis and the qualified local macOS package. No deployment.
+
+* Rechecked the signed IPA and uploaded [3.4.0 (2612.30.4)](state.md) through Xcode. Completed export compliance and verified both internal groups are testing. Submitted both external groups including the public link with automatic notifications. Apple review pending.
+
 * Published [3.4.0](state.md) for all five platforms on GitHub. Verified the public tag, eight digests and the installed Mac app. Recorded fixture results and the TestFlight account blocker.
 
 ## 2026-12-30

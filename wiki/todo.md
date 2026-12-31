@@ -7,9 +7,19 @@ description: Ordered work and acceptance checks.
 
 ## Product roadmap
 
+- [x] Support [background rescans](dashboard.md#folder-sizes) across navigation, one workspace or all connected workspaces. Include progress, cancellation, optional member drives and per-drive failure reporting.
+
+- [x] Add an explicit [size rescan](dashboard.md#folder-sizes) for already indexed drives and folders. Persist every scanned folder across refreshes and restarts until a newer verified scan of that folder arrives. Separate Trash when identified and query balances when opening the comparison.
+
+- [x] Apply the [16 review changes](../TODO.md) to the shared 3.4.1 working tree. See the [package map](architecture.md) and [fixture evidence](testing.md).
+- [ ] Before release, review the new build on devices. Include large text and keyboard focus, large folders, loss of access, background and resume, alert delivery, secure storage errors, SSH disconnect wording and telemetry frame times. Do not treat simulated platforms as native verification.
+- [x] Extract sharing, live event scheduling, directory selection and active jobs into [standalone controllers](architecture.md). Exercise sharing through a fake server and fake storage.
+- [ ] Continue replacing integer route adapters as the owning feature moves to a library. Keep platform channel tests separate from controller fixtures.
+
 - [x] Implement the [15 review items](../TODO.md) for the local 3.4.0 build, including refresh preference failure handling and the [fixture review](testing.md#340-fixture-checks).
 - [x] Verify [3.4.0](state.md) packages including Windows and Linux, publish GitHub downloads and replace the local macOS app.
-- [ ] Finish TestFlight distribution of 3.4.0 (2612.30.4) once Xcode regains App Store Connect access.
+- [x] Verify processing, complete export compliance and assign TestFlight 3.4.0 (2612.30.4) to all four groups.
+- [ ] Verify external approval and public link access to 3.4.0 after Beta App Review.
 - [ ] Complete remaining [physical upgrade and assistive technology checks](testing.md#native-checks-before-publication) on dedicated devices.
 
 - [x] Implement the first [3.3.1 review build](state.md) and verify shared Flutter behavior with fixtures across five target variants.

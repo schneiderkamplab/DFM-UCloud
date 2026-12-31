@@ -24,18 +24,6 @@ class SharingOptions extends StatefulWidget {
   State<SharingOptions> createState() => _SharingOptionsState();
 }
 
-typedef SharingChoice = ({
-  Duration? lifetime,
-  bool notifications,
-  bool details,
-  bool launches,
-  bool stops,
-  bool grants,
-  bool runtime,
-  Set<String> waived,
-  Map<String, String> workspaces,
-});
-
 class _SharingOptionsState extends State<SharingOptions> {
   late final permitted =
       widget.previous?.workspaces.keys.where(options.containsKey).toSet() ??

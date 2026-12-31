@@ -1,3 +1,5 @@
+import 'sample_window.dart';
+
 import 'dart:async';
 
 import 'browser_login.dart';
@@ -26,6 +28,10 @@ typedef ProviderChannel = ({
   void Function() close,
 });
 List<Json> rows(dynamic value) => (value as List? ?? []).cast<Json>();
+
+class TemporaryFailure extends Problem {
+  TemporaryFailure(super.text);
+}
 
 class Problem implements Exception {
   final String text;
@@ -173,6 +179,9 @@ class Cloud {
           code < 500 &&
           code != 408) {
         throw RejectedJob(reason);
+      }
+      if (code >= 500 || code == 408 || code == 429) {
+        throw TemporaryFailure(reason);
       }
       throw Problem(reason);
     }
@@ -684,7 +693,7 @@ class Cloud {
 }
 
 class Metrics {
-  final samples = <List<double>>[];
+  final samples = SampleWindow(3600, 900000);
   final logs = <String>[];
   String? state;
   void receive(Json data, int rank) {
@@ -711,15 +720,7 @@ class Metrics {
                 values.take(3).any((x) => !x.isFinite || x < 0)) {
               continue;
             }
-            if (samples.isNotEmpty && values.first <= samples.last.first) {
-              continue;
-            }
-            samples.add(values);
-            while (samples.length > 3600 ||
-                samples.length > 1 &&
-                    values.first - samples.first.first > 900000) {
-              samples.removeAt(0);
-            }
+            samples.append(values);
           }
         case null:
           logs.add(content.substring(0, min(2048, content.length)));

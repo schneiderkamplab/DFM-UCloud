@@ -1,15 +1,5 @@
 part of 'main.dart';
 
-// For directories sizeInBytes is the directory entry, not its contents.
-int? _reportedBytes(Json file) {
-  final status = file['status'];
-  final value =
-      status?[status?['type'] == 'DIRECTORY'
-          ? 'sizeIncludingChildrenInBytes'
-          : 'sizeInBytes'];
-  return value is int && value >= 0 ? value : null;
-}
-
 String _driveSize(int bytes) {
   const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB', 'EiB'];
   var value = bytes.toDouble(), unit = 0;
@@ -28,7 +18,11 @@ bool _memberDrive(Json d) =>
 
 extension _FolderSizes on _DrivesState {
   String entryPath(Json item) => path.isEmpty ? '/${item['id']}' : item['id'];
-  Future<void> loadRoots(int ticket, List<Json> drives) async {
+  Future<void> loadRoots(
+    int ticket,
+    List<Json> drives, {
+    bool single = false,
+  }) async {
     var index = 0;
     Future<void> worker() async {
       while (active && ticket == scanId && index < drives.length) {
@@ -67,11 +61,34 @@ extension _FolderSizes on _DrivesState {
     await Future.wait(
       List.generate(math.min(4, drives.length), (_) => worker()),
     );
-    if (active && ticket == scanId) finishRoots();
+    if (active && ticket == scanId) {
+      if (single) {
+        refreshProgress();
+      } else {
+        finishRoots();
+      }
+    }
   }
 
   Future<void> driveMap() async {
     if (!active || path.isNotEmpty) return;
+    final ticket = rev;
+    Future<List<Allocation>?> fetchQuota() async {
+      try {
+        final rows = await api.list(
+          'accounting/v2/browseWallets',
+          project: scope,
+        );
+        return rows
+            .map(Allocation.from)
+            .where((a) => a.type == 'STORAGE')
+            .toList();
+      } catch (_) {
+        return null;
+      }
+    }
+
+    final quota = fetchQuota();
     final names = {
       for (final d in listed)
         entryPath(d): '${d['specification']?['title'] ?? d['id']}',
@@ -99,23 +116,54 @@ extension _FolderSizes on _DrivesState {
       {
         'Workspace': home.title,
         'Known sizes': '${tiles.length} of ${names.length}',
-        'Total of reported sizes': tiles.isEmpty
+        'Total of displayed sizes': tiles.isEmpty
             ? 'Unknown'
             : _driveSize(tiles.fold<int>(0, (n, t) => n + t.bytes)),
         'Coverage': 'Shared content may appear more than once. Workspace quotas include storage outside this view.',
-        for (final a in home.balances.where((v) => v.type == 'STORAGE'))
-          '${a.provider} · ${a.name}': a.free
-              ? 'Free'
-              : a.unknown
-              ? 'Quota unavailable'
-              : '${Allocation.format(a.usage!)} / ${Allocation.format(a.quota!)} ${a.unit} used · ${Allocation.format(a.quota! - a.usage!)} remaining',
       },
       actions: [
+        FutureBuilder<List<Allocation>?>(
+          future: quota,
+          builder: (context, snapshot) {
+            if (!active || ticket != rev) return const SizedBox.shrink();
+            if (snapshot.connectionState == ConnectionState.done &&
+                !snapshot.hasData) {
+              return const Text(
+                'UCloud storage quota unavailable. Reopen to retry.',
+              );
+            }
+            if (!snapshot.hasData) return const LinearProgressIndicator();
+            if (snapshot.data!.isEmpty) return const SizedBox.shrink();
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Workspace quota · UCloud accounting', style: strong),
+                for (final a in snapshot.data!)
+                  Text(
+                    '${a.provider} · ${a.name} · ${a.free
+                        ? "Free"
+                        : a.unknown
+                        ? "Quota unavailable"
+                        : "${Allocation.format(a.usage!)} / ${Allocation.format(a.quota!)} ${a.unit} used · ${Allocation.format(a.quota! - a.usage!)} remaining"}',
+                  ),
+                Text(
+                  'Accounting can lag behind file changes. Rescans do not change your quota.',
+                  style: small,
+                ),
+              ],
+            );
+          },
+        ),
         StorageMap(tiles, drill, _driveSize, names: names),
         for (final tile in tiles)
           ListTile(
             title: Text(names[tile.path]!),
-            subtitle: Text(_driveSize(tile.bytes)),
+            subtitle: Text(
+              _describe([
+                _driveSize(tile.bytes),
+                if (m.estimates[tile.path] case final e?) estimateLabel(e),
+              ]),
+            ),
             onTap: () => drill(tile.path),
           ),
         if (missing.isNotEmpty && scanning.isEmpty && !loadingRoots)
@@ -132,12 +180,100 @@ extension _FolderSizes on _DrivesState {
     );
   }
 
-  int? bytesFor(Json item) {
-    if (path.isEmpty) {
-      final total = item['status']?['sizeIncludingChildrenInBytes'];
-      return total is int && total >= 0 ? total : calculated[entryPath(item)];
+  String estimateLabel(SizeEstimate estimate) =>
+      '${estimate.scan == null ? "UCloud scan" : "Scanned"} ${_dateLabel(estimate.at.millisecondsSinceEpoch)}';
+
+  Future<void> saveEstimates() async {
+    if (!await m.estimates.save() && mounted && active) {
+      notice(
+        context,
+        'Could not save sizes on this device. Changes apply to this session only.',
+      );
     }
-    return _reportedBytes(item) ?? calculated[entryPath(item)];
+  }
+
+  // Verify only visible folders with a provider index. Never request a
+  // visualization of every descendant when opening a large scanned drive.
+  void checkSize(String id, int bytes) {
+    if (!_checkedSizes.add(id)) return;
+    _sizeChecks[id] = bytes;
+    if (_checkingSizes) return;
+    _checkingSizes = true;
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => unawaited(checkSizes()),
+    );
+  }
+
+  Future<void> checkSizes() async {
+    var changed = false;
+    try {
+      while (active && _sizeChecks.isNotEmpty) {
+        final id = _sizeChecks.keys.first;
+        final reported = _sizeChecks.remove(id);
+        final revision = rev;
+        try {
+          final result = await api.request(
+            'files/visualize',
+            project: scope,
+            body: {'path': id},
+          );
+          if (!active || revision != rev) continue;
+          if (m.estimates.reconcile(id, result, reported: reported)) {
+            changed = true;
+            orderFiles();
+            refreshProgress();
+          }
+        } catch (_) {
+          // A provider without scan timestamps cannot supersede a manual scan.
+        }
+      }
+    } finally {
+      _checkingSizes = false;
+      if (changed) unawaited(saveEstimates());
+    }
+  }
+
+  int? providerBytes(Json item) {
+    if (path.isNotEmpty) return reportedBytes(item);
+    final total = item['status']?['sizeIncludingChildrenInBytes'];
+    return total is int && total >= 0 ? total : null;
+  }
+
+  int? bytesFor(Json item) {
+    final id = entryPath(item);
+    final folder = path.isEmpty || item['status']?['type'] == 'DIRECTORY';
+    return (mode == 0 && folder ? m.estimates[id]?.bytes : null) ??
+        providerBytes(item) ??
+        calculated[id];
+  }
+
+  Future<void> sizeDetails(String name, String id, Json item) async {
+    final estimate = mode == 0 ? m.estimates[id] : null;
+    final provider = providerBytes(item);
+    final size = bytesFor(item);
+    if (size == null) return;
+    await _details(context, path.isEmpty ? 'Drive size' : 'Folder size', {
+      path.isEmpty ? 'Drive' : 'Folder': name,
+      'Path': id,
+      'Including subfolders': '${_driveSize(size)} · $size bytes',
+      'Source': estimate != null
+          ? estimateLabel(estimate)
+          : provider != null
+          ? 'Reported by UCloud'
+          : 'Calculated from the listing',
+      if (estimate?.scan case final scan?) ...{
+        'Scanned': '${scan.files} files · ${scan.folders} folders',
+        if (scan.trashBytes case final trash?) ...{
+          'In Trash': _driveSize(trash),
+          'Outside Trash': _driveSize(size - trash),
+        },
+        'UCloud reported': provider == null
+            ? 'Unavailable'
+            : _driveSize(provider),
+        'Estimate': 'Includes hidden files. Files may change during or after the scan. Workspace accounting is separate.',
+      } else
+        'Freshness': 'UCloud folder totals can lag behind changes. Use Rescan size to count files directly.',
+    });
   }
 
   void orderFiles() {
@@ -163,45 +299,6 @@ extension _FolderSizes on _DrivesState {
     });
   }
 
-  // Visit only directories missing server totals, including hidden children.
-  // Publish a number only after every page in this subtree was accounted for.
-  Future<int?> walkSize(String root, int ticket) async {
-    final pending = [root];
-    int bytes = 0;
-    while (pending.isNotEmpty) {
-      final dir = pending.removeLast();
-      final entries = <String>{}, cursors = <String>{};
-      String? next;
-      do {
-        if (!active || ticket != scanId) return null;
-        final page = await _readFolder(
-          api,
-          scope,
-          dir,
-          next,
-          hidden: true,
-          requireComplete: true,
-        );
-        if (!active || ticket != scanId) return null;
-        for (final item in rows(page['items'])) {
-          final String id = item['id'];
-          if (!entries.add(id)) return null;
-          final size = _reportedBytes(item);
-          if (size != null) {
-            bytes += size;
-          } else if (item['status']?['type'] == 'DIRECTORY') {
-            pending.add(id);
-          } else {
-            return null;
-          }
-        }
-        next = page['next'];
-        if (next != null && !cursors.add(next)) return null;
-      } while (next != null && next.isNotEmpty);
-    }
-    return bytes;
-  }
-
   Future<void> calculateSizes(List<String> ids) async {
     if (scanning.isNotEmpty || !active) return;
     final ticket = ++scanId;
@@ -213,7 +310,19 @@ extension _FolderSizes on _DrivesState {
       );
       int? total;
       try {
-        total = await walkSize(id, ticket);
+        total = (await scanStorage(
+          id,
+          full: false,
+          current: () => active && ticket == scanId,
+          read: (dir, next) => _readFolder(
+            api,
+            scope,
+            dir,
+            next,
+            hidden: true,
+            requireComplete: true,
+          ),
+        ))?[id]?.bytes;
       } catch (_) {
         total = null;
       }
@@ -221,6 +330,7 @@ extension _FolderSizes on _DrivesState {
       if (total == null) {
         failed++;
       } else {
+        _estimated.remove(id);
         calculated[id] = total;
       }
     }

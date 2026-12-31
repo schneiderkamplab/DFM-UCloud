@@ -25,8 +25,7 @@ extension _Navigation on _HomeState {
       if (!allJobs) {
         updateHome(() {
           allJobs = true;
-          selectedJob = null;
-          submittedId = null;
+          activeJobs.resetFocus();
         });
         await load();
       }
@@ -51,7 +50,7 @@ extension _Navigation on _HomeState {
       final v = _views.putIfAbsent(id.isEmpty ? null : id, _WorkspaceView.new);
       v.sections[1] = section;
       v.search[1] = localSearch.text;
-      v.jobs = jobFilter;
+      v.jobs = activeJobs.status;
       v.history.outcome = viewMemory.history.outcome;
     }
     goSpace(
@@ -141,28 +140,6 @@ Future<String?> _workspacePicker(
 }
 
 // Qualify only ambiguous names. Preserve the full ID in the picker.
-Map<String?, String> _workspaceNames(List<Json> projects, bool personal) {
-  final names = <String?, String>{
-    if (personal) null: 'My workspace',
-    for (final p in projects) p['id']: p['specification']['title'],
-  };
-  final counts = <String, int>{};
-  for (final name in names.values) {
-    counts[name] = (counts[name] ?? 0) + 1;
-  }
-  return names.map((id, name) {
-    if (id == null || counts[name] == 1) return MapEntry(id, name);
-    final short = id.length <= 8 ? id : id.substring(0, 8);
-    final unique =
-        names.keys
-            .whereType<String>()
-            .where((s) => s.startsWith(short))
-            .length ==
-        1;
-    return MapEntry(id, '$name · ${unique ? short : id}');
-  });
-}
-
 class _WorkspaceHeading extends StatelessWidget {
   const _WorkspaceHeading(
     this.heading, {

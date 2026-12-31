@@ -195,6 +195,7 @@ class _GrantApplicationState extends State<GrantApplication>
     });
   }
 
+  late final delivery = _delivery(widget.api, widget.project, grant: true);
   String? error, receipt;
   Json? submittedDocument;
   String? receiptId;
@@ -522,10 +523,15 @@ class _GrantApplicationState extends State<GrantApplication>
       rejected = false;
       submittedDocument = jsonDecode(jsonEncode(body['revision'])) as Json;
       widget.proposal?.state = 'submitting';
-      final result = await widget.api.request(
-        'grants/v2/submitRevision',
-        project: project,
-        body: body,
+      final result = await delivery.send(
+        () => widget.api.request(
+          'grants/v2/submitRevision',
+          project: project,
+          body: body,
+        ),
+        valid: () =>
+            mounted && allowed && ModalRoute.of(context)?.isCurrent == true,
+        rejected: (e) => e is Problem && e is! TemporaryFailure,
       );
       final id = result['id'];
       if (id is! String || id.trim().isEmpty) throw const FormatException();
@@ -540,11 +546,18 @@ class _GrantApplicationState extends State<GrantApplication>
           ? 'Demo complete · No application sent'
           : 'Application submitted · #$id';
     } catch (e) {
-      if (widget.proposal != null) {
+      if (e is DeliveryBlocked) {
+        widget.proposal?.state = 'failed';
+        rejected = true;
+        error = e.text;
+        if (mounted && widget.proposal?.automatic == true) {
+          Navigator.pop(context);
+        }
+      } else if (widget.proposal != null) {
         widget.proposal!.state = 'outcome_unknown';
         receipt =
             'Submission unconfirmed. Check sent applications before retrying.';
-      } else if (e is Problem) {
+      } else if (e is Problem && e is! TemporaryFailure) {
         rejected = true;
         error = e.text;
       } else {
@@ -781,6 +794,14 @@ class _GrantApplicationState extends State<GrantApplication>
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
+                          if (receipt == null)
+                            _PendingDelivery(
+                              delivery,
+                              widget.api,
+                              widget.project,
+                              widget.title,
+                              grant: true,
+                            ),
                           if (receipt != null) ...[
                             _SubmissionReceipt(
                               receiptId == null

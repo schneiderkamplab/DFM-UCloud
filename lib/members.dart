@@ -36,7 +36,7 @@ extension _Members on _HomeState {
       canManageMembers && name != api.user && ['ADMIN', 'USER'].contains(role);
 
   List<Widget> membersPage(String q) {
-    if (failed('Members')) {
+    if (failed(WorkspaceSource.members)) {
       return [
         OutlinedButton(
           onPressed: loading ? null : refreshWorkspace,

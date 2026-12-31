@@ -227,6 +227,8 @@ extension _Interface on _HomeState {
     try {
       final prefs = await SharedPreferences.getInstance();
       if (!mounted || key != detailKey || detailEdited) return;
+      pinDrives = prefs.getBool('$key.pinDrives') ?? false;
+      pinManagement = prefs.getBool('$key.pinManagement') ?? false;
       for (final level in InterfaceDetail.values) {
         final compact = prefs.getBool('$key.compact.${level.name}');
         if (compact != null) board.density.putIfAbsent(level, () => compact);

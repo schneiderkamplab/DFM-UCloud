@@ -3,6 +3,8 @@ okf_version: "0.2"
 ---
 # UCloud client
 
+* [Dart package and feature map](architecture.md) - Shared UI parts, independent libraries and workspace refresh.
+* [3.4.0 product and engineering review](review-340.md) - Priorities, reproductions, acceptance checks and effort estimates.
 * [Automated user journeys](testing.md) - Reproduce fixture tests and interpret coverage.
 * [Interface modes](interface-modes.md) - Choose Beginner, Advanced or Expert and reveal additional tools.
 * [Setup wizards and spotlight tours](guides.md) - Start, resume and reset in-app help.

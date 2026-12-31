@@ -234,6 +234,8 @@ class _ParticipationFixture extends WorkspaceFixture {
 class _PrivateFixture extends WorkspaceFixture {
   bool enabled = true, offline = false;
   int flags = 0;
+  bool shared = true;
+  final edits = <(String, Json)>[];
   final saved = <Json>[];
   @override
   Future<Json> request(
@@ -267,6 +269,14 @@ class _PrivateFixture extends WorkspaceFixture {
             },
           ],
         };
+      case 'hpc/apps/browseCustomGroups':
+        return {'items': <Json>[]};
+      case 'hpc/apps/createCustomGroup':
+      case 'hpc/apps/createCustomCategory':
+      case 'hpc/apps/updateCustom':
+      case 'hpc/apps/deleteCustom':
+        edits.add((path, body!));
+        return {};
       case 'hpc/apps/retrieveEditorEligibility':
         return {
           'providers': [
@@ -292,7 +302,7 @@ software: {type: Container, image: demo}''',
             'groupId': 8,
             'categoryId': 9,
             'flavorName': 'Small',
-            'publishedToProject': true,
+            'publishedToProject': shared,
           },
         };
       case 'hpc/apps/editorValidate':
@@ -496,6 +506,14 @@ void main() {
     await tap(t, 'synthetic');
     await tap(t, 'image v1');
     expect(find.textContaining('layer-A'), findsOneWidget);
+    await tap(t, 'Connect Docker');
+    expect(
+      find.text('docker pull registry.invalid/synthetic/image:v1'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('docker push'), findsNothing);
+    await t.tap(find.text('Close').hitTestable());
+    await t.pumpAndSettle();
     await tap(t, 'Close');
     await t.tap(find.byTooltip('Connect Docker'));
     await t.pumpAndSettle();
@@ -543,6 +561,84 @@ void main() {
       await t.pumpWidget(const SizedBox());
     },
   );
+  Future<void> catalog(WidgetTester t, _PrivateFixture api) async {
+    final state = await home(t, api);
+    state.navigate(1);
+    await t.pumpAndSettle();
+    await tap(t, 'Applications');
+  }
+
+  for (final kind in ['group', 'category']) {
+    testWidgets('Review a new private application $kind before creating it', (
+      t,
+    ) async {
+      final api = _PrivateFixture();
+      await catalog(t, api);
+      await tap(t, 'My apps');
+      await tap(t, 'New $kind');
+      await t.tap(find.text('Create $kind').last);
+      await t.pumpAndSettle();
+      expect(find.text('Enter a title.'), findsOneWidget);
+      await t.enterText(find.byType(TextFormField).first, 'Draft');
+      await t.enterText(find.byType(TextFormField).last, 'Project tools');
+      await t.enterText(find.byType(TextFormField).first, 'Analysis');
+      await t.pumpAndSettle();
+      expect(api.edits, isEmpty);
+      expect(find.textContaining('Project tools'), findsWidgets);
+      await t.tap(find.text('Create $kind').last);
+      await t.pumpAndSettle();
+      expect(
+        api.edits.single.$1,
+        kind == 'group'
+            ? 'hpc/apps/createCustomGroup'
+            : 'hpc/apps/createCustomCategory',
+      );
+      expect(api.edits.single.$2, {
+        'specification': {'title': 'Analysis', 'description': 'Project tools'},
+      });
+    });
+  }
+
+  for (final changed in [false, true]) {
+    testWidgets(
+      'Preview, reject incorrect deletion name and recheck version before unsharing · changed $changed',
+      (t) async {
+        final api = _PrivateFixture();
+        await catalog(t, api);
+        await tap(t, 'Shared sample');
+        await tap(t, 'Manage existing version');
+        await tap(t, 'Preview version');
+        expect(find.text('Local preview only'), findsOneWidget);
+        await tap(t, 'Close');
+        await tap(t, 'Delete version');
+        await t.enterText(find.byType(TextFormField).last, 'different-app');
+        await tap(t, 'Continue');
+        expect(api.edits, isEmpty);
+        await tap(t, 'Make private');
+        expect(api.edits, isEmpty);
+        api.shared = !changed;
+        await t.tap(find.text('Make private').last);
+        await t.pumpAndSettle();
+        if (changed) {
+          expect(api.edits, isEmpty);
+          expect(
+            find.textContaining('original version changed'),
+            findsOneWidget,
+          );
+        } else {
+          expect(api.edits.single.$1, 'hpc/apps/updateCustom');
+          expect(api.edits.single.$2, {
+            'name': 'custom-test',
+            'version': '1',
+            'serviceProvider': 'example',
+            'publishedToProject': false,
+          });
+        }
+        await t.pumpWidget(const SizedBox());
+      },
+    );
+  }
+
   for (final revoked in [true, false]) {
     testWidgets(
       'Custom version keeps placement, stays private and needs review · revoked $revoked',
@@ -684,6 +780,8 @@ void main() {
         await t.pumpAndSettle();
         expect(api.writes, ['projects/v2/deleteMember']);
         expect(state.project, isNull);
+        expect(state.priorPages, isEmpty);
+        expect(state.laterPages, isEmpty);
         expect(state.tab, 0);
         await t.pumpWidget(const SizedBox());
       },

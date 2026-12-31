@@ -969,17 +969,54 @@ class _AssistantChatState extends State<AssistantChat> {
   Future<void> continueTask() async {
     final owner = history.current;
     final before = lines.lastIndexWhere((v) => v.role == 'New context');
-    final earlier = lines.take(before < 0 ? lines.length : before);
+    final earlier = lines.take(before < 0 ? lines.length : before).toList();
+    final turns = [
+      for (final (i, line) in earlier.indexed)
+        if (line.role == 'You' && !sensitiveSetting.hasMatch(line.text)) i,
+    ];
+    int? chosen = turns.lastOrNull;
+    if (turns.length > 1) {
+      chosen = await showDialog<int>(
+        context: context,
+        builder: (c) => SimpleDialog(
+          title: const Text('Choose previous excerpts'),
+          children: [
+            for (final i in turns.reversed)
+              SimpleDialogOption(
+                onPressed: () => Navigator.pop(c, i),
+                child: Text(
+                  earlier[i].text,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+          ],
+        ),
+      );
+      if (chosen == null || !mounted || busy || history.current != owner) {
+        return;
+      }
+    }
+    final turn = chosen == null
+        ? const <_Line>[]
+        : [
+            earlier[chosen],
+            ...earlier
+                .skip(chosen + 1)
+                .takeWhile((v) => v.role != 'You' && v.role != 'New context'),
+          ];
     String excerpt(String role) {
-      final text = earlier.where((l) => l.role == role).lastOrNull?.text ?? '';
+      final text =
+          turn.where((line) => line.role == role).lastOrNull?.text ?? '';
       if (sensitiveSetting.hasMatch(text)) return '';
-      return text.characters.take(800).toString();
+      final chars = text.characters;
+      return chars.length > 800 ? '${chars.take(800)} … [truncated]' : text;
     }
 
     final summary = await _input(
       context,
       'Continue a previous task',
-      'Edit summary',
+      'Previous excerpts',
       lines: 6,
       introduction: const Text(
         'These excerpts stay local until you press Send. Remove anything the current model should not see.',

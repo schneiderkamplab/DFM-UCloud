@@ -255,11 +255,11 @@ extension _AgentPanel on _HomeState {
       TargetPlatform.linux,
       TargetPlatform.windows,
     }.contains(defaultTargetPlatform);
-    final server = agent, grant = saved;
-    if (server == null && !paused) {
+    final server = agent, grant = sharing.saved;
+    if (server == null && !sharing.paused) {
       return SharingOptions(
         title,
-        desktop && canSave,
+        desktop && sharing.store != null,
         choices: accountSpaces,
         current: project ?? personalId,
         internal: !desktop,
@@ -271,16 +271,7 @@ extension _AgentPanel on _HomeState {
             openChat(initialAccess: choice);
             return;
           }
-          await startSharing(
-            choice.details,
-            choice.launches,
-            choice.lifetime,
-            choice.workspaces,
-            stops: choice.stops,
-            runtime: choice.runtime,
-            grants: choice.grants,
-            waived: choice.waived,
-          );
+          reportSharing(await sharing.start(choice));
           if (mounted && agent != null) updateHome(() => accessPages[3] = 0);
         },
       );
@@ -290,8 +281,8 @@ extension _AgentPanel on _HomeState {
       page: accessPages[3],
       server: server,
       grant: grant,
-      persistent: canSave,
-      reason: restoreFailed
+      persistent: sharing.store != null,
+      reason: sharing.restoreFailed
           ? 'Keychain could not be read. You can remove the saved access.'
           : !dashboardReady
           ? 'Workspace checks are incomplete.'
@@ -300,9 +291,11 @@ extension _AgentPanel on _HomeState {
           ? 'None of the saved workspaces are available.'
           : 'The saved local port could not be reopened.',
       onAction: (action) async {
-        if (agent != server || saved != grant || starting || busy) return;
+        if (agent != server || sharing.saved != grant || starting || busy) {
+          return;
+        }
         if (action == SharingAction.stop) {
-          await stopSharing();
+          reportSharing(await sharing.stop());
         } else {
           await load();
         }

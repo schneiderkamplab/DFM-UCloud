@@ -426,7 +426,7 @@ void main() {
     await t.pumpAndSettle();
     home.navigate(1);
     await t.pumpAndSettle();
-    expect(home.jobFilter, 'Running');
+    expect(home.activeJobs.status, 'Running');
     expect(home.localSearch.text, 'Seg');
     home.navigate(3);
     await t.pumpAndSettle();

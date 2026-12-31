@@ -10,6 +10,7 @@ const _fileOrders = {
 };
 
 class _DriveMemory {
+  final estimates = ScanEstimates();
   int syncTab = 0;
   String? sort, driveSort;
   String trash = '', upload = '';
@@ -146,6 +147,13 @@ class _DrivesState extends State<_Drives> {
     setState(() {
       if (drives) {
         memory.driveSort = value;
+        if (!value.startsWith('Name') && listed.length > 12) {
+          scanning = '';
+          final ticket = ++scanId;
+          _rootReads.addAll(listed.map(entryPath));
+          loadingRoots = true;
+          unawaited(loadRoots(ticket, listed.toList()));
+        }
       } else {
         memory.sort = value;
       }
@@ -192,7 +200,29 @@ class _DrivesState extends State<_Drives> {
   }
 
   List<Json> listed = [];
+  // This State belongs to one account and workspace. Never reuse estimates
+  // across a visibility change, a mutation or a different folder.
   final calculated = <String, int>{};
+  (String, bool)? _sizeScope;
+  final _estimated = <String>{};
+  final _rootReads = <String>{};
+  final _checkedSizes = <String>{};
+  final _sizeChecks = <String, int>{};
+  bool _checkingSizes = false;
+
+  List<Json> previewRows = const [];
+  bool preservePosition = false;
+
+  void ensureRoot(Json row) {
+    final ticket = scanId;
+    if (!_rootReads.add(entryPath(row))) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (active && ticket == scanId) {
+        unawaited(loadRoots(ticket, [row], single: true));
+      }
+    });
+  }
+
   String scanning = '';
   int? reviewingFiles;
   int reviewGeneration = 0;
@@ -204,12 +234,20 @@ class _DrivesState extends State<_Drives> {
     scanning = progress;
     if (progress.isEmpty) orderFiles();
   });
-  void invalidateSizes() {
+  void invalidateSizes({bool keep = false}) {
     scanId++;
     loadingRoots = false;
     scanning = '';
     listed = [];
-    calculated.clear();
+    _rootReads.clear();
+    _checkedSizes.clear();
+    _sizeChecks.clear();
+    m.estimates.resetLookup();
+    previewRows = const [];
+    _estimated.clear();
+    if (!keep || _sizeScope != (path, m.hidden)) calculated.clear();
+    _sizeScope = (path, m.hidden);
+    _estimated.addAll(calculated.keys);
   }
 
   final selected = <String, bool>{};
@@ -243,7 +281,7 @@ class _DrivesState extends State<_Drives> {
     if (mounted) setState(() {});
   }
 
-  bool refreshListing() {
+  bool refreshListing({bool background = false}) {
     if (!active || mode != 0 && mode != 4) return false;
     if (m.upload.isEmpty &&
         reviewingFiles == null &&
@@ -251,24 +289,27 @@ class _DrivesState extends State<_Drives> {
         !reading &&
         !loadingRoots) {
       setState(() {
-        invalidateSizes();
+        preservePosition = background;
+        invalidateSizes(keep: background);
         rev++;
       });
     }
     return true;
   }
 
-  void refreshIfIdle() {
+  bool refreshIfIdle({bool transfer = false}) {
     if (fileFilter.isNotEmpty ||
         selected.isNotEmpty ||
         scanning.isNotEmpty ||
         loadingRoots ||
         saving != null ||
         m.queue != null ||
-        reading) {
-      return;
+        reading ||
+        m.upload.isNotEmpty ||
+        reviewingFiles != null) {
+      return false;
     }
-    refreshListing();
+    return refreshListing(background: !transfer);
   }
 
   bool reading = false;
@@ -552,8 +593,13 @@ class _DrivesState extends State<_Drives> {
   }
 
   Future<List<Json>> load(String target) async {
-    invalidateSizes();
+    invalidateSizes(keep: preservePosition);
+    preservePosition = false;
     final initialScan = scanId;
+    if (mode == 0 && !api.demo) {
+      await m.estimates.restore(api.origin, account, scope);
+      if (!active || initialScan != scanId) return [];
+    }
     if (!api.demo && (m.driveSort == null || m.sort == null)) {
       await restoreOrdering();
       if (!active || initialScan != scanId) return [];
@@ -580,8 +626,12 @@ class _DrivesState extends State<_Drives> {
       listed = visibleDrives.values.toList();
       orderFiles();
       if (mode == 0 && listed.isNotEmpty) {
+        final eager = ordering.startsWith('Name')
+            ? listed.take(12).toList()
+            : listed.toList();
+        _rootReads.addAll(eager.map(entryPath));
         loadingRoots = true;
-        unawaited(loadRoots(ticket, listed.toList()));
+        unawaited(loadRoots(ticket, eager));
       }
       return listed;
     }
@@ -598,6 +648,9 @@ class _DrivesState extends State<_Drives> {
       );
       if (!mounted || !active || ticket != rev) return [];
       result.addAll(rows(page['items']));
+      if (previewRows.isEmpty && result.isNotEmpty && page['next'] != null) {
+        setState(() => previewRows = result.take(50).toList());
+      }
       next = page['next'];
       if (next != null && !seen.add(next)) throw const FormatException();
     } while (next != null && next.isNotEmpty);
@@ -608,6 +661,10 @@ class _DrivesState extends State<_Drives> {
     selected.removeWhere((key, _) => !fresh.containsKey(key));
     selected.updateAll((key, _) => fresh[key]!);
     if (!selected.containsKey(selectionAnchor)) selectionAnchor = null;
+    previewRows = const [];
+    final present = result.map(entryPath).toSet();
+    calculated.removeWhere((key, _) => !present.contains(key));
+    _estimated.retainAll(present);
     listed = result;
     orderFiles();
     return result;
@@ -618,9 +675,14 @@ class _DrivesState extends State<_Drives> {
     final sizeLabel = root ? 'Drive size' : 'Folder size';
     final folder = root || status?['type'] == 'DIRECTORY';
     final id = entryPath(item);
+    if (root && mode == 0 && ordering.startsWith('Name')) ensureRoot(item);
     final name = root ? _specName(item) : id.split('/').last;
     final trash = status?['icon'] == 'DIRECTORY_TRASH';
     final size = bytesFor(item);
+    final estimate = folder && mode == 0 ? m.estimates[id] : null;
+    if ((estimate == null ? null : providerBytes(item)) case final int bytes) {
+      checkSize(id, bytes);
+    }
     final support = status?['resolvedSupport']?['support'];
     final edit = editableFile(item);
     return _entry(
@@ -638,6 +700,7 @@ class _DrivesState extends State<_Drives> {
           'Checking size…'
         else if (folder && (!root || mode == 0))
           'Size unavailable',
+        if (estimate != null) estimateLabel(estimate),
         _dateLabel(status?['modifiedAt']),
         if (root && mode == 4) 'Trash',
       ]),
@@ -704,6 +767,13 @@ class _DrivesState extends State<_Drives> {
                   if (edit) 'Cut',
                 ],
                 if (folder && size != null) sizeLabel,
+                if (folder &&
+                    !trash &&
+                    mode == 0 &&
+                    !loadingRoots &&
+                    scanning.isEmpty)
+                  'Rescan size',
+                if (estimate != null) 'Use UCloud size',
                 if ((!root || mode == 0) &&
                     !loadingRoots &&
                     folder &&
@@ -784,13 +854,15 @@ class _DrivesState extends State<_Drives> {
                     refresh: refresh,
                   );
                 } else if (a == sizeLabel && size != null) {
-                  _details(context, sizeLabel, {
-                    (root ? 'Drive' : 'Folder'): id,
-                    'Including subfolders': '${_driveSize(size)} · $size bytes',
-                    'Source': calculated.containsKey(id)
-                        ? 'Calculated from the listing'
-                        : 'Reported by UCloud',
+                  sizeDetails(name, id, item);
+                } else if (a == 'Rescan size') {
+                  rescan(name, id);
+                } else if (a == 'Use UCloud size') {
+                  setState(() {
+                    m.estimates.forget(id);
+                    orderFiles();
                   });
+                  unawaited(saveEstimates());
                 } else if (a == 'Open in new tab') {
                   newFolderTab(id);
                 } else if (a == 'Calculate size') {
@@ -1035,6 +1107,12 @@ class _DrivesState extends State<_Drives> {
                 ),
               MenuAnchor(
                 menuChildren: [
+                  if (mode == 0)
+                    MenuItemButton(
+                      onPressed: rescanDrives,
+                      leadingIcon: const Icon(Icons.manage_search),
+                      child: const Text('Rescan drive sizes'),
+                    ),
                   if (mode == 0 && path.isEmpty && listed.isNotEmpty)
                     MenuItemButton(
                       onPressed: driveMap,
@@ -1108,6 +1186,12 @@ class _DrivesState extends State<_Drives> {
               ],
             ),
         ],
+        if (_estimated.isNotEmpty && scanning.isEmpty && !loadingRoots)
+          TextButton.icon(
+            icon: const Icon(Icons.calculate_outlined),
+            label: const Text('Recalculate previous estimates'),
+            onPressed: () => calculateSizes(_estimated.toList()),
+          ),
         if (scanning.isEmpty &&
             !loadingRoots &&
             (path.isNotEmpty || mode == 0) &&
@@ -1244,6 +1328,8 @@ class _DrivesState extends State<_Drives> {
               (v) => _specName(v),
               fileRow,
               key: ValueKey(rev),
+              scrollKey: PageStorageKey((account, scope, mode, path, m.hidden)),
+              preview: previewRows,
               initialFilter: fileFilter,
               onFilter: filterFiles,
               actions: toolbar,

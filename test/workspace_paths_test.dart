@@ -226,6 +226,44 @@ void main() {
     },
   );
   testWidgets(
+    'Sync reviews device changes independently of synchronized folders',
+    (t) async {
+      final api = _Sync();
+      await t.binding.setSurfaceSize(const Size(1150, 860));
+      addTearDown(() => t.binding.setSurfaceSize(null));
+      await t.pumpWidget(MaterialApp(home: Home(api, () {})));
+      await t.pumpAndSettle();
+      final dynamic state = t.state(find.byType(Home));
+      state.goSpace(null, 'My workspace', 5);
+      await t.pumpAndSettle();
+      Future<void> tap(String label) => t.tapControl(find.text(label).last);
+      await tap('Synchronization');
+      await tap('Fixture site');
+      await t.tapControl(find.byTooltip('Remove device'));
+      await tap('Cancel');
+      expect(api.changes, isEmpty);
+      await tap('Fixture site');
+      await tap('Add device');
+      final id = List.filled(8, 'BCDEFGH').join('-');
+      for (final value in [id, 'Tablet']) {
+        await t.enterText(find.byType(TextFormField).last, value);
+        await tap('Continue');
+      }
+      expect(api.changes, isEmpty);
+      await tap('Add device');
+      final request = api.changes.single;
+      expect(request['expectedETag'], 'original');
+      expect(request['config']['devices'], [
+        {'deviceId': api.device, 'label': 'Laptop'},
+        {'deviceId': id, 'label': 'Tablet'},
+      ]);
+      expect(request['config']['folders'], [
+        {'ucloudPath': '/9/data'},
+      ]);
+    },
+  );
+
+  testWidgets(
     'Sync shows verified server, checks revision before reset and preserves devices on folder removal',
     (t) async {
       final api = _Sync();

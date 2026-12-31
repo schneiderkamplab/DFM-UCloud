@@ -1,20 +1,17 @@
 part of 'main.dart';
 
-typedef _JobSelection = ({String? owner, int days, String order});
-const _initialSelection = (owner: null, days: 0, order: 'Default');
-
 extension _SelectActive on _HomeState {
-  Future<void> filterActive(List<_Run> source) async {
-    var owner = jobSelection.owner,
-        days = jobSelection.days,
-        order = jobSelection.order;
+  Future<void> filterActive(Iterable<ActiveRun> source) async {
+    var owner = activeJobs.selection.owner,
+        days = activeJobs.selection.days,
+        order = activeJobs.selection.order;
     final owners = {
       ?owner,
       for (final r in source)
         if (r.$2['owner']?['createdBy'] is String)
           r.$2['owner']['createdBy'] as String,
     }.toList()..sort();
-    final result = await showDialog<_JobSelection>(
+    final result = await showDialog<JobSelection>(
       context: context,
       builder: (c) => AlertDialog(
         title: const Text('Filter active jobs'),
@@ -73,7 +70,7 @@ extension _SelectActive on _HomeState {
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(c, _initialSelection),
+            onPressed: () => Navigator.pop(c, defaultJobSelection),
             child: const Text('Reset'),
           ),
           TextButton(
@@ -90,47 +87,14 @@ extension _SelectActive on _HomeState {
     );
     if (mounted && result != null) {
       updateHome(() {
-        jobSelection = result;
-        submittedId = null;
+        activeJobs.selection = result;
+        activeJobs.clearSubmission();
       });
     }
   }
 
-  List<_Run> filterSort(List<_Run> runs) {
-    final s = jobSelection;
-    if (s == _initialSelection) return runs;
-    final since = DateTime.now()
-        .subtract(Duration(days: s.days))
-        .millisecondsSinceEpoch;
-    runs.removeWhere(
-      (r) =>
-          s.owner != null && s.owner != r.$2['owner']?['createdBy'] ||
-          s.days > 0 && (r.$2['createdAt'] ?? 0) < since,
-    );
-    int time(_Run r) => r.$2['createdAt'] ?? 0;
-    int end(_Run r) {
-      final t = r.$2['status']?['expiresAt'];
-      return t is int && t > 0 ? t : 0x7fffffffffffffff;
-    }
-
-    if (s.order != 'Default') {
-      runs.sort(
-        (a, b) => switch (s.order) {
-          'Newest' => time(b).compareTo(time(a)),
-          'Oldest' => time(a).compareTo(time(b)),
-          'Expires first' => end(a).compareTo(end(b)),
-          'Name' => jobName(
-            a.$2,
-          ).toLowerCase().compareTo(jobName(b.$2).toLowerCase()),
-          _ => a.$1.name.compareTo(b.$1.name),
-        },
-      );
-    }
-    return runs;
-  }
-
-  Future<void> reviewSelection(List<_Run> matches) async {
-    final selected = <(String?, String), _Run>{};
+  Future<void> reviewSelection(List<ActiveRun> matches) async {
+    final selected = <(String?, String), ActiveRun>{};
     final eligible = {
       for (final r in matches)
         if (['RUNNING', 'IN_QUEUE'].contains(r.$2['status']?['state']))
