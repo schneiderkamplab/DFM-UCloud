@@ -2,6 +2,8 @@
 
 ## 2026-12-31
 
+* Published [3.5.0](state.md) for all five platforms after [fixture and binary checks](testing.md). Verified macOS installation and all four TestFlight groups. Documented how [storage accounting](dashboard.md#folder-sizes) differs from measured folder totals.
+
 * Prepared 3.5.0 with [session-owned rescans](dashboard.md#folder-sizes), project and account batches, progress, failure details and bounded concurrency. Verified [820 host tests](testing.md) with synthetic data.
 
 * Removed the folder count limit. Saved [measurements](dashboard.md#folder-sizes) across restarts and checked [provider timestamps](contracts.md#storage-measurement-times) per folder. All [808 fixture tests](testing.md) passed, including reopening 12,001 totals. Verified the local Mac build and audit. No installation or release.

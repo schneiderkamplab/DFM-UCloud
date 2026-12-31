@@ -7,6 +7,9 @@ description: Ordered work and acceptance checks.
 
 ## Product roadmap
 
+- [x] Verify TestFlight 3.5.0 (2612.31.1) processing, export compliance, tester notes, both internal groups and both external review submissions.
+- [ ] Verify Apple approves 3.5.0 and offers it to both external groups including the [public link](https://testflight.apple.com/join/qBzueskK).
+
 - [x] Support [background rescans](dashboard.md#folder-sizes) across navigation, one workspace or all connected workspaces. Include progress, cancellation, optional member drives and per-drive failure reporting.
 
 - [x] Add an explicit [size rescan](dashboard.md#folder-sizes) for already indexed drives and folders. Persist every scanned folder across refreshes and restarts until a newer verified scan of that folder arrives. Separate Trash when identified and query balances when opening the comparison.

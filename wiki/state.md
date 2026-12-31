@@ -5,7 +5,7 @@ description: Implementation and verification evidence.
 ---
 # Current state
 
-**2026-12-31 · 3.5.0+36 release candidate.** [Background size scans](dashboard.md#folder-sizes) span projects and keep up to four folder reads in flight. [Fixture checks](testing.md) cover navigation, cancellation and scoped publication. No live workload testing.
+**2026-12-31 · [3.5.0+36 released](https://github.com/schneiderkamplab/DFM-UCloud/releases/tag/v3.5.0).** Tag `4ec2c4d` and all eight remote asset digests verified. Windows, Linux and Android packages came from Actions. Mac and iOS packages came from the audited local builds. At publication the separate hosted Mac preview was testing and the hosted iOS preview was queued. Installed and launched the verified Mac build without a backup. TestFlight 2612.31.1 processed, compliance and notes saved, both internal groups Testing. Both external groups including the [public link](https://testflight.apple.com/join/qBzueskK) showed Waiting for Review with automatic notification enabled. [Background size scans](dashboard.md#folder-sizes) span projects and keep up to four folder reads in flight. [Fixture checks](testing.md) cover navigation, cancellation and scoped publication. No live workload testing.
 
 **2026-12-31 · 3.4.1+36 local rescan build.** Added [explicit storage rescans](dashboard.md#folder-sizes) with all folder totals persisted locally, newer scan timestamps taking precedence per path and fresh wallet reads on comparison. [808 fixtures passed](testing.md). Built and audited locally. Installed this single-target version and verified both executable files and the running process. No publication.
 
