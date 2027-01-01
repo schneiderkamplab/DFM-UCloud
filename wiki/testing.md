@@ -7,7 +7,9 @@ description: Reproduce offline interactions and estimate Dart feature coverage a
 
 ## 3.5.1 TestFlight packaging
 
-Apple validation rejected build 2701.1.1 because the remote scanner had a Python file extension. Commit `56e194d` packages it as a text asset with identical contents. The client reads it as text for the provider shell. The iOS audit rejects bundled Python files. Analysis, 926 host fixtures, 17 disposable iOS simulator checks, three audit regression tests, the macOS build and its ad hoc signature audit passed. The replacement 2701.1.2 archive passed symbol, signature and binary checks. This change follows the published GitHub tag.
+Apple validation rejected the standalone scanner in 2701.1.1 and rejected it again as a text asset in 2701.1.2. In 2701.1.3 (`4b988df`) the remote command is a Dart constant inside the signed executable. Its runtime value matched the original source byte for byte. It runs only in the selected remote shell. The iOS audit rejects both earlier paths.
+
+Analysis, 926 host fixtures, 17 disposable iOS simulator checks, three audit regression tests, the macOS build and its ad hoc signature audit passed. The iOS archive and signed export passed their audits. Xcode confirmed upload and App Store Connect showed Processing. The GitHub release tag predates these packaging changes.
 
 ## 3.5.1 release checks · 2027-01-01
 
