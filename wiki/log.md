@@ -2,6 +2,8 @@
 
 ## 2027-01-01
 
+Published [3.5.1](state.md) on GitHub for all five targets, verified [packages and fixture results](testing.md#351-release-checks--2027-01-01) and launched the installed Mac build. The audited TestFlight archive awaits Xcode distribution authentication.
+
 Removed support for reading obsolete indexes. Require a validated partitioned manifest in the scanner, Files, terminal and device cache. Preparing 3.5.1 for distribution.
 
 Implemented [partition support in the local scanner](contracts.md#subtree-partitions-and-device-cache) and added [encrypted device caching](dashboard.md#downloaded-indexes). The audited 3.5.1+37 macOS build was installed and restarted after [fixture checks](testing.md#subtree-caching--2027-01-01). No distribution or live workload tests.

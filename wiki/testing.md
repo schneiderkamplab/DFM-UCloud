@@ -5,6 +5,14 @@ description: Reproduce offline interactions and estimate Dart feature coverage a
 ---
 # Automated user journeys
 
+## 3.5.1 release checks · 2027-01-01
+
+The first analysis run flagged three missing blocks. After enclosing the validation branches, `b97ed74` passed formatting, analysis, 926 Flutter tests on macOS, the MCP smoke test, four Apple audit and registrant tests and 17 native fixtures on a disposable iPhone 18 Pro simulator running iOS 27.0. No production workloads or drive changes were involved.
+
+Checked the local macOS and unsigned iOS packages for version 3.5.1 build 37, packaged icons and matching scanner source. The ad hoc verification copy of the iOS app matched the unsigned executable sections across 13 Mach-O files. The TestFlight archive passed its Apple engine, signature and symbol checks. Verified both installed Mac executables against the build and launched the app from `/Applications` without a backup.
+
+[Release verification](https://github.com/schneiderkamplab/DFM-UCloud/actions/runs/53146766354) passed analysis, tests, icons, the Android emulator and Windows, Linux and Android packaging. [Native desktop fixtures](https://github.com/schneiderkamplab/DFM-UCloud/actions/runs/53146769431) passed on Windows and Linux. Checked the three downloaded artifact digests, package versions, Linux policy files and all eight published asset digests. The separate hosted Apple previews were still pending at publication. The release uses the local Apple packages.
+
 ## Mandatory partitions · 2027-01-01
 
 The strict-format [job fixtures](../test/job_index_test.dart) reject older summaries, missing pages and invalid versions and exercise confirmed full replacement on disk. Ten cache and job index dialogs passed across all platform variants on macOS. No real index was replaced.
