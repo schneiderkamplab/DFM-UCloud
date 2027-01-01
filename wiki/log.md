@@ -2,6 +2,8 @@
 
 ## 2027-01-01
 
+Completed [3.5.1 TestFlight](state.md) compliance and tester notes. Verified two internal groups testing, both external groups awaiting review, automatic notification enabled and the public invitation page available.
+
 Consolidated the [Drive size shortcut](dashboard.md#folder-sizes) after the TestFlight upload. Verified both row widths and the dialog.
 
 Uploaded [3.5.1 build 2701.1.3](testing.md#351-testflight-packaging) after Apple rejected two standalone scanner assets. The remote command now ships in the signed executable.
