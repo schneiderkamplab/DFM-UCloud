@@ -82,7 +82,7 @@ extension _Overview on _HomeState {
                 });
               }
             },
-            child: _BalanceCard(a),
+            child: _BalanceCard(a, this),
           ),
         if (balances.isEmpty && !loading)
           Text(

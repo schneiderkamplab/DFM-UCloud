@@ -1,5 +1,10 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
+
+import 'package:crypto/crypto.dart';
+import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
+import 'package:ucloud_app/index_cache.dart';
 
 import 'package:ucloud_app/apple_transport.dart';
 
@@ -11,6 +16,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ucloud_app/main.dart';
+import 'package:ucloud_app/scan_settings.dart';
 import 'package:ucloud_app/cloud.dart';
 
 class _Sizes extends Preview {
@@ -223,6 +229,26 @@ class _StaleDrive extends _Roots {
   }
 }
 
+class _ModeDrive extends _StaleDrive {
+  int modified = 20;
+  @override
+  Future<Json> request(
+    String path, {
+    String? project,
+    Json? body,
+    Map<String, String> query = const {},
+  }) async {
+    if (path == 'files/retrieve' && query['id'] == '/2/data') {
+      return folder('/2/data', 99999999);
+    }
+    return super.request(path, project: project, body: body, query: query);
+  }
+
+  @override
+  Json folder(String id, [int? total]) =>
+      super.folder(id, total)..['status']['modifiedAt'] = modified;
+}
+
 class _Batch extends _StaleDrive {
   final visited = <(String?, String)>[];
   @override
@@ -256,6 +282,98 @@ class _Batch extends _StaleDrive {
   }
 }
 
+class _Throttled extends _Batch {
+  int attempts = 0;
+  @override
+  Future<Json> request(
+    String path, {
+    String? project,
+    Json? body,
+    Map<String, String> query = const {},
+  }) async {
+    if (path == 'files/browse' &&
+        query['path'] == '/2/data' &&
+        ++attempts <= 4) {
+      throw TemporaryFailure('untrusted diagnostic', statusCode: 429);
+    }
+    return super.request(path, project: project, query: query, body: body);
+  }
+}
+
+class _LargeScan extends _Batch {
+  _LargeScan(this.cap);
+  final int cap;
+  final pages = <Map<String, String>>[];
+  @override
+  Future<Json> request(
+    String path, {
+    String? project,
+    Json? body,
+    Map<String, String> query = const {},
+  }) async {
+    if (path == 'files/browse' && query['path'] == '/1') {
+      pages.add(query);
+      final start = int.parse(query['next'] ?? '0');
+      final end = start + int.parse(query['itemsPerPage']!).clamp(1, cap);
+      return {
+        'items': [
+          for (var i = start; i < end && i < 1000; i++) file('/1/.$i', 1024),
+        ],
+        if (end < 1000) 'next': '$end',
+      };
+    }
+    return super.request(path, project: project, query: query, body: body);
+  }
+}
+
+class _StoragePanelFixture extends _Batch {
+  @override
+  Future<Json> request(
+    String path, {
+    String? project,
+    Json? body,
+    Map<String, String> query = const {},
+  }) async {
+    if (path == 'accounting/v2/browseWallets') {
+      return {
+        'items': [
+          {
+            'paysFor': {
+              'productType': 'STORAGE',
+              'name': 'Disk',
+              'provider': 'test-provider',
+              'accountingUnit': {'name': 'GB'},
+            },
+            'totalUsage': 51000,
+            'localUsage': 50500,
+            'activeUsage': 50000,
+            'activeQuota': 50000,
+            'maxUsable': 0,
+          },
+        ],
+      };
+    }
+    if (path == 'files/collections/browse') {
+      return {
+        'items': [
+          for (final id in ['2', '3'])
+            {
+              'id': id,
+              'specification': {
+                'title': id == '2' ? 'Zeta' : 'Archive',
+                'product': {
+                  'provider': 'test-provider',
+                  'category': id == '2' ? 'Disk' : 'Other',
+                },
+              },
+            },
+        ],
+      };
+    }
+    return super.request(path, project: project, query: query, body: body);
+  }
+}
+
 class _PersistentRoots extends _Roots {
   @override
   bool get demo => false;
@@ -277,6 +395,217 @@ class _PersistentRoots extends _Roots {
       body: body,
       query: query,
     );
+  }
+}
+
+class _TemporaryDrive extends _PersistentRoots {
+  @override
+  Future<Json> request(
+    String path, {
+    String? project,
+    Json? body,
+    Map<String, String> query = const {},
+  }) async {
+    final permissions = {
+      'myself': ['EDIT'],
+    };
+    if (path == 'jobs/browse' && query['includeParameters'] == 'true') {
+      return {'items': []};
+    }
+    if (path == 'files/collections/retrieve' && query['id'] == '2') {
+      return {
+        'id': '2',
+        'permissions': permissions,
+        'owner': {'project': 'nlp'},
+        'specification': {
+          'title': 'Zeta',
+          'product': {'provider': 'ucloud'},
+        },
+      };
+    }
+    if (path == 'files/retrieve' && query['id'] == '/2') {
+      return {
+        'id': '/2',
+        'status': {'type': 'DIRECTORY'},
+        'permissions': permissions,
+      };
+    }
+    if (path == 'hpc/apps/byNameAndVersion') {
+      return {
+        'metadata': {'name': 'terminal-ubuntu', 'version': '1'},
+        'invocation': {'parameters': []},
+      };
+    }
+    if (path == 'jobs/requestDynamicParameters') {
+      return {'parametersByProvider': <String, dynamic>{}};
+    }
+    if (path == 'products/v2/browse') {
+      return {
+        'items': [
+          {
+            'category': {
+              'name': 'cpu',
+              'provider': 'ucloud',
+              'freeToUse': true,
+            },
+            'name': 'small',
+            'cpu': 2,
+          },
+        ],
+      };
+    }
+    return super.request(path, project: project, query: query, body: body);
+  }
+}
+
+class _IndexedDrive extends _PersistentRoots {
+  @override
+  Future<Json> request(
+    String path, {
+    String? project,
+    Json? body,
+    Map<String, String> query = const {},
+  }) async {
+    if (path == 'files/visualize') {
+      return {
+        'complete': true,
+        'lastUpdatedAt': 1,
+        'entries': [
+          {'path': body!['path'], 'type': 'DIRECTORY', 'sizeInBytes': 600},
+        ],
+      };
+    }
+    if (path == 'jobs/browse' && query['includeParameters'] == 'true') {
+      expect(project, 'nlp');
+      expect(query['filterState'], 'RUNNING');
+      Json mount(String scope, int cpu) {
+        final job = Preview.job('$cpu', 'Compute $cpu', 'demo', 'RUNNING');
+        job['status']['resolvedProduct'] = {'cpu': cpu};
+        job['owner'] = {'project': scope};
+        job['specification']['resources'] = [
+          {'type': 'file', 'path': '/2/', 'mountPath': ''},
+        ];
+        return job;
+      }
+
+      return {
+        'items': [mount('nlp', 2), mount('nlp', 16), mount('elsewhere', 64)],
+      };
+    }
+    if (path == 'files/retrieve' &&
+        query['id'] == '/2/.ucloud_index/summary.json') {
+      return file(query['id']!, 200);
+    }
+    return super.request(path, project: project, body: body, query: query);
+  }
+
+  @override
+  Future<List<int>> fileBytes(
+    String? project,
+    String path, {
+    int limit = 1048576,
+  }) async {
+    expect(path, '/2/.ucloud_index/summary.json');
+    expect(project, 'nlp');
+    return utf8.encode(
+      jsonEncode({
+        'format': 'dfm-ucloud-folders-2',
+        'pageVersion': 1,
+        'pages': [
+          ['', '', 'a' * 64, 100, 200],
+        ],
+        'at': DateTime.now().millisecondsSinceEpoch,
+        'bytes': 8192,
+        'indexBytes': 2048,
+        'files': 6,
+        'folders': 3,
+        'reused': 0,
+        'children': [
+          ['A', 6144, 3, 1],
+        ],
+      }),
+    );
+  }
+}
+
+class _CachePaths extends PathProviderPlatform {
+  _CachePaths(this.root);
+  final String root;
+  @override
+  Future<String?> getApplicationSupportPath() async => root;
+}
+
+class _CachedDrive extends _IndexedDrive {
+  final raw = utf8.encode(
+    '${jsonEncode([
+      '',
+      6144,
+      3,
+      2,
+      [
+        ['Saved directory', 6144, 3, 1],
+      ],
+    ])}\n',
+  );
+  late final blob = gzip.encode(raw);
+  int downloads = 0;
+  @override
+  Future<List<int>> fileBytes(
+    String? project,
+    String path, {
+    int limit = 1048576,
+  }) async {
+    if (path.endsWith('.gz')) {
+      expect(path, '/2/.ucloud_index/tree-${sha256.convert(blob)}.gz');
+      downloads++;
+      return blob;
+    }
+    throw const FileSystemException('Fixture drive is offline');
+  }
+}
+
+class _UnavailableProvider extends _IndexedDrive {
+  bool writable = true;
+  int attempts = 0;
+  @override
+  Future<Json> request(
+    String path, {
+    String? project,
+    Json? body,
+    Map<String, String> query = const {},
+  }) async {
+    if (path == 'files/collections/retrieve' && query['id'] == '2') {
+      return {
+        'id': '2',
+        'owner': {'project': 'nlp'},
+        'specification': {'title': 'Zeta'},
+        'permissions': {
+          'myself': ['EDIT'],
+        },
+      };
+    }
+    if (path == 'files/browse' && query['path'] == '/2') {
+      attempts++;
+      throw TemporaryFailure('untrusted', statusCode: 502);
+    }
+    final result = await super.request(
+      path,
+      project: project,
+      body: body,
+      query: query,
+    );
+    if (path == 'jobs/browse' && query['includeParameters'] == 'true') {
+      for (final job in result['items'] as List) {
+        final mount = job['specification']['resources'][0];
+        if (job['id'] == '2') mount['path'] = '/2/subfolder';
+        if (job['id'] == '16') {
+          job['specification']['resources'] = [
+            <String, dynamic>{...mount, 'readOnly': !writable},
+          ];
+        }
+      }
+    }
+    return result;
   }
 }
 
@@ -359,7 +688,10 @@ class _Recovery extends _Roots {
 }
 
 void main() {
-  setUp(() => FlutterSecureStorage.setMockInitialValues({}));
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+    FlutterSecureStorage.setMockInitialValues({});
+  });
   Future<_Sizes> open(WidgetTester t, [_Roots? roots]) async {
     await t.binding.setSurfaceSize(const Size(1100, 1050));
     addTearDown(() => t.binding.setSurfaceSize(null));
@@ -375,24 +707,203 @@ void main() {
     return api;
   }
 
-  Future<void> sizeAction(WidgetTester t, String name, String action) async {
+  Future<void> transition(WidgetTester t) async {
+    // The global progress indicator animates while a read is blocked.
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 500));
+    await t.pump();
+  }
+
+  Future<void> sizeAction(
+    WidgetTester t,
+    String name,
+    String action, {
+    String? mode,
+  }) async {
     final button = find.descendant(
       of: find.widgetWithText(ListTile, name),
       matching: find.byTooltip('Actions'),
     );
     await t.ensureVisible(button);
     await t.tap(button);
-    await t.pumpAndSettle();
-    await t.ensureVisible(find.text(action));
-    await t.tap(find.text(action));
-    await t.pumpAndSettle();
+    await transition(t);
+    final menu =
+        ['Rescan size', 'Drive index', 'Use UCloud size'].contains(action)
+        ? 'Drive size'
+        : action;
+    await t.ensureVisible(find.text(menu));
+    await t.tap(find.text(menu));
+    await transition(t);
+    if (action == 'Drive size' || action == 'Use UCloud size') {
+      await t.tap(find.text('Measurement details'));
+      await t.pumpAndSettle();
+      if (action == 'Use UCloud size') {
+        await t.ensureVisible(find.text(action));
+        await t.pumpAndSettle();
+        await t.tap(find.text(action));
+        await t.pumpAndSettle();
+      }
+    }
     if (action == 'Rescan size') {
-      await t.tap(find.text('Confirm'));
+      expect(find.text('Refresh size'), findsOneWidget);
+      if (mode == 'Full rescan') {
+        await t.ensureVisible(find.text('Full rescan'));
+        await t.tap(find.text('Full rescan'));
+        await t.pumpAndSettle();
+      }
+      await t.tap(
+        find.text(mode == null ? 'Refresh size' : 'Start full rescan'),
+      );
       await t.pump();
       await t.pump(const Duration(milliseconds: 500));
       if (find.text('Cancel scan').evaluate().isEmpty) await t.pumpAndSettle();
     }
   }
+
+  testWidgets(
+    'A throttled folder shows HTTP reason and can be retried on a small screen',
+    (t) async {
+      final api = _Throttled();
+      await open(t, api);
+      await sizeAction(t, 'Zeta', 'Rescan size');
+      await t.pump(const Duration(seconds: 1));
+      await t.pump();
+      expect(find.textContaining('HTTP 429'), findsOneWidget);
+      await t.pumpAndSettle();
+      expect(api.attempts, 4);
+      await t.binding.setSurfaceSize(const Size(360, 720));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Issues (1)'));
+      await t.pumpAndSettle();
+      expect(
+        find.textContaining(
+          'HTTP 429 · Too many requests (rate limited) · 4 attempts',
+        ),
+        findsOneWidget,
+      );
+      expect(find.textContaining('untrusted diagnostic'), findsNothing);
+      await t.tap(find.text('Retry failed folders'));
+      await t.pumpAndSettle();
+      expect(find.text('Scan complete'), findsOneWidget);
+      expect(api.attempts, 6);
+      expect(api.writes, isEmpty);
+      await t.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets('Queued scans use the latest device settings at start', (
+    t,
+  ) async {
+    SharedPreferences.setMockInitialValues({
+      'demo.scan.pageSize': 250,
+      'demo.scan.concurrency': 99,
+    });
+    final api = _LargeScan(1000)..blocked = Completer<Json>();
+    await open(t, api);
+    final dynamic home = t.state(find.byType(Home));
+    final ScanSettings settings = home.rescans.settings;
+    expect(settings[ScanSetting.pageSize], 250);
+    expect(settings[ScanSetting.concurrency], 4);
+    await sizeAction(t, 'Archive', 'Rescan size');
+    await sizeAction(t, 'Beta', 'Rescan size');
+    expect(await settings.save(ScanSetting.pageSize, 500), isTrue);
+    expect(await settings.save(ScanSetting.concurrency, 8), isTrue);
+    expect(await settings.save(ScanSetting.concurrency, 0), isFalse);
+    api.blocked!.complete({'items': []});
+    await t.pumpAndSettle();
+    expect(api.pages.map((p) => p['itemsPerPage']), ['500', '500']);
+    final restored = ScanSettings(demo: true);
+    final other = ScanSettings(demo: false);
+    await Future.wait([restored.ready, other.ready]);
+    expect(restored[ScanSetting.concurrency], 8);
+    expect(restored[ScanSetting.pageSize], 500);
+    expect(other[ScanSetting.pageSize], 1000);
+    restored.dispose();
+    other.dispose();
+    SharedPreferences.setMockInitialValues({});
+  });
+
+  for (final cap in [1000, 250]) {
+    testWidgets(
+      'Scan requests 1000 entries and follows provider cursors at cap $cap',
+      (t) async {
+        final api = _LargeScan(cap);
+        await open(t, api);
+        await sizeAction(t, 'Beta', 'Rescan size');
+        expect(
+          api.pages.map((p) => p['next']),
+          cap == 1000 ? [null] : [null, '250', '500', '750'],
+        );
+        for (final page in api.pages) {
+          expect(page['itemsPerPage'], '1000');
+          expect(page['sortBy'], 'PATH');
+          expect(page['includeSizesNonBlocking'], 'true');
+          expect(page['includeSizes'], 'true');
+          expect(page['filterHiddenFiles'], 'false');
+          expect(page.keys, isNot(contains('includeSupport')));
+          expect(page.keys, isNot(contains('includePermissions')));
+        }
+        expect(find.textContaining('1000 files'), findsOneWidget);
+        expect(api.writes, isEmpty);
+      },
+    );
+  }
+  testWidgets(
+    'Queue removes pending work, suppresses duplicates and advances after cancellation',
+    (t) async {
+      final api = _Batch()..blocked = Completer<Json>();
+      await open(t, api);
+      await sizeAction(t, 'Archive', 'Rescan size');
+      await sizeAction(t, 'Beta', 'Rescan size');
+      await sizeAction(t, 'Zeta', 'Rescan size');
+      await sizeAction(t, 'Beta', 'Rescan size');
+      expect(find.textContaining('already running or queued'), findsOneWidget);
+      await t.pump(const Duration(seconds: 5));
+      await transition(t);
+      await t.tap(find.byTooltip('Scan queue'));
+      await transition(t);
+      expect(find.text('Waiting (2)'), findsOneWidget);
+      await t.tap(find.byTooltip('Remove Zeta from queue'));
+      await transition(t);
+      expect(find.text('Waiting (1)'), findsOneWidget);
+      await t.tap(find.byTooltip('Cancel current scan'));
+      await transition(t);
+      expect(api.visited, [('nlp', '/3')]);
+      api.blocked!.complete({
+        'items': [api.folder('/3/no')],
+      });
+      await t.pumpAndSettle();
+      expect(api.visited, [('nlp', '/3'), ('nlp', '/1')]);
+      expect(find.text('No scans waiting'), findsOneWidget);
+      await t.tap(find.text('Close'));
+      await t.pumpAndSettle();
+      expect(find.textContaining('1 cancelled'), findsOneWidget);
+      expect(find.textContaining('2 KiB total · Scanned'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Workspace batch waits for a manual scan and clears on session close',
+    (t) async {
+      final api = _Batch()..blocked = Completer<Json>();
+      await open(t, api);
+      await sizeAction(t, 'Archive', 'Rescan size');
+      await t.tap(find.byTooltip('File tools'));
+      await transition(t);
+      await t.tap(find.text('Rescan drive sizes'));
+      await transition(t);
+      await t.tap(find.text('Queue scan'));
+      await transition(t);
+      await t.tap(find.byTooltip('Scan queue'));
+      await transition(t);
+      expect(find.text('Waiting (1)'), findsOneWidget);
+      expect(find.byTooltip('Remove All drives from queue'), findsOneWidget);
+      await t.pumpWidget(const SizedBox());
+      api.blocked!.complete({'items': []});
+      await t.pumpAndSettle();
+      expect(api.visited, [('nlp', '/3')]);
+    },
+  );
 
   Future<void> batch(WidgetTester t, {bool all = false}) async {
     await t.tap(find.byTooltip('File tools'));
@@ -420,7 +931,10 @@ void main() {
       expect(find.textContaining('4 completed'), findsOneWidget);
       await t.tap(find.text('Issues (1)'));
       await t.pumpAndSettle();
-      expect(find.textContaining('Zeta · Could not read'), findsOneWidget);
+      expect(
+        find.textContaining('Zeta · Could not read folder\n/2/data'),
+        findsOneWidget,
+      );
       expect(api.writes, isEmpty);
     },
   );
@@ -535,7 +1049,7 @@ void main() {
       await t.pumpAndSettle();
       expect(find.textContaining('3 KiB total · Scanned'), findsOneWidget);
       api.denied = true;
-      await sizeAction(t, 'Zeta', 'Rescan size');
+      await sizeAction(t, 'Zeta', 'Rescan size', mode: 'Full rescan');
       expect(find.textContaining('Scan incomplete'), findsOneWidget);
       expect(find.textContaining('3 KiB total · Scanned'), findsOneWidget);
       await sizeAction(t, 'Zeta', 'Use UCloud size');
@@ -757,6 +1271,39 @@ void main() {
     expect(api.hiddenFilters, everyElement('true'));
     await t.pumpWidget(const SizedBox());
   });
+  testWidgets(
+    'Treemap refreshes one level and drills into folders without a scan',
+    (t) async {
+      final api = await open(t);
+      final before = api.reads.length;
+      await t.tap(find.byTooltip('Storage treemap'));
+      await t.pumpAndSettle();
+      expect(api.reads.skip(before), ['/1']);
+      expect(find.text('big · 2 KiB'), findsOneWidget);
+      expect(find.textContaining('2 unknown sizes excluded'), findsOneWidget);
+      await t.tap(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.text('archive'),
+        ),
+      );
+      await t.pumpAndSettle();
+      expect(find.text('known · 1 KiB'), findsOneWidget);
+      expect(api.reads.skip(before), ['/1', '/1/archive', '/1/archive']);
+      await t.tap(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.text('nested'),
+        ),
+      );
+      await t.pumpAndSettle();
+      expect(find.text('a · 1.5 KiB'), findsOneWidget);
+      await t.tap(find.text('Close').last);
+      await t.pumpAndSettle();
+      expect(find.text('known · 1 KiB'), findsOneWidget);
+      await t.pumpWidget(const SizedBox());
+    },
+  );
   testWidgets('Drive map separates unknown sizes and shows named entries', (
     t,
   ) async {
@@ -785,6 +1332,394 @@ void main() {
   for (final platform in TargetPlatform.values.where(
     (v) => v != TargetPlatform.fuchsia,
   )) {
+    testWidgets('Downloaded index opens offline at phone width $platform', (
+      t,
+    ) async {
+      t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        loginChannel,
+        (_) async => null,
+      );
+      final api = _CachedDrive();
+      await open(t, api);
+      final dynamic home = t.state(find.byType(Home));
+      final IndexTransfers service = home.transfers;
+      final cache = service.drive('nlp', '/2');
+      final original = PathProviderPlatform.instance;
+      final root = (await t.runAsync(
+        () => Directory.systemTemp.createTemp('index-dialog'),
+      ))!;
+      addTearDown(() async {
+        PathProviderPlatform.instance = original;
+        await root.delete(recursive: true);
+      });
+      PathProviderPlatform.instance = _CachePaths(root.path);
+      await t.runAsync(() async {
+        final done = Completer<void>();
+        cache.addListener(() {
+          if (cache.complete && !done.isCompleted) done.complete();
+        });
+        await cache.observe({
+          'pageVersion': 1,
+          'format': 'dfm-ucloud-folders-2',
+          'indexBytes': 2048,
+          'reused': 0,
+          'at': 1700000000000,
+          'pages': [
+            [
+              '',
+              '',
+              sha256.convert(api.blob).toString(),
+              api.blob.length,
+              api.raw.length,
+            ],
+          ],
+        });
+        await done.future.timeout(const Duration(seconds: 5));
+      });
+      await t.pumpAndSettle();
+      expect(cache.complete, isTrue);
+      await sizeAction(t, 'Zeta', 'Drive index');
+      await t.binding.setSurfaceSize(const Size(375, 750));
+      await t.pumpAndSettle();
+      for (final title in ['Device cache', 'Browse cached sizes']) {
+        await t.ensureVisible(find.text(title));
+        await t.pumpAndSettle();
+        await t.tap(find.text(title));
+        if (title == 'Browse cached sizes') {
+          await t.runAsync(() async {
+            await t.pump();
+          });
+          for (
+            var attempt = 0;
+            attempt < 80 && find.text('Saved directory').evaluate().isEmpty;
+            attempt++
+          ) {
+            await t.runAsync(
+              () => Future<void>.delayed(const Duration(milliseconds: 25)),
+            );
+            await t.pump(const Duration(milliseconds: 50));
+          }
+        }
+        await t.pumpAndSettle();
+      }
+      expect(find.text('Saved directory'), findsOneWidget);
+      expect(api.downloads, 1);
+      expect(api.writes, isEmpty);
+      await t.pumpWidget(const SizedBox());
+    }, variant: TargetPlatformVariant.only(platform));
+
+    testWidgets(
+      'Job fallback revalidates the writable whole-drive mount before connecting $platform',
+      (t) async {
+        t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          loginChannel,
+          (_) async => null,
+        );
+        final api = _UnavailableProvider();
+        await open(t, api);
+        await t.tap(
+          find.descendant(
+            of: find.widgetWithText(ListTile, 'Zeta'),
+            matching: find.text('Scan'),
+          ),
+        );
+        await t.pumpAndSettle();
+        expect(find.text('Scan location'), findsOneWidget);
+        await t.tap(find.textContaining('Compute 16 · 16 CPUs').last);
+        await t.pumpAndSettle();
+        await t.tap(find.text('This device').last);
+        await t.pumpAndSettle();
+        await t.tap(find.text('Full rescan'));
+        await t.pumpAndSettle();
+        await t.tap(find.text('Start full rescan'));
+        await t.pump();
+        await t.pump(const Duration(seconds: 1));
+        await t.pump(const Duration(seconds: 7));
+        await t.pumpAndSettle();
+        expect(api.attempts, 4);
+        await t.tap(find.text('Issues (1)'));
+        await t.pumpAndSettle();
+        expect(find.textContaining('Scan with Compute'), findsOneWidget);
+        expect(find.text('Pause automatic retries'), findsOneWidget);
+        await t.tap(find.textContaining('Scan with Compute 16'));
+        await t.pumpAndSettle();
+        expect(
+          find.textContaining('Refresh the entire mounted drive'),
+          findsOneWidget,
+        );
+        api.writable = false;
+        await t.tap(find.text('Confirm'));
+        await t.pumpAndSettle();
+        expect(api.writes, isEmpty);
+        expect(
+          find.textContaining('mount is no longer available'),
+          findsOneWidget,
+        );
+        await t.tap(find.text('Issues (1)'));
+        await t.pumpAndSettle();
+        expect(find.textContaining('Scan with Compute'), findsNothing);
+        expect(find.text('Retry failed folders'), findsOneWidget);
+        await t.tap(find.text('Pause automatic retries'));
+        await t.pumpAndSettle();
+        expect(find.textContaining('Automatic retries paused'), findsOneWidget);
+        await t.pumpWidget(const SizedBox());
+      },
+      variant: TargetPlatformVariant.only(platform),
+    );
+
+    testWidgets('Temporary job can be reviewed and declined $platform', (
+      t,
+    ) async {
+      t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        loginChannel,
+        (_) async => null,
+      );
+      final api = _TemporaryDrive();
+      await open(t, api);
+      await sizeAction(t, 'Zeta', 'Drive index');
+      await t.binding.setSurfaceSize(const Size(375, 750));
+      await t.pumpAndSettle();
+      final button = find.text('Start temporary scan job');
+      await t.ensureVisible(button);
+      await t.pumpAndSettle();
+      await t.tap(button);
+      await t.pumpAndSettle();
+      expect(find.text('Start and stop a temporary job?'), findsOneWidget);
+      expect(find.textContaining('1 hour maximum'), findsOneWidget);
+      await t.tap(find.text('Cancel'));
+      await t.pumpAndSettle();
+      expect(api.writes, isEmpty);
+      await t.pumpWidget(const SizedBox());
+    }, variant: TargetPlatformVariant.only(platform));
+
+    testWidgets(
+      'Drive index loads saved sizes and requires confirmation for a writable job $platform',
+      (t) async {
+        t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          loginChannel,
+          (_) async => null,
+        );
+        final api = _IndexedDrive();
+        await open(t, api);
+        expect(find.textContaining('8 KiB total · Job index'), findsOneWidget);
+        final dynamic home = t.state(find.byType(Home));
+        home.jobs = <Json>[];
+        await sizeAction(t, 'Zeta', 'Drive index');
+        expect(find.textContaining('#16 · /work/Zeta'), findsOneWidget);
+        expect(find.text('Start temporary scan job'), findsNothing);
+        await t.ensureVisible(find.text('Schedule scans'));
+        await t.tap(find.text('Schedule scans'));
+        await t.pumpAndSettle();
+        expect(find.text('Schedule drive scans?'), findsOneWidget);
+        expect(find.text('Every hour'), findsWidgets);
+        await t.tap(find.text('Cancel'));
+        await t.pumpAndSettle();
+        await sizeAction(t, 'Zeta', 'Drive index');
+        expect(find.text('Refresh size'), findsOneWidget);
+        await t.tap(find.text('Refresh size'));
+        await t.pumpAndSettle();
+        expect(find.textContaining('16 threads'), findsOneWidget);
+        expect(
+          find.textContaining('/work/Zeta/.ucloud_index/'),
+          findsOneWidget,
+        );
+        await t.tap(find.text('Cancel'));
+        await t.pumpAndSettle();
+        await sizeAction(t, 'Zeta', 'Drive index');
+        await t.tap(find.textContaining('Compute 16 · 16 CPUs').last);
+        await t.pumpAndSettle();
+        expect(find.textContaining('Compute 64'), findsNothing);
+        await t.tap(find.text('This device').last);
+        await t.pumpAndSettle();
+        expect(find.textContaining('Scan this drive'), findsOneWidget);
+        await t.tap(find.text('Close'));
+        await t.pumpAndSettle();
+        final dynamic store = home.viewMemory.drives.estimates;
+        expect(store['/2'].bytes, 8192);
+        expect(store['/2/A'].bytes, 6144);
+        expect(store['/2/.ucloud_index'].bytes, 2048);
+        expect(find.textContaining('8 KiB total · Job index'), findsOneWidget);
+        await t.tap(find.byTooltip('Storage treemap'));
+        await t.pumpAndSettle();
+        await t.tap(find.text('Zeta · 8 KiB'));
+        await t.pumpAndSettle();
+        expect(find.text('A · 6 KiB'), findsOneWidget);
+        final stamp = DateTime.now().millisecondsSinceEpoch;
+        bool receive(int at) => store.reconcile('/2/A', <String, dynamic>{
+          'complete': true,
+          'lastUpdatedAt': at,
+          'entries': <Json>[
+            {'path': '/2/A', 'type': 'DIRECTORY', 'sizeInBytes': 4096},
+          ],
+        }) as bool;
+        expect(receive(1), isFalse);
+        expect(receive(stamp), isTrue);
+        await t.pumpAndSettle();
+        expect(find.text('A · 4 KiB'), findsOneWidget);
+        expect(find.text('A · 6 KiB'), findsNothing);
+        expect(api.writes, isEmpty);
+        await t.pumpWidget(const SizedBox());
+      },
+      variant: TargetPlatformVariant.only(platform),
+    );
+
+    testWidgets(
+      'Pause and resume scans, then discard workspace measurements $platform',
+      (t) async {
+        final api = _Batch()..blocked = Completer<Json>();
+        await open(t, api);
+        await sizeAction(t, 'Archive', 'Rescan size');
+        await t.tap(find.byTooltip('Pause scan'));
+        await t.pump();
+        expect(find.text('Resume'), findsOneWidget);
+        api.blocked!.complete({
+          'items': [api.file('/3/late', 99)],
+        });
+        await t.pumpAndSettle();
+        api.blocked = null;
+        await t.tap(find.text('Resume'));
+        await t.pumpAndSettle();
+        expect(api.visited, [('nlp', '/3'), ('nlp', '/3')]);
+        expect(find.text('Scan complete'), findsOneWidget);
+        final dynamic home = t.state(find.byType(Home));
+        final dynamic store = home.viewMemory.drives.estimates;
+        expect(store['/3'], isNotNull);
+        for (final answer in ['Cancel', 'Confirm']) {
+          await t.tap(find.byTooltip('File tools'));
+          await t.pumpAndSettle();
+          await t.tap(find.text('Discard scan data'));
+          await t.pumpAndSettle();
+          await t.tap(find.text(answer).last);
+          await t.pumpAndSettle();
+          expect(store['/3'], answer == 'Cancel' ? isNotNull : isNull);
+        }
+        expect(api.writes, isEmpty);
+        await t.pumpWidget(const SizedBox());
+      },
+      variant: TargetPlatformVariant.only(platform),
+    );
+
+    testWidgets(
+      'Recent sizes skip reads until a forced full rescan $platform',
+      (t) async {
+        final api = _ModeDrive();
+        await open(t, api);
+        await sizeAction(t, 'Zeta', 'Rescan size');
+        expect(api.reads, contains('/2/data'));
+        api.reads.clear();
+        await sizeAction(t, 'Zeta', 'Rescan size');
+        expect(api.reads, isEmpty);
+        expect(find.textContaining('1 cached'), findsOneWidget);
+        await sizeAction(t, 'Zeta', 'Rescan size', mode: 'Full rescan');
+        expect(api.reads, contains('/2/data'));
+        api.reads.clear();
+        api.modified++;
+        await sizeAction(t, 'Zeta', 'Rescan size');
+        expect(api.reads, isEmpty);
+        expect(api.writes, isEmpty);
+        await t.pumpWidget(const SizedBox());
+      },
+      variant: TargetPlatformVariant.only(platform),
+    );
+
+    testWidgets(
+      'Retry only failed folders without recounting successful drives $platform',
+      (t) async {
+        final api = _Batch()..denied = true;
+        await open(t, api);
+        await batch(t);
+        expect(find.textContaining('4 completed'), findsOneWidget);
+        api.visited.clear();
+        api.denied = false;
+        await t.tap(find.text('Issues (1)'));
+        await t.pumpAndSettle();
+        await t.tap(find.text('Retry failed folders'));
+        await t.pumpAndSettle();
+        expect(api.visited, [('nlp', '/2/data'), ('nlp', '/2/data')]);
+        expect(find.text('Scan complete'), findsOneWidget);
+        expect(find.textContaining('5 completed'), findsOneWidget);
+        expect(find.textContaining('3 KiB total · Scanned'), findsOneWidget);
+        expect(find.textContaining('Issues ('), findsNothing);
+        expect(api.writes, isEmpty);
+        await t.pumpWidget(const SizedBox());
+      },
+      variant: TargetPlatformVariant.only(platform),
+    );
+
+    testWidgets(
+      'Queued scans run in order after navigation and retain issues $platform',
+      (t) async {
+        final api = _Batch()
+          ..blocked = Completer<Json>()
+          ..denied = true;
+        await open(t, api);
+        final dynamic home = t.state(find.byType(Home));
+        await sizeAction(t, 'Archive', 'Rescan size');
+        await sizeAction(t, 'Zeta', 'Rescan size');
+        await sizeAction(t, 'Beta', 'Rescan size');
+        expect(api.visited, [('nlp', '/3')]);
+        home.goSpace('vision', 'Medical imaging', 1);
+        await transition(t);
+        expect(find.byTooltip('Scan queue'), findsOneWidget);
+        api.blocked!.complete({
+          'items': [api.file('/3/example', 1024)],
+        });
+        await t.pumpAndSettle();
+        expect(api.visited.map((e) => e.$2), [
+          '/3',
+          '/2',
+          '/2/Trash',
+          '/2/data',
+          '/1',
+        ]);
+        expect(api.visited.every((e) => e.$1 == 'nlp'), isTrue);
+        expect(find.text('Issues (1)'), findsOneWidget);
+        expect(find.textContaining('2 completed'), findsOneWidget);
+        expect(api.writes, isEmpty);
+      },
+      variant: TargetPlatformVariant.only(platform),
+    );
+
+    testWidgets(
+      'Storage panel separates overage, scanned roots and partial readings $platform',
+      (t) async {
+        final api = _StoragePanelFixture();
+        await open(t, api);
+        final dynamic home = t.state(find.byType(Home));
+        await batch(t);
+        expect(find.text('Scan complete'), findsOneWidget);
+        api.denied = true;
+        await sizeAction(t, 'Zeta', 'Rescan size', mode: 'Full rescan');
+        expect(
+          find.textContaining('Partial scan · 1 KiB counted'),
+          findsOneWidget,
+        );
+        await t.tap(find.byTooltip('File tools'));
+        await t.pumpAndSettle();
+        await t.tap(find.text('Compare drive sizes'));
+        await t.pumpAndSettle();
+        expect(find.text('Reported usage'), findsOneWidget);
+        expect(find.text('Scanned usage'), findsOneWidget);
+        await t.tap(find.text('Close'));
+        await t.pumpAndSettle();
+        for (final page in [4, 0]) {
+          home.navigate(page);
+          await t.pumpAndSettle();
+          expect(find.text('Reported usage'), findsOneWidget);
+          expect(find.text('51 000 GB'), findsOneWidget);
+          expect(find.text('1 000 GB over'), findsOneWidget);
+          expect(find.text('Scanned usage'), findsOneWidget);
+          expect(find.text('3 KiB'), findsOneWidget);
+          expect(find.text('Partial scan'), findsOneWidget);
+          expect(find.text('1 KiB'), findsOneWidget);
+          expect(find.text('Quota'), findsOneWidget);
+          expect(find.textContaining('1 of 1 listed drives'), findsOneWidget);
+        }
+        expect(api.writes, isEmpty);
+      },
+      variant: TargetPlatformVariant.only(platform),
+    );
+
     testWidgets(
       'Scan survives navigation to Jobs and completion updates Drives $platform',
       (t) async {

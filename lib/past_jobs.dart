@@ -367,7 +367,9 @@ class _PastSettingsState extends State<_PastSettings> {
   Future<CloneDraft?>? preview;
   Future<CloneDraft?> read() async {
     try {
-      return CloneDraft.from(
+      return await _cloneWithBindings(
+        widget.api,
+        widget.project,
         await _readJobSource(
           widget.api,
           widget.project,

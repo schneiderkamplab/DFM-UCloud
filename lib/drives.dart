@@ -11,6 +11,10 @@ const _fileOrders = {
 
 class _DriveMemory {
   final estimates = ScanEstimates();
+  final indexChecks = <String, DateTime>{};
+  final incompatible = <String>{};
+  final ignoredIndexes = <String>{};
+  bool ignoreIndexes = false;
   int syncTab = 0;
   String? sort, driveSort;
   String trash = '', upload = '';
@@ -31,12 +35,7 @@ class _FileClipboard {
   bool cut = false;
 }
 
-bool _validName(String name) =>
-    name.isNotEmpty &&
-    name != '.' &&
-    name != '..' &&
-    !name.contains('/') &&
-    !name.contains('\u0000');
+bool _validName(String name) => validStorageName(name);
 String? _fileNameError(String value, {String? previous}) => !_validName(value)
     ? 'Use a name without slashes, other than . or ..'
     : value == previous
@@ -51,23 +50,31 @@ Future<Json> _readFolder(
   String? next, {
   bool? hidden,
   bool requireComplete = false,
+  int? scanPageSize,
 }) async {
   final page = await api.request(
     'files/browse',
     project: project,
     query: {
       'path': path,
-      'itemsPerPage': '100',
+      'itemsPerPage': scanPageSize?.toString() ?? '100',
+      if (scanPageSize != null) 'sortBy': 'PATH',
+      if (scanPageSize != null) 'includeTimestamps': 'true',
       'next': ?next,
       if (hidden != null) ...{
         'filterHiddenFiles': '${!hidden}',
-        'includePermissions': 'true',
         'includeSizes': 'true',
-        'includeTimestamps': 'true',
-        'includeSupport': 'true',
+        if (scanPageSize != null)
+          'includeSizesNonBlocking': 'true'
+        else ...{
+          'includePermissions': 'true',
+          'includeTimestamps': 'true',
+          'includeSupport': 'true',
+        },
       },
     },
   );
+  if (scanPageSize != null) return page;
   final children = rows(page['items']).where((v) {
     final id = v['id'];
     return id is String &&
@@ -110,6 +117,7 @@ class _DrivesState extends State<_Drives> {
   void dispose() {
     if (home.drivePanel == this) home.drivePanel = null;
     saving?.close();
+    rootRevision.dispose();
     super.dispose();
   }
 
@@ -192,7 +200,9 @@ class _DrivesState extends State<_Drives> {
     }
   }
 
+  final rootRevision = ValueNotifier(0);
   void finishRoots() {
+    rootRevision.value++;
     setState(() {
       loadingRoots = false;
       orderFiles();
@@ -207,7 +217,7 @@ class _DrivesState extends State<_Drives> {
   final _estimated = <String>{};
   final _rootReads = <String>{};
   final _checkedSizes = <String>{};
-  final _sizeChecks = <String, int>{};
+  final _sizeChecks = <String, int?>{};
   bool _checkingSizes = false;
 
   List<Json> previewRows = const [];
@@ -624,6 +634,10 @@ class _DrivesState extends State<_Drives> {
           if (show || !_memberDrive(d)) d['id']: Json.of(d),
       };
       listed = visibleDrives.values.toList();
+      if (mode == 0) {
+        m.estimates.rememberDrives(listed, project: scope, account: account);
+        if (m.estimates.hasMeasurements) unawaited(saveEstimates());
+      }
       orderFiles();
       if (mode == 0 && listed.isNotEmpty) {
         final eager = ordering.startsWith('Name')
@@ -634,6 +648,17 @@ class _DrivesState extends State<_Drives> {
         unawaited(loadRoots(ticket, eager));
       }
       return listed;
+    }
+    if (mode == 0 && target.lastIndexOf('/') == 0) {
+      final current = scanId;
+      unawaited(
+        loadIndexIfAvailable(target, current).then((changed) {
+          if (changed && active && current == scanId && path == target) {
+            orderFiles();
+            refreshProgress();
+          }
+        }),
+      );
     }
     final result = <Json>[], seen = <String>{};
     final ticket = rev;
@@ -666,11 +691,24 @@ class _DrivesState extends State<_Drives> {
     calculated.removeWhere((key, _) => !present.contains(key));
     _estimated.retainAll(present);
     listed = result;
+    if (mode == 0 && !api.demo) {
+      unawaited(updateFromCache(target));
+    }
     orderFiles();
     return result;
   }
 
   Widget fileRow(Json item, VoidCallback reload) {
+    if (path.isEmpty && mode == 0) {
+      return LayoutBuilder(
+        builder: (_, constraints) =>
+            _fileRow(item, reload, compactDrive: constraints.maxWidth < 580),
+      );
+    }
+    return _fileRow(item, reload);
+  }
+
+  Widget _fileRow(Json item, VoidCallback reload, {bool compactDrive = false}) {
     final root = path.isEmpty, status = item['status'];
     final sizeLabel = root ? 'Drive size' : 'Folder size';
     final folder = root || status?['type'] == 'DIRECTORY';
@@ -680,7 +718,9 @@ class _DrivesState extends State<_Drives> {
     final trash = status?['icon'] == 'DIRECTORY_TRASH';
     final size = bytesFor(item);
     final estimate = folder && mode == 0 ? m.estimates[id] : null;
-    if ((estimate == null ? null : providerBytes(item)) case final int bytes) {
+    final partial = folder && mode == 0 ? m.estimates.partial(id) : null;
+    if ((estimate == null && partial == null ? null : providerBytes(item))
+        case final int bytes) {
       checkSize(id, bytes);
     }
     final support = status?['resolvedSupport']?['support'];
@@ -701,6 +741,8 @@ class _DrivesState extends State<_Drives> {
         else if (folder && (!root || mode == 0))
           'Size unavailable',
         if (estimate != null) estimateLabel(estimate),
+        if (partial != null)
+          'Partial scan · ${_driveSize(partial.bytes)} counted',
         _dateLabel(status?['modifiedAt']),
         if (root && mode == 4) 'Trash',
       ]),
@@ -744,154 +786,169 @@ class _DrivesState extends State<_Drives> {
           });
         }
       },
+      leading: compactDrive && !trash && selected.isEmpty
+          ? IconButton(
+              color: blue,
+              tooltip: 'Scan drive size',
+              onPressed: () => indexActions(id, name, item),
+              icon: const Icon(Icons.manage_search),
+            )
+          : null,
       trailing: selected.isNotEmpty && selectable(item)
           ? Checkbox(
               value: selected.containsKey(id),
               onChanged: (_) => toggle(id, edit),
             )
-          : _actions(
-              [
-                if (!root &&
-                    !trash &&
-                    mode == 0 &&
-                    edit &&
-                    item['specification']?['product']?['provider'] == 'ucloud')
-                  'Sensitivity',
-                if (selectable(item)) 'Select',
-                'Copy path',
-                if (folder && !trash) 'Copy folder link',
-                if (folder && !trash && mode == 0) 'Open in new tab',
-                if (!root && !trash && mode == 0) ...[
-                  'Favorite',
-                  'Copy for paste',
-                  if (edit) 'Cut',
-                ],
-                if (folder && size != null) sizeLabel,
-                if (folder &&
-                    !trash &&
-                    mode == 0 &&
-                    !loadingRoots &&
-                    scanning.isEmpty)
-                  'Rescan size',
-                if (estimate != null) 'Use UCloud size',
-                if ((!root || mode == 0) &&
-                    !loadingRoots &&
-                    folder &&
-                    size == null &&
-                    scanning.isEmpty)
-                  'Calculate size',
-                if (mode == 0 && !trash) ...[
-                  'Start job',
-                  if (!root) ...[
-                    'Open with',
-                    if (folder) 'Compress folder',
-                    if (!folder &&
-                        archiveFormats.values.any(
-                          (ext) => id.toLowerCase().endsWith(ext),
-                        ))
-                      'Extract archive',
-                  ],
-                ],
-                if (!folder && !trash && mode == 0)
-                  edit ? 'Edit text' : 'Preview text',
-                if (!folder && attachmentKind(id) == 'image') 'Preview image',
-                if (!folder) _nativePicker ? 'Save to device' : 'Save or share',
-                if (!folder) 'Download',
-                if (root &&
-                    mode == 0 &&
-                    scope != null &&
-                    _administers(item) &&
-                    support?['collection']?['aclModifiable'] == true)
-                  'Group access',
-                if (root &&
-                    edit &&
-                    mode == 0 &&
-                    support?['collection']?['usersCanRename'] == true)
-                  'Rename drive',
-                if (root && mode == 0 && _deletableDrive(item)) 'Delete drive',
-                if (!root &&
-                    folder &&
-                    mode == 0 &&
-                    edit &&
-                    !trash &&
-                    support?['files']?['sharesSupported'] == true) ...[
-                  'Share folder',
-                  'Invitation links',
-                ],
-                if (folder &&
-                    mode == 0 &&
-                    !trash &&
-                    !api.demo &&
-                    support?['files']?['openInTerminal'] == true)
-                  'Provider terminal',
-                if (folder && mode == 0 && !trash) 'Storage breakdown',
-                if (!root && !trash) ...[
-                  'Copy',
-                  if (folder && mode == 0) 'Transfer to provider',
-                  if (edit) ...[
-                    if (mode == 4) ...[
-                      'Restore',
-                      if (trashIdentity(item) != null) 'Delete permanently',
-                    ] else ...[
-                      'Rename',
-                      'Move',
-                      'Move to trash',
+          : Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (root && mode == 0 && !trash && !compactDrive)
+                  OutlinedButton.icon(
+                    onPressed: () => indexActions(id, name, item),
+                    icon: const Icon(Icons.manage_search),
+                    label: const Text('Scan'),
+                  ),
+                _actions(
+                  [
+                    if (!root &&
+                        !trash &&
+                        mode == 0 &&
+                        edit &&
+                        item['specification']?['product']?['provider'] ==
+                            'ucloud')
+                      'Sensitivity',
+                    if (selectable(item)) 'Select',
+                    'Copy path',
+                    if (folder && !trash) 'Copy folder link',
+                    if (folder && !trash && mode == 0) 'Open in new tab',
+                    if (!root && !trash && mode == 0) ...[
+                      'Favorite',
+                      'Copy for paste',
+                      if (edit) 'Cut',
                     ],
+                    if (folder &&
+                        ((!trash && mode == 0) ||
+                            size != null ||
+                            partial != null))
+                      sizeLabel,
+                    if ((trash || mode != 0) &&
+                        folder &&
+                        size == null &&
+                        scanning.isEmpty)
+                      'Calculate size',
+                    if (mode == 0 && !trash) ...[
+                      'Start job',
+                      if (!root) ...[
+                        'Open with',
+                        if (folder) 'Compress folder',
+                        if (!folder &&
+                            archiveFormats.values.any(
+                              (ext) => id.toLowerCase().endsWith(ext),
+                            ))
+                          'Extract archive',
+                      ],
+                    ],
+                    if (!folder && !trash && mode == 0)
+                      edit ? 'Edit text' : 'Preview text',
+                    if (!folder && attachmentKind(id) == 'image')
+                      'Preview image',
+                    if (!folder)
+                      _nativePicker ? 'Save to device' : 'Save or share',
+                    if (!folder) 'Download',
+                    if (root &&
+                        mode == 0 &&
+                        scope != null &&
+                        _administers(item) &&
+                        support?['collection']?['aclModifiable'] == true)
+                      'Group access',
+                    if (root &&
+                        edit &&
+                        mode == 0 &&
+                        support?['collection']?['usersCanRename'] == true)
+                      'Rename drive',
+                    if (root && mode == 0 && _deletableDrive(item))
+                      'Delete drive',
+                    if (!root &&
+                        folder &&
+                        mode == 0 &&
+                        edit &&
+                        !trash &&
+                        support?['files']?['sharesSupported'] == true) ...[
+                      'Share folder',
+                      'Invitation links',
+                    ],
+                    if (folder &&
+                        mode == 0 &&
+                        !trash &&
+                        !api.demo &&
+                        support?['files']?['openInTerminal'] == true)
+                      'Provider terminal',
+                    if (folder && mode == 0 && !trash) 'Storage breakdown',
+                    if (!root && !trash) ...[
+                      'Copy',
+                      if (folder && mode == 0) 'Transfer to provider',
+                      if (edit) ...[
+                        if (mode == 4) ...[
+                          'Restore',
+                          if (trashIdentity(item) != null) 'Delete permanently',
+                        ] else ...[
+                          'Rename',
+                          'Move',
+                          'Move to trash',
+                        ],
+                      ],
+                    ],
+                    if (trash && edit) 'Empty trash',
                   ],
-                ],
-                if (trash && edit) 'Empty trash',
+                  (a) {
+                    if (a == 'Edit text' || a == 'Preview text') {
+                      _openDocument(
+                        context,
+                        api,
+                        scope,
+                        home.title,
+                        id,
+                        () => active,
+                        writable: edit,
+                        refresh: refresh,
+                      );
+                    } else if (a == sizeLabel) {
+                      if (mode == 0 && !trash) {
+                        unawaited(indexActions(id, name, item));
+                      } else {
+                        sizeDetails(name, id, item);
+                      }
+                    } else if (a == 'Open in new tab') {
+                      newFolderTab(id);
+                    } else if (a == 'Calculate size') {
+                      calculateSizes([id]);
+                    } else if (a == 'Select') {
+                      toggle(id, edit);
+                    } else if (a == 'Group access') {
+                      home.resourceAccess('files/collections', item, reload);
+                    } else if (a == 'Invitation links') {
+                      folderLinks(id);
+                    } else if (a == 'Share folder') {
+                      shareFolder(item);
+                    } else if (a == 'Provider terminal') {
+                      _openInteractive(
+                        context,
+                        api,
+                        scope,
+                        home.title,
+                        () => active,
+                        folder: id,
+                      );
+                    } else if (a == 'Storage breakdown') {
+                      treemap(id);
+                    } else {
+                      operate(a, id, folder: folder);
+                    }
+                  },
+                  level: home.workspaceDetail,
+                  group: !home.detail.full && home.workspaceDetail.full,
+                ),
               ],
-              (a) {
-                if (a == 'Edit text' || a == 'Preview text') {
-                  _openDocument(
-                    context,
-                    api,
-                    scope,
-                    home.title,
-                    id,
-                    () => active,
-                    writable: edit,
-                    refresh: refresh,
-                  );
-                } else if (a == sizeLabel && size != null) {
-                  sizeDetails(name, id, item);
-                } else if (a == 'Rescan size') {
-                  rescan(name, id);
-                } else if (a == 'Use UCloud size') {
-                  setState(() {
-                    m.estimates.forget(id);
-                    orderFiles();
-                  });
-                  unawaited(saveEstimates());
-                } else if (a == 'Open in new tab') {
-                  newFolderTab(id);
-                } else if (a == 'Calculate size') {
-                  calculateSizes([id]);
-                } else if (a == 'Select') {
-                  toggle(id, edit);
-                } else if (a == 'Group access') {
-                  home.resourceAccess('files/collections', item, reload);
-                } else if (a == 'Invitation links') {
-                  folderLinks(id);
-                } else if (a == 'Share folder') {
-                  shareFolder(item);
-                } else if (a == 'Provider terminal') {
-                  _openInteractive(
-                    context,
-                    api,
-                    scope,
-                    home.title,
-                    () => active,
-                    folder: id,
-                  );
-                } else if (a == 'Storage breakdown') {
-                  breakdown(id);
-                } else {
-                  operate(a, id, folder: folder);
-                }
-              },
-              level: home.workspaceDetail,
-              group: !home.detail.full && home.workspaceDetail.full,
             ),
     );
   }
@@ -1094,6 +1151,12 @@ class _DrivesState extends State<_Drives> {
                   ),
                 ),
               ),
+              if (mode == 0 && listed.isNotEmpty)
+                IconButton(
+                  tooltip: 'Storage treemap',
+                  onPressed: path.isEmpty ? driveMap : () => treemap(path),
+                  icon: const Icon(Icons.grid_view_rounded),
+                ),
               if (mode == 0)
                 IconButton(
                   tooltip: 'Transfers',
@@ -1112,6 +1175,18 @@ class _DrivesState extends State<_Drives> {
                       onPressed: rescanDrives,
                       leadingIcon: const Icon(Icons.manage_search),
                       child: const Text('Rescan drive sizes'),
+                    ),
+                  if (mode == 0 && !api.demo)
+                    MenuItemButton(
+                      onPressed: showDeviceIndexes,
+                      leadingIcon: const Icon(Icons.offline_pin_outlined),
+                      child: const Text('Downloaded indexes'),
+                    ),
+                  if (mode == 0)
+                    MenuItemButton(
+                      onPressed: discardScanData,
+                      leadingIcon: const Icon(Icons.delete_sweep_outlined),
+                      child: const Text('Discard scan data'),
                     ),
                   if (mode == 0 && path.isEmpty && listed.isNotEmpty)
                     MenuItemButton(

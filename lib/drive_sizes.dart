@@ -29,6 +29,8 @@ extension _FolderSizes on _DrivesState {
         final drive = drives[index++];
         final id = entryPath(drive);
         if (!_validPath(id)) continue;
+        if (mode == 0) await loadIndexIfAvailable(id, ticket);
+        if (!active || ticket != scanId) return;
         try {
           final root = await api.request(
             'files/retrieve',
@@ -63,6 +65,8 @@ extension _FolderSizes on _DrivesState {
     );
     if (active && ticket == scanId) {
       if (single) {
+        orderFiles();
+        rootRevision.value++;
         refreshProgress();
       } else {
         finishRoots();
@@ -89,24 +93,20 @@ extension _FolderSizes on _DrivesState {
     }
 
     final quota = fetchQuota();
-    final names = {
-      for (final d in listed)
-        entryPath(d): '${d['specification']?['title'] ?? d['id']}',
-    };
-    final tiles = <StorageTile>[
-      for (final d in listed)
-        if (bytesFor(d) case final n?)
-          (path: entryPath(d), bytes: n, directory: true),
-    ]..sort((a, b) => b.bytes.compareTo(a.bytes));
-    final missing = names.keys
-        .where((id) => !tiles.any((v) => v.path == id))
-        .toList();
+    if (!api.demo && !loadingRoots) {
+      final roots = List<Json>.of(listed);
+      for (final item in roots) {
+        final id = entryPath(item);
+        m.indexChecks.remove(id);
+        _checkedSizes.remove(id);
+      }
+      unawaited(loadRoots(scanId, roots, single: true));
+    }
     void drill(String id) {
-      Navigator.pop(context);
       if (active &&
           path.isEmpty &&
           visibleDrives.containsKey(id.substring(1))) {
-        breakdown(id);
+        treemap(id);
       }
     }
 
@@ -115,10 +115,6 @@ extension _FolderSizes on _DrivesState {
       'Compare drive sizes',
       {
         'Workspace': home.title,
-        'Known sizes': '${tiles.length} of ${names.length}',
-        'Total of displayed sizes': tiles.isEmpty
-            ? 'Unknown'
-            : _driveSize(tiles.fold<int>(0, (n, t) => n + t.bytes)),
         'Coverage': 'Shared content may appear more than once. Workspace quotas include storage outside this view.',
       },
       actions: [
@@ -138,14 +134,13 @@ extension _FolderSizes on _DrivesState {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text('Workspace quota · UCloud accounting', style: strong),
-                for (final a in snapshot.data!)
-                  Text(
-                    '${a.provider} · ${a.name} · ${a.free
-                        ? "Free"
-                        : a.unknown
-                        ? "Quota unavailable"
-                        : "${Allocation.format(a.usage!)} / ${Allocation.format(a.quota!)} ${a.unit} used · ${Allocation.format(a.quota! - a.usage!)} remaining"}',
-                  ),
+                for (final a in snapshot.data!) ...[
+                  Text('${a.provider} · ${a.name}', style: strong),
+                  if (a.free)
+                    const Text('Free')
+                  else
+                    _StorageMetrics(a, m.estimates),
+                ],
                 Text(
                   'Accounting can lag behind file changes. Rescans do not change your quota.',
                   style: small,
@@ -154,34 +149,83 @@ extension _FolderSizes on _DrivesState {
             );
           },
         ),
-        StorageMap(tiles, drill, _driveSize, names: names),
-        for (final tile in tiles)
-          ListTile(
-            title: Text(names[tile.path]!),
-            subtitle: Text(
-              _describe([
-                _driveSize(tile.bytes),
-                if (m.estimates[tile.path] case final e?) estimateLabel(e),
-              ]),
-            ),
-            onTap: () => drill(tile.path),
-          ),
-        if (missing.isNotEmpty && scanning.isEmpty && !loadingRoots)
-          _action(
-            'Calculate missing sizes (${missing.length})',
-            Icons.calculate,
-            () async {
-              Navigator.pop(context);
-              await calculateSizes(missing);
-              if (active && path.isEmpty) await driveMap();
-            },
-          ),
+        ListenableBuilder(
+          listenable: Listenable.merge([m.estimates, rootRevision]),
+          builder: (_, _) {
+            if (!active || path.isNotEmpty || ticket != rev) {
+              return const Text('Drives changed. Reopen the map.');
+            }
+            final names = {
+              for (final d in listed)
+                entryPath(d): '${d['specification']?['title'] ?? d['id']}',
+            };
+            final tiles = <StorageTile>[
+              for (final d in listed)
+                if (bytesFor(d) case final n?)
+                  (path: entryPath(d), bytes: n, directory: true),
+            ]..sort((a, b) => b.bytes.compareTo(a.bytes));
+            final missing = names.keys
+                .toSet()
+                .difference(tiles.map((v) => v.path).toSet())
+                .toList();
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text('Known sizes', style: small),
+                Text('${tiles.length} of ${names.length}'),
+                Text('Total of displayed sizes', style: small),
+                Text(
+                  tiles.isEmpty
+                      ? 'Unknown'
+                      : _driveSize(tiles.fold<int>(0, (n, t) => n + t.bytes)),
+                ),
+                if (tiles.any((t) => m.estimates.partial(t.path) != null))
+                  const Text('Incomplete scans use the last complete sizes.'),
+                if (tiles.any((t) => t.bytes > 0)) ...[
+                  Text('Storage treemap', style: strong),
+                  const Text(
+                    'Select a drive to explore its contents. Only known sizes are shown.',
+                  ),
+                  StorageMap(tiles, drill, _driveSize, names: names),
+                ],
+                for (final tile in tiles)
+                  ListTile(
+                    title: Text(names[tile.path]!),
+                    subtitle: Text(
+                      _describe([
+                        _driveSize(tile.bytes),
+                        if (m.estimates[tile.path] case final e?)
+                          estimateLabel(e),
+                      ]),
+                    ),
+                    onTap: () => drill(tile.path),
+                  ),
+                if (missing.isNotEmpty && scanning.isEmpty && !loadingRoots)
+                  _action(
+                    'Calculate missing sizes (${missing.length})',
+                    Icons.calculate,
+                    () async {
+                      Navigator.pop(context);
+                      await calculateSizes(missing);
+                      if (active && path.isEmpty) await driveMap();
+                    },
+                  ),
+              ],
+            );
+          },
+        ),
       ],
     );
   }
 
   String estimateLabel(SizeEstimate estimate) =>
-      '${estimate.scan == null ? "UCloud scan" : "Scanned"} ${_dateLabel(estimate.at.millisecondsSinceEpoch)}';
+      '${estimate.jobIndex
+          ? (estimate.estimated ? 'Job index estimate' : 'Job index')
+          : estimate.scan == null
+          ? "UCloud scan"
+          : estimate.estimated
+          ? "Cached estimate"
+          : "Scanned"} ${_dateLabel(estimate.at.millisecondsSinceEpoch)}';
 
   Future<void> saveEstimates() async {
     if (!await m.estimates.save() && mounted && active) {
@@ -194,7 +238,7 @@ extension _FolderSizes on _DrivesState {
 
   // Verify only visible folders with a provider index. Never request a
   // visualization of every descendant when opening a large scanned drive.
-  void checkSize(String id, int bytes) {
+  void checkSize(String id, int? bytes) {
     if (!_checkedSizes.add(id)) return;
     _sizeChecks[id] = bytes;
     if (_checkingSizes) return;
@@ -248,32 +292,50 @@ extension _FolderSizes on _DrivesState {
   }
 
   Future<void> sizeDetails(String name, String id, Json item) async {
+    await _details(
+      context,
+      path.isEmpty ? 'Drive size' : 'Folder size',
+      sizeInfo(name, id, item),
+    );
+  }
+
+  Map<String, String> sizeInfo(String name, String id, Json item) {
     final estimate = mode == 0 ? m.estimates[id] : null;
     final provider = providerBytes(item);
     final size = bytesFor(item);
-    if (size == null) return;
-    await _details(context, path.isEmpty ? 'Drive size' : 'Folder size', {
+    final partial = mode == 0 ? m.estimates.partial(id) : null;
+    return {
       path.isEmpty ? 'Drive' : 'Folder': name,
       'Path': id,
-      'Including subfolders': '${_driveSize(size)} · $size bytes',
-      'Source': estimate != null
-          ? estimateLabel(estimate)
-          : provider != null
-          ? 'Reported by UCloud'
-          : 'Calculated from the listing',
+      if (partial != null)
+        'Partial scan':
+            '${_driveSize(partial.bytes)} counted · ${_dateLabel(partial.at.millisecondsSinceEpoch)} · Some entries could not be read',
+      if (size != null)
+        'Including subfolders': '${_driveSize(size)} · $size bytes',
+      if (size != null)
+        'Source': estimate != null
+            ? estimateLabel(estimate)
+            : provider != null
+            ? 'Reported by UCloud'
+            : 'Calculated from the listing',
+      if (estimate != null)
+        'Last full verification': estimate.verified == null
+            ? 'Not available'
+            : _dateLabel(estimate.verified!.millisecondsSinceEpoch),
+      if (estimate?.estimated == true) 'Cached measurements': 'Includes saved measurements. Use Full rescan to check for in-place file changes.',
       if (estimate?.scan case final scan?) ...{
         'Scanned': '${scan.files} files · ${scan.folders} folders',
         if (scan.trashBytes case final trash?) ...{
           'In Trash': _driveSize(trash),
-          'Outside Trash': _driveSize(size - trash),
+          'Outside Trash': _driveSize(estimate!.bytes - trash),
         },
         'UCloud reported': provider == null
             ? 'Unavailable'
             : _driveSize(provider),
         'Estimate': 'Includes hidden files. Files may change during or after the scan. Workspace accounting is separate.',
       } else
-        'Freshness': 'UCloud folder totals can lag behind changes. Use Rescan size to count files directly.',
-    });
+        'Freshness': 'UCloud folder totals can lag behind changes. Use Full rescan to count files directly.',
+    };
   }
 
   void orderFiles() {

@@ -7,6 +7,20 @@ extension _HomeData on _HomeState {
       personal: api.personalAvailable,
     );
     final directory = workspaceNames;
+    if (!api.demo &&
+        api.user.isNotEmpty &&
+        directory.isNotEmpty &&
+        !Platform.environment.containsKey('FLUTTER_TEST')) {
+      unawaited(automation.start());
+      unawaited(transfers.restore());
+      unawaited(
+        rescans.restore(
+          ScanJournal(api.origin, api.user),
+          directory,
+          scanRequest,
+        ),
+      );
+    }
     navigation.retain(directory);
     expandedPages.removeWhere((key) => !directory.containsKey(key.$1));
     board.expanded.removeWhere((key) => !directory.containsKey(key.$1));

@@ -57,7 +57,7 @@ extension _ReportDetails on _HomeState {
               'Memory (GB)': p['memoryInGigs'],
               'Model': p['gpuModel'] ?? p['cpuModel'],
             },
-            actions: [if (balance != null) _BalanceCard(balance)],
+            actions: [if (balance != null) _BalanceCard(balance, this)],
           ),
         );
       },

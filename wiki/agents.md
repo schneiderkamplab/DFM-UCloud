@@ -58,7 +58,7 @@ Automatic execution still uses the scoped forms and validation. Supply a machine
 **Start and clone requests** enables three tools. Return to the app dashboard and close the access dialog before requesting a review.
 
 - ucloud_start_job requires requestId and application. Use an exact app ID and optionally version.
-- ucloud_clone_job requires requestId and jobId from ucloud_jobs. The app reloads the source in the selected workspace and omits exclusive bindings.
+- ucloud_clone_job requires requestId and jobId from ucloud_jobs. The app reloads the source in the selected workspace and checks public IPs and links for availability before retaining them. Other exclusive bindings are omitted.
 - ucloud_request_status takes requestId. Only submitted with a jobId establishes success. On outcome_unknown check Jobs before considering another request.
 
 Both launch tools accept optional name, product, nodes, hours, minutes, ssh and parameters. Parameters map known input names to plain strings, booleans or numbers. File inputs take absolute UCloud paths and default to read only. Supplying hours or minutes replaces the duration. Never include secrets. For example, an offline demo request for ucloud_start_job could use the following arguments.

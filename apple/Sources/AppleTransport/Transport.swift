@@ -94,6 +94,21 @@ public final class Transport {
         let rows = args["rows"] as? Int ?? 0
         let sizeOK = (1...1000).contains(cols) && (1...500).contains(rows)
         switch method {
+        case "sealScan", "openScan":
+            guard let encoded = args["key"] as? String, let key = Data(base64Encoded: encoded),
+                  key.count == 32, let payload = args["data"] as? String else { reply(nil); return }
+            DispatchQueue.global(qos: .utility).async {
+                let output = Data(base64Encoded: payload).flatMap { bytes -> String? in
+                    let secret = SymmetricKey(data: key)
+                    if method == "openScan" {
+                        guard let box = try? AES.GCM.SealedBox(combined: bytes) else { return nil }
+                        return (try? AES.GCM.open(box, using: secret))?.base64EncodedString()
+                    }
+                    return (try? AES.GCM.seal(bytes, using: secret))?.combined?.base64EncodedString()
+                }
+                DispatchQueue.main.async { reply(output) }
+            }
+            return
         case "freeSpace":
             let attrs = try? FileManager.default.attributesOfFileSystem(forPath: NSHomeDirectory())
             reply(attrs?[.systemFreeSize])
@@ -320,8 +335,12 @@ public final class Transport {
                     request.httpMethod = "DELETE"
                 }
                 let task = session.dataTask(with: request) { [weak self] bytes, response, error in
-                    guard self?.tasks.removeValue(forKey: id) != nil, error == nil,
-                          let http = response as? HTTPURLResponse, http.url == url,
+                    guard self?.tasks.removeValue(forKey: id) != nil else { reply(nil); return }
+                    if let failure = error as? URLError, method == "http", url.path == "/api/files/browse" {
+                        reply(["urlError": failure.code.rawValue])
+                        return
+                    }
+                    guard error == nil, let http = response as? HTTPURLResponse, http.url == url,
                           let body = String(data: bytes ?? Data(), encoding: .utf8) else { reply(nil); return }
                     reply([http.statusCode, body])
                 }

@@ -94,7 +94,8 @@ class ProviderShell {
       throw const FormatException();
     }
     final domain = Uri.parse(response['providerDomain']);
-    if (domain.scheme != 'https' ||
+    // Providers can override the HTTPS origin with their secure socket origin.
+    if ((domain.scheme != 'https' && domain.scheme != 'wss') ||
         domain.userInfo.isNotEmpty ||
         domain.host.isEmpty ||
         domain.hasQuery ||

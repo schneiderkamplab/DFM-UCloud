@@ -7,6 +7,34 @@ description: Ordered work and acceptance checks.
 
 ## Product roadmap
 
+- [x] 3.5.1 · Publish [subtree partitions](contracts.md#subtree-partitions-and-device-cache) and add encrypted [device caching](dashboard.md#downloaded-indexes) with desktop and mobile defaults, changed-only downloads, pause, restart, removal and offline inspection of saved folder totals.
+
+- [x] 3.5.1 · Add [explicit temporary jobs and opt-in recurring drive scans](dashboard.md#drive-index-in-a-running-job), encrypted per-account cleanup receipts, post-stop verification and exact mount checks. Keep ordinary jobs outside cleanup.
+- [ ] Investigate provider-reported, timestamped directory totals for locked drives. Distinguish stale cached totals, partial listings and authoritative usage. Verify provider permissions before relying on any listing or summary.
+
+- [x] 3.5.1 · Add [device scan recovery](dashboard.md#device-scan-recovery) with adaptive pages, delayed retries, provider cooldown, gradual concurrency recovery, durable retry state and confirmed fallback on an existing writable whole-drive mount.
+
+- [x] 3.5.1 · Unify drive and folder measurements, default to the highest-CPU eligible writable job, retain a device preference, resume job scans from durable checkpoints and use a configurable 60-minute freshness window. Connect the [treemap](dashboard.md#storage-treemap) to the same live size measurements.
+
+- [x] 3.5.1 · Resolve running mounts directly from Drives, handle provider shell startup and verify nested folder totals against the published index in the live Mac app. Preserve available public IPs and ingresses when cloning and recheck before submission.
+
+- [x] 3.5.1 · Offer job-side indexing of mounted drives. Read published summaries without starting a job, query nested folder totals on request, and keep the index itself in the reported usage. Separate job thread settings from API concurrency.
+
+- [x] 3.5.1 · Pause a scan queue, cancel a single request while retaining finished direct listings and explicitly discard local saved measurements for a workspace.
+
+- [x] 3.5.1 · Merge separate scans into one persisted folder tree per workspace. Check descendants even when parents match, reuse direct file totals and update known ancestors after subtree scans.
+
+
+- [x] 3.5.1 Save encrypted, account-scoped [scan progress](dashboard.md#folder-sizes) and failed listings for explicit resume and retry after restart. Identify the failed page without storing provider cursors.
+
+- [x] 3.5.1 Report HTTP and transport reasons safely, reduce concurrency during automatic retries and [retry only failed folders](dashboard.md#folder-sizes) while preserving successful listings and their timestamps.
+
+- [x] 3.5.1 Persist [manual scan limits](dashboard.md#folder-sizes) per device. Keep active batches stable and apply changed limits to the next waiting request.
+
+- [x] 3.5.1 Queue additional folder, drive and workspace [rescans](dashboard.md#folder-sizes). Retain scope across navigation, remove individual requests, continue after cancellation or errors and reduce listing calls for large directories.
+
+- [x] 3.5.1 [storage panel](dashboard.md#folder-sizes) distinguishes reported usage, charged amount, measured drive roots and quota. Keep partial totals separate, retry interrupted pages with backoff and identify skipped paths.
+
 - [x] Verify TestFlight 3.5.0 (2612.31.1) processing, export compliance, tester notes, both internal groups and both external review submissions.
 - [ ] Verify Apple approves 3.5.0 and offers it to both external groups including the [public link](https://testflight.apple.com/join/qBzueskK).
 

@@ -259,7 +259,7 @@ void main() {
       await open(t, api);
       await tap(t, 'Experiment');
       expect(
-        find.textContaining('Excluded bindings: network_ip'),
+        find.textContaining('Excluded bindings: Public IP ('),
         findsOneWidget,
       );
       await tap(t, 'Review launch');

@@ -423,7 +423,8 @@ class _LaunchState extends State<Launch> with _DraftEditor<Launch> {
         rerun: widget.rerun,
         checkScope: widget.rerun || widget.proposal != null,
       );
-      final d = CloneDraft.from(source);
+      final d = await _cloneWithBindings(widget.api, widget.project, source);
+      if (!mounted || !checkAccess()) return;
       final spec = d.spec, time = spec['timeAllocation'];
       draft = d;
       app = {

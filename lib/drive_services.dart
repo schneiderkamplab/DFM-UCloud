@@ -805,65 +805,6 @@ extension _FileActions on _DrivesState {
       },
     );
   }
-
-  Future<void> breakdown(String id) async {
-    try {
-      final result = await api.request(
-        'files/visualize',
-        project: scope,
-        body: {'path': id},
-      );
-      if (!mounted || !active) return;
-      if (m.estimates.reconcile(id, result)) {
-        orderFiles();
-        refreshProgress();
-        unawaited(saveEstimates());
-      }
-      final all = rows(result['entries']).toList();
-      final entries = storageChildren(id, all);
-      final total =
-          all.where((v) => v['path'] == id).firstOrNull?['sizeInBytes']
-              as int? ??
-          entries.fold<int>(0, (sum, e) => sum + e.bytes);
-      await _details(
-        context,
-        'Storage breakdown',
-        {
-          'Folder': id,
-          'Contents': _describe([
-            '${result['fileCount']} files',
-            '${result['directoryCount']} folders',
-            if (result['complete'] != true) 'Partial results',
-          ]),
-          'Last updated': _dateLabel(result['lastUpdatedAt']),
-        },
-        actions: [
-          Text(_driveSize(total), style: strong),
-          if (result['indexing'] == true)
-            const Text('Indexing in progress. Reopen to refresh.'),
-          StorageMap(entries, breakdown, _driveSize),
-          for (final v in entries.take(50))
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              title: Text(v.path.split('/').last),
-              subtitle: Text(
-                _describe([
-                  _driveSize(v.bytes),
-                  if (total > 0)
-                    '${(100 * v.bytes / total).toStringAsFixed(1)}%',
-                ]),
-              ),
-              trailing: v.directory ? const Icon(Icons.chevron_right) : null,
-              onTap: v.directory ? () => breakdown(v.path) : null,
-            ),
-          if (entries.length > 50)
-            const Text('Showing the 50 largest entries.'),
-        ],
-      );
-    } catch (e) {
-      if (mounted && active) notice(context, message(e));
-    }
-  }
 }
 
 String _folderId() {

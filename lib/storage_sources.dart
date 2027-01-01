@@ -263,6 +263,7 @@ Future<void> _uploadInput(
       cursor?.unconfirmed = false;
       progress?.call(offset, total);
     } while (offset < total);
+    api.onStorageChange?.call(project, path);
   } finally {
     client.close();
   }

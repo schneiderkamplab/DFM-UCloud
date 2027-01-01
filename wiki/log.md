@@ -1,6 +1,38 @@
 # Directory Update Log
 
+## 2027-01-01
+
+Removed support for reading obsolete indexes. Require a validated partitioned manifest in the scanner, Files, terminal and device cache. Preparing 3.5.1 for distribution.
+
+Implemented [partition support in the local scanner](contracts.md#subtree-partitions-and-device-cache) and added [encrypted device caching](dashboard.md#downloaded-indexes). The audited 3.5.1+37 macOS build was installed and restarted after [fixture checks](testing.md#subtree-caching--2027-01-01). No distribution or live workload tests.
+
+Added [confirmed one-shot scan jobs and recurring refresh](contracts.md#scan-automation), adaptive listing retries, mounted fallback checks and the compact Scan shortcut. [Fixture and build evidence](testing.md#scan-automation-and-device-recovery--2027-01-01) covers the local 3.5.1+37 replacement and launch. No publication.
+
+Unified [storage refresh and job recovery](dashboard.md#drive-index-in-a-running-job) with a 60-minute default age and CPU-ranked job selection. Connected the [treemap](dashboard.md#storage-treemap) to workspace measurements and verified newer readings in [offline fixtures](testing.md#unified-storage-and-treemap--2027-01-01).
+
+Fixed [provider shell and mount discovery](contracts.md#drive-index-protocol) and retained available public network bindings in clones. [890 fixtures passed](testing.md). Installed and relaunched the audited Mac build. Verified two nested index reads in the live UI. No publication.
+
+Added [job-side drive indexing](dashboard.md#drive-index-in-a-running-job) with SQLite, verified generation switching, summary import, explicit nested queries and configurable job threads. [885 fixtures passed](testing.md). Replaced and relaunched the local Mac app. No publication.
+
+Added queue pause and resume, retained completed directory listings on cancellation and added confirmed workspace discard. [875 fixtures passed](testing.md). Replaced and relaunched the audited Mac app without backup. No release.
+
+Combined subfolder scans into one persistent hierarchy, checked descendants recursively and updated measured parents. [867 fixtures passed](testing.md). Audited the local Mac build, then installed and relaunched it without backup. Verified both executables, signature and icon. No release.
+
+Added [three scan modes](dashboard.md#folder-sizes) and saved reusable branch metadata and verification times across restarts. [866 fixtures passed](testing.md). Installed and relaunched the audited 3.5.1+37 Mac build without backup. No live scan or release.
+
 ## 2026-12-31
+
+* Replaced and restarted the installed macOS [recovery build](state.md) without a backup. Verified the installed binaries and launch path.
+
+* Added restart recovery for [manual scans](dashboard.md#folder-sizes), queued work and folder retries. Verified the saved state using synthetic folders and a native Apple encryption round trip.
+
+* Added safe status messages, shared backoff and [selective folder retries](dashboard.md#folder-sizes). Verified recovery of interrupted pages and simulated HTTP 429 responses using [fixtures](testing.md).
+
+* Added [storage scan preferences](dashboard.md#folder-sizes) for parallel reads and page size. Tested queue behavior and [settings](testing.md) across Flutter platform variants.
+
+* Added a [scan queue](dashboard.md#folder-sizes) and requested up to 1,000 entries per nonblocking page. [Fixtures](testing.md) cover smaller provider limits, cancellation, duplicate requests, sign-out and workspace changes. Local build only.
+
+* Added [3.5.1 storage reporting](dashboard.md#folder-sizes), isolated partial measurements and checked folder-level errors with [synthetic fixtures](testing.md). Installed and restarted local macOS build 37 without a backup. No release.
 
 * Published [3.5.0](state.md) for all five platforms after [fixture and binary checks](testing.md). Verified macOS installation and all four TestFlight groups. Documented how [storage accounting](dashboard.md#folder-sizes) differs from measured folder totals.
 

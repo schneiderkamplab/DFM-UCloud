@@ -17,6 +17,11 @@ import 'ucx.dart';
 import 'upload_receipts.dart';
 import 'initialization.dart';
 import 'interactive.dart';
+import 'job_index.dart';
+import 'index_cache.dart';
+import 'index_manifest.dart';
+import 'scan_automation.dart';
+import 'temporary_scan.dart';
 import 'job_inputs.dart';
 
 import 'package:collection/collection.dart' show DeepCollectionEquality;
@@ -39,6 +44,8 @@ import 'package:mime/mime.dart' show lookupMimeType;
 import 'package:share_plus/share_plus.dart' show SharePlus, ShareParams;
 
 import 'storage_map.dart';
+import 'scan_journal.dart';
+import 'scan_settings.dart';
 import 'storage_scan.dart';
 import 'storage_rescans.dart';
 import 'scan_estimates.dart';
@@ -141,6 +148,7 @@ part 'past_jobs.dart';
 part 'overview.dart';
 part 'members.dart';
 part 'allocations.dart';
+part 'storage_panel.dart';
 part 'submission_receipt.dart';
 part 'grant_application.dart';
 part 'grant_revision.dart';
@@ -188,7 +196,12 @@ part 'tree_search.dart';
 part 'document_editor.dart';
 part 'tabular_preview.dart';
 part 'drive_sizes.dart';
+part 'drive_index_ui.dart';
+part 'drive_cache_ui.dart';
+part 'drive_automation_ui.dart';
+part 'drive_treemap.dart';
 part 'drive_rescans.dart';
+part 'drive_scan_issues.dart';
 part 'drive_services.dart';
 part 'drive_metadata.dart';
 part 'file_transfer.dart';
@@ -868,7 +881,7 @@ class Home extends StatefulWidget {
   State<Home> createState() => _HomeState();
 }
 
-class _HomeState extends State<Home> {
+class _HomeState extends State<Home> with WidgetsBindingObserver {
   late InterfaceDetail detail = widget.firstDetail ?? InterfaceDetail.expert;
   bool detailEdited = false, pinDrives = false, pinManagement = false;
   final expandedPages = <(String?, int)>{};
@@ -940,11 +953,38 @@ class _HomeState extends State<Home> {
       ? (sharing.paused ? 'MCP paused' : 'MCP off')
       : 'MCP ${agent!.port}';
   late final refreshPolicy = RefreshPolicy(automaticRefresh, demo: api.demo);
-  final rescans = StorageRescans();
+  final indexer = JobIndexer();
+  late final IndexTransfers transfers;
+  late final ScanAutomation automation;
+  late final rescans = StorageRescans(demo: api.demo);
   _DrivesState? drivePanel;
   @override
   void initState() {
     super.initState();
+    transfers = IndexTransfers(
+      api,
+      (id) => mounted && workspaceNames.containsKey(id),
+    );
+    transfers.activated = (id, drive) {
+      final panel = drivePanel;
+      if (panel != null &&
+          panel.active &&
+          panel.scope == id &&
+          panel.mode == 0 &&
+          (panel.path == drive || panel.path.startsWith('$drive/'))) {
+        unawaited(panel.updateFromCache(panel.path));
+      }
+    };
+    indexer.onPublication = (id, drive, data) {
+      _views[id]?.drives.incompatible.remove(drive);
+      unawaited(transfers.drive(id, drive).observe(data));
+    };
+    automation = ScanAutomation(
+      api,
+      (id) => mounted && workspaceNames.containsKey(id),
+      () => indexer.running || rescans.running,
+      runScheduled,
+    );
     final preferences = restoreDetail();
     final notifications = api.demo ? Future<void>.value() : alerts.restore();
     final startup = initializeSharing();
@@ -955,10 +995,25 @@ class _HomeState extends State<Home> {
       });
     }
     unawaited(refreshPolicy.restore(syncAutomatic));
+    api.onStorageChange = storageChanged;
+    unawaited(rescans.settings.ready);
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed && rescans.running) {
+      unawaited(rescans.checkpoint());
+    }
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    api.onStorageChange = null;
+    automation.dispose();
+    transfers.dispose();
+    indexer.dispose();
     rescans.dispose();
     liveRefresh.dispose();
     alerts.dispose();

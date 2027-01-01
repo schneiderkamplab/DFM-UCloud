@@ -314,6 +314,56 @@ Widget _settingList(List<Widget> children) => Align(
   ),
 );
 
+class _ScanControls extends StatelessWidget {
+  const _ScanControls(this.settings);
+  final ScanSettings settings;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: settings,
+    builder: (context, _) => SettingsSection('Storage scans', [
+      for (final setting in ScanSetting.values)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 10),
+          child: DropdownButtonFormField<int>(
+            key: ValueKey((setting, settings[setting], settings.saving)),
+            initialValue: settings[setting],
+            isExpanded: true,
+            decoration: InputDecoration(labelText: setting.label),
+            items: [
+              for (final value in setting.options)
+                DropdownMenuItem(
+                  value: value,
+                  child: Text(
+                    setting == ScanSetting.preferDevice
+                        ? (value == 0
+                              ? 'Running job when available'
+                              : 'This device')
+                        : value == setting.standard
+                        ? '$value (default)'
+                        : '$value',
+                  ),
+                ),
+            ],
+            onChanged: settings.saving
+                ? null
+                : (value) async {
+                    if (value == null || value == settings[setting]) return;
+                    final saved = await settings.save(setting, value);
+                    if (!saved && context.mounted) {
+                      notice(context, 'Could not save scan settings.');
+                    }
+                  },
+          ),
+        ),
+      Text(
+        'Applies when the next scan starts, including queued scans. More parallel reads help with many folders. Larger pages help with many files. Reduce these values if requests time out. Job-side threads run inside a selected job and share its CPU and storage bandwidth.',
+        style: small,
+      ),
+    ]),
+  );
+}
+
 class _AppearancePanel extends StatelessWidget {
   final _HomeState home;
   const _AppearancePanel(this.home);
@@ -334,6 +384,7 @@ class _AppearancePanel extends StatelessWidget {
           ),
         ]),
         home.refreshSettings(),
+        _ScanControls(home.rescans.settings),
         SettingsSection('Theme', [
           LayoutBuilder(
             builder: (context, c) {

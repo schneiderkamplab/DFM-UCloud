@@ -305,6 +305,7 @@ Widget _entry(
   String detail, {
   VoidCallback? open,
   Widget? trailing,
+  Widget? leading,
 }) => Card(
   elevation: 0,
   color: surfaceCard,
@@ -314,7 +315,11 @@ Widget _entry(
     borderRadius: BorderRadius.circular(12),
   ),
   child: ListTile(
-    leading: Icon(icon, color: blue, size: 21),
+    contentPadding: leading == null
+        ? null
+        : const EdgeInsets.symmetric(horizontal: 6),
+    horizontalTitleGap: leading == null ? null : 8,
+    leading: leading ?? Icon(icon, color: blue, size: 21),
     title: Text(
       name,
       style: strong,

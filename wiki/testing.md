@@ -5,6 +5,70 @@ description: Reproduce offline interactions and estimate Dart feature coverage a
 ---
 # Automated user journeys
 
+## Mandatory partitions · 2027-01-01
+
+The strict-format [job fixtures](../test/job_index_test.dart) reject older summaries, missing pages and invalid versions and exercise confirmed full replacement on disk. Ten cache and job index dialogs passed across all platform variants on macOS. No real index was replaced.
+
+## Subtree caching · 2027-01-01
+
+On macOS, 925 Flutter fixtures passed after fixing a legacy summary-only treemap wait. [Device cache tests](../test/index_cache_test.dart) cover changed-only downloads, authenticated local storage, corruption, interruption during publication, cancellation, pause across restart, workspace separation, ordering, Unicode, 1,030 children and scanner-to-device round trips. The enhanced focused run passed all five cache tests. A separate local synthetic SQLite export packed 600,001 directories into two bounded parts. Its repetitive data is unsuitable for predicting real drive compression. [UI tests](../test/drive_sizes_test.dart) opened locally saved folder sizes at phone width across five Flutter platform variants.
+
+Dart format, Flutter analysis, Ruff, macOS release build, Apple binary and icon audit and local signature verification passed. Installed executable, App framework and bundled Python scanner matched the build or source. Verified launch from /Applications. No provider, real drive, job or workload testing. No native build on other platforms and no release.
+
+## Scan automation and device recovery · 2027-01-01
+
+On macOS, 915 Flutter fixtures passed. [Automation tests](../test/scan_automation_test.dart) cover job selection, changed pricing, revoked access, completion, cancellation, failures, lost submission replies, mismatched owners, cleanup after restart and persistent schedules with skipped intervals. [Drive dialogs](../test/drive_sizes_test.dart) review and decline temporary jobs and schedules across all five Flutter target variants. [Provider failure fixtures](../test/scan_reliability_test.dart) exercise cooldown and selective retries. The accessibility and sorting checks passed after restoring a 48-point compact control.
+
+Dart format, Flutter analysis, Ruff checks, the macOS release build, Apple binary and icon audit and strict local signature verification passed. Swift ran 15 tests with one opt-in model test skipped and no failures. The installed executable, App framework and Python scanner matched the build or source. Verified launch from /Applications. No real job submission, termination, provider access or live scan was tested. No native build on other platforms or distribution.
+
+## Unified storage and treemap · 2027-01-01
+
+On macOS, 891 Flutter fixtures passed in the full run. The final focused run passed 92 tests including an added cutoff boundary test. Formatting, Flutter analysis and Ruff checks passed. [Drive fixtures](../test/drive_sizes_test.dart) exercise Android, iOS, Linux, macOS and Windows Flutter variants. A 16-core writable job outranks a 2-core job. A 64-core job from another project is excluded. The picker allows a device override. A treemap opens a job-indexed child, rejects an older provider observation, then redraws with a newer observation. A separate fixture drills into an unknown folder across two listing pages, then returns from its child.
+
+The [index test](../test/job_index_test.dart) uses a temporary synthetic drive with 2,050 child directories. It verifies recent reuse, expiry, forced rebuilding, an interrupt followed by resume in a separate Python process, expired checkpoints, discard and failed publication. Local tests cover invalidation across restart, branch reuse at the age boundary, missing and expired branches, retries and a forced pass. No provider, real job, cloud file or live network failure was exercised. The other four native targets were not built for this change.
+
+## Nested index lookup and network reuse · 2027-01-01
+
+890 Flutter tests passed on macOS, with clean analysis, formatting and a local release build. The drive picker ran on five simulated platform variants with no cached jobs and with a foreign workspace present. The protocol tests cover a login banner, fragmented readiness, a local Python subprocess, same-generation descendants and newer measurements. Clone fixtures verify retention of a free public IP and ingress, exclusion of a bound IP and a launch blocked by changed availability. No live submission. The installed Mac app passed strict signature, engine, binary and icon audits. No other native builds.
+
+Separate authorized live macOS checks used a running job’s provider terminal to read two existing indexed subtrees. In both cases the displayed totals changed from older provider values to the indexed values. The recursive counts, timestamp and sampled child totals matched independent immutable SQLite reads. No index rebuild, job lifecycle operation or cloud file edit. No release.
+
+## Job-side drive index · 2027-01-01
+
+All 885 Flutter fixtures passed on macOS. Five simulated platform variants verified automatic summary import, explicit load and cancellation of a proposed job-side operation before execution. [Job index fixtures](../test/job_index_test.dart) exercised separate thread preferences, mount selection, response fragmentation and invalid data. The local Python round trip enumerated 2,050 child directories, re-indexed an unchanged tree, added a file, tested an in-place change with full rebuild, counted both index files and injected a failure before publication. Dart formatting, analysis, the macOS build, strict signature checks after ad hoc refresh, icon and binary audits and installed scanner comparison passed. No native run on the other four platforms. Provider terminal frames used fixtures. During a separate authorized SSH run the scanner published a complete on-drive generation. A fresh read-only process used the packaged query protocol, checked all top-level totals and a nested sample against SQLite and compared index accounting to the sizes on disk. Live app-to-provider shell launch and signed-in UI consumption were not exercised.
+
+## 3.5.1 pause and cancellation · 2027-01-01
+
+875 Flutter fixtures passed on macOS. Five simulated platforms tapped pause, resume, discard, decline and confirm. [Scan fixtures](../test/scan_modes_test.dart) reopen completed direct listings after cancellation of both full and incremental passes, read an interrupted folder again from page one and prove a new full pass ignores cached measurements. [Queue fixtures](../test/scan_journal_test.dart) exercise cancel after relaunch without automatic reads. Formatting, analysis, local macOS build, ad hoc signature refresh, strict verification, binary and icon audits and installed executable comparisons passed. No other native platform run. An independent authorized SSH metadata benchmark did not exercise the app or populate its cache.
+
+## 3.5.1 recursive incremental scans · 2027-01-01
+
+All 867 Flutter fixtures passed on macOS. [Tree fixture](../test/scan_modes_test.dart) measures a leaf first, restores the cache, joins missing branches, checks all four folder timestamps without listing unchanged files, then changes a nested timestamp alone and verifies just one listing. A separate leaf scan propagates new totals through two ancestors across restart. The five simulated platform variants cover the scan selector. Formatting, analysis, macOS build and strict verification after refreshing the ad hoc signature and the packaged binary and icon audits passed. No live scan or native execution on the other platforms.
+
+## 3.5.1 scan modes · 2027-01-01
+
+All 866 Flutter fixtures passed on macOS, with 28,603/35,653 Dart lines executed (80.23%). [Drive interactions](../test/drive_sizes_test.dart) select all three modes on five simulated platform variants. [Disk fixtures](../test/scan_modes_test.dart) repeatedly reopen saved measurements, verify reuse and last verification, invalidate changed paths, check unavailable metadata and recover a failed branch alongside reused totals. Formatting and analysis passed. The local macOS release build required refreshing its ad hoc signature and passed strict verification and binary and icon audits. Both installed executables matched the build. Confirmed relaunch. No live scan, other native platform run or publication.
+
+## 3.5.1 restart recovery · 2026-12-31
+
+All 859 macOS Flutter fixture tests passed. Dart lines executed 28418/35444 (80.18%). [Recovery journeys](../test/scan_journal_test.dart) reopen Home with a saved queue, tap Resume and retry failed folders on five simulated platform variants. Separate temporary-directory tests recreate the controller with a mock secure store and real encrypted files. They cover completed drives, interrupted listings, account separation, cancellation, corrupt data and cleanup. Six native Swift TransportTests passed, including a CryptoKit checkpoint round trip. Formatting, analysis, local macOS release build, signature verification, binary and packaged icon checks passed. No live scan was started. Verified both installed executables against the recovery build, checked the signature and icon, and confirmed relaunch from /Applications. No native run on the other four platforms or publication.
+
+## 3.5.1 selective retries · 2026-12-31
+
+851 Flutter host fixture tests passed (28,171 of 35,179 Dart lines, 80.08%) plus five native Swift TransportTests. [Recovery tests](../test/scan_recovery_test.dart) cover safe diagnostics, backoff at 1, 2 and 4 seconds, shrinking the worker limit, cancellation, repeated failure, child reuse, partial page replacement and Trash. [Drive tests](../test/drive_sizes_test.dart) exercise the Issues button on five simulated platform variants, verify only failed folders are requested and show HTTP 429 on a 360-point layout. Formatting, analysis, macOS build, packaged icon and binary audits and strict signature checks passed. Verified both installed executables and relaunch from /Applications. No live scans, workload operations or native runs on other platforms.
+
+## 3.5.1 scan preferences · 2026-12-31
+
+All 841 macOS host fixture tests passed (28,051 of 35,050 Dart lines, 80.03%). [Settings tests](../test/preferences_test.dart) change both values and return to Appearance on all five simulated platform variants. [Queue tests](../test/drive_sizes_test.dart) check restored values, invalid settings, preview isolation and queued page size changes. [Concurrency tests](../test/scan_estimates_test.dart) check peak reads at 1, 4, 8 and 16 with ordered pages. Formatting, analysis, macOS release build, binary and icon audits and strict signature verification after renewing the ad hoc signature passed. Compared both installed executables with the build and verified relaunch from /Applications. No live scan benchmarks or native tests on other platforms.
+
+## 3.5.1 queued scans · 2026-12-31
+
+All 837 macOS host fixture tests passed (27,990 of 34,986 Dart lines, 80.00%). The 51 [drive tests](../test/drive_sizes_test.dart) include five simulated platform variants for queue order, project isolation and continuation after errors. They also cover duplicate requests, removal, cancellation, late reads and session disposal. A 1,000-file folder took one listing request with the requested limit and four with a 250-entry cap. These counts do not measure live elapsed time. Formatting, analysis, macOS release build, binary and icon audits and strict signature verification after local ad hoc re-signing passed. No live service tests, additional native targets, installation or publication for this rebuild.
+
+## 3.5.1 local storage checks · 2026-12-31
+
+All 828 synthetic host tests passed on macOS, with 27,901 of 34,898 Dart lines executed (79.95%). The [shared widget journeys](../test/drive_sizes_test.dart) simulate 51,000 GB reported against a 50,000 GB quota on five Flutter target variants. They check Overview, Allocations and the drive comparison, including separate complete and partial totals. [Scan fixtures](../test/scan_estimates_test.dart) cover an interrupted page, denied subtree, missing size, looping cursor, isolation by category and owner, disk reopen and replacement by a newer complete observation. Formatting and analysis passed. The local macOS build passed the binary and icon audits and strict signature verification after renewing its local ad hoc signature. Verified both installed executables and relaunched build 37. No live storage reads for testing and no native tests on the other four platforms.
+
 ## 3.5.0 scan fixtures · 2026-12-31
 
 All 820 host tests passed on macOS, with 27,717 of 34,710 Dart lines executed (79.85%). [Drive tests](../test/drive_sizes_test.dart) cover navigation during a blocked scan on five target variants, cancellation, workspace switches, session disposal, partial batches, member filtering and identical paths in personal and project storage. [Tree tests](../test/scan_estimates_test.dart) verify four simultaneous reads, page order, continued progress behind a blocked sibling and cancellation. A local 80-folder timing fixture with 25 ms per response took 2.229 and 2.225 seconds sequentially and 0.574 seconds twice with parallel reads. Both modes read 81 pages and counted 40,960 bytes. This measures synthetic latency only. A clean checkout of release commit `4ec2c4d` repeated all 820 tests and the same line coverage. Formatting, analysis, MCP project loopback and Apple registrant and audit unit tests passed on the release tree.

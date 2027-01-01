@@ -76,6 +76,19 @@ void main() {
         await sidebar('Settings');
         expect(find.text('Signed in as'), findsOneWidget);
         await tab('Appearance');
+        await tap(find.text('60 (default)'));
+        await tap(find.text('120').last);
+        await tap(find.text('Running job when available'));
+        await tap(find.text('This device').last);
+        await tap(find.text('4 (default)'));
+        await tap(find.text('8').last);
+        await tap(find.text('1000 (default)'));
+        await tap(find.text('500').last);
+        final stored = await SharedPreferences.getInstance();
+        expect(stored.getInt('demo.scan.maxAge'), 120);
+        expect(stored.getInt('demo.scan.preferDevice'), 1);
+        expect(stored.getInt('demo.scan.concurrency'), 8);
+        expect(stored.getInt('demo.scan.pageSize'), 500);
         await tap(find.text('Always dark'));
         expect(
           (await SharedPreferences.getInstance()).getString('appearance.mode'),
@@ -92,6 +105,12 @@ void main() {
         await sidebar('Access');
         expect(find.text('Workspaces'), findsOneWidget);
         await sidebar('Settings');
+        await t.ensureVisible(find.text('Storage scans'));
+        await t.pumpAndSettle();
+        expect(find.text('8'), findsOneWidget);
+        expect(find.text('500'), findsOneWidget);
+        await t.ensureVisible(find.text('500'));
+        await t.pumpAndSettle();
         expect(find.text('Automatic'), findsOneWidget);
         await tab('Notifications');
         await tap(find.text('Rules'));

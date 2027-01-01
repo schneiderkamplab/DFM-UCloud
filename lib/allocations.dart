@@ -403,6 +403,7 @@ extension _AllocationPage on _HomeState {
                       width: width,
                       child: _BalanceCard(
                         a,
+                        this,
                         action: Wrap(
                           spacing: 6,
                           children: [
@@ -455,11 +456,24 @@ extension _AllocationPage on _HomeState {
 class _BalanceCard extends StatelessWidget {
   final Allocation a;
   final Widget? action;
-  const _BalanceCard(this.a, {this.action});
+  final _HomeState home;
+  const _BalanceCard(this.a, this.home, {this.action});
   @override
   Widget build(BuildContext context) {
-    final ratio = a.free ? null : a.fraction;
-    final left = a.free || a.unknown ? null : a.quota! - a.usage!;
+    final storage = a.type == 'STORAGE' && !a.free;
+    final used = a.displayedUsage;
+    final ratio = a.free ? null : a.displayedFraction;
+    final remainder = a.free || used == null || a.quota == null || a.quota! < 0
+        ? null
+        : a.quota! - used;
+    final left =
+        storage &&
+            remainder != null &&
+            a.maxUsable != null &&
+            a.maxUsable! >= 0 &&
+            a.maxUsable! < remainder
+        ? a.maxUsable
+        : remainder;
     final color = left == null
         ? muted
         : left <= 0
@@ -472,7 +486,9 @@ class _BalanceCard extends StatelessWidget {
         : left < 0
         ? 'Over limit'
         : left == 0
-        ? 'At limit'
+        ? remainder == 0
+              ? 'At limit'
+              : 'Unavailable'
         : a.nearLimit
         ? 'Near limit'
         : '';
@@ -520,27 +536,30 @@ class _BalanceCard extends StatelessWidget {
                   ),
                 ),
               const SizedBox(height: 7),
-              pair(
-                Text(
-                  a.usage == null
-                      ? a.quota != null && a.quota! >= 0
-                            ? '${Allocation.format(a.quota)} ${a.unit} quota'
-                            : 'Usage unavailable'
-                      : '${Allocation.format(a.usage)}${left == null ? '' : ' of ${Allocation.format(a.quota)}'} ${a.unit} used',
-                  style: small,
+              if (storage)
+                _StorageMetrics(a, home.storageMeasurements)
+              else
+                pair(
+                  Text(
+                    a.usage == null
+                        ? a.quota != null && a.quota! >= 0
+                              ? '${Allocation.format(a.quota)} ${a.unit} quota'
+                              : 'Usage unavailable'
+                        : '${Allocation.format(a.usage)}${left == null ? '' : ' of ${Allocation.format(a.quota)}'} ${a.unit} used',
+                    style: small,
+                  ),
+                  ifStatus(
+                    ratio == null
+                        ? ''
+                        : '${Allocation.format(ratio * 100)}% used',
+                    muted,
+                  ),
                 ),
-                ifStatus(
-                  ratio == null
-                      ? ''
-                      : '${Allocation.format(ratio * 100)}% used',
-                  muted,
-                ),
-              ),
               if (action != null &&
                   [
                     a.localUsage,
-                    a.totalUsage,
-                    a.maxUsable,
+                    if (!storage) a.totalUsage,
+                    if (!storage) a.maxUsable,
                     a.totalAllocated,
                   ].any((n) => n != null))
                 ExpansionTile(
@@ -555,8 +574,8 @@ class _BalanceCard extends StatelessWidget {
                   children: [
                     for (final e in {
                       'This workspace': a.localUsage,
-                      'Total reported usage': a.totalUsage,
-                      'Maximum usable': a.maxUsable,
+                      if (!storage) 'Total reported usage': a.totalUsage,
+                      if (!storage) 'Maximum usable': a.maxUsable,
                       'Allocated to children': a.totalAllocated,
                     }.entries)
                       if (e.value != null)

@@ -229,6 +229,8 @@ class FileReview {
         ],
       },
     );
+    plan.api.onStorageChange?.call(plan.to, plan.target);
+    if (plan.move) plan.api.onStorageChange?.call(plan.from, plan.source);
     final responses = receipt['responses'];
     if (plan.transfer
         ? receipt.isNotEmpty

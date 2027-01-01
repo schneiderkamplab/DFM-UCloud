@@ -5,6 +5,34 @@ description: Implementation and verification evidence.
 ---
 # Current state
 
+**2027-01-01 · 3.5.1+37 release candidate.** [Partitioned version 2](contracts.md#subtree-partitions-and-device-cache) is mandatory. Incompatible indexes require an explicit full job scan. No live scan was run.
+
+**2027-01-01 · 3.5.1+37 installed locally, unreleased.** [Subtree publication and device caching](dashboard.md#downloaded-indexes) passed [925 Flutter fixtures](testing.md#subtree-caching--2027-01-01). Replaced the installed macOS app without a backup and verified launch. Older remote indexes need a new job-side build for downloadable partitions. No live scan was run.
+
+**2027-01-01 · 3.5.1+37 installed locally, unreleased.** [Temporary scan jobs and scheduled refresh](dashboard.md#drive-index-in-a-running-job) plus [device scan recovery](dashboard.md#device-scan-recovery) passed [915 Flutter fixtures](testing.md#scan-automation-and-device-recovery--2027-01-01). The audited macOS build replaced the installed copy without backup and was launched. No live workload testing.
+
+**2027-01-01 · 3.5.1+37 installed locally, unreleased.** [Unified refresh, resumable job indexing and treemaps](dashboard.md#storage-treemap) passed [fixture checks](testing.md#unified-storage-and-treemap--2027-01-01). The macOS release build passed the Apple binary and icon audit. Replaced and relaunched the installed app without a backup. Verified the installed signature, version, executable, Flutter framework app binary and packaged scanner. Earlier scan-mode descriptions below are historical.
+
+**2027-01-01 · 3.5.1+37 installed locally.** [Nested provider lookups and clone binding checks](testing.md#nested-index-lookup-and-network-reuse--2027-01-01) passed 890 fixtures. Verified two read-only nested lookups in the live Mac app against SQLite. Network reuse was tested only with fixtures. No release.
+
+**2027-01-01 · 3.5.1+37 installed locally.** [Job-side indexing](dashboard.md#drive-index-in-a-running-job), automatic summary import and thread settings passed [885 fixtures](testing.md). Verified the bundled scanner and both installed binaries. No backup or release.
+
+**2027-01-01 · 3.5.1+37 installed locally.** [Pause, cancellation reuse and workspace discard](dashboard.md#folder-sizes) passed [875 fixtures](testing.md). Verified replacement and restart from /Applications without backup. No release.
+
+**2027-01-01 · 3.5.1+37 local build.** [Recursive incremental checks](dashboard.md#folder-sizes) and subfolder updates passed [867 fixtures](testing.md). Replaced and relaunched the Mac app from /Applications without backup. No release.
+
+**2027-01-01 · 3.5.1+37 installed locally.** [Incremental rescan](dashboard.md#folder-sizes) is the default with persistent results, Quick refresh and Full rescan available. [866 fixtures passed](testing.md). Replaced and restarted the Mac app without backup. Unreleased.
+
+**2026-12-31 · 3.5.1+37 local rebuild.** Encrypted [restart recovery](dashboard.md#folder-sizes) and failed page diagnostics passed [859 Flutter and six Swift tests](testing.md). Installed and restarted the recovery build from /Applications without a backup. No publication.
+
+**2026-12-31 · 3.5.1+37 installed locally.** [Selective retries](dashboard.md#folder-sizes), safe failure details and adaptive concurrency included. [851 Flutter and 5 Swift tests](testing.md) passed. Replaced and restarted the verified macOS app without a backup. No publication.
+
+**2026-12-31 · 3.5.1+37 installed locally.** [Storage scan settings](dashboard.md#folder-sizes) and queue included. [841 host tests](testing.md) passed. Replaced and relaunched the verified macOS build. No publication.
+
+**2026-12-31 · 3.5.1+37 local rebuild.** Added [queued rescans](dashboard.md#folder-sizes) and larger pages. [837 host tests](testing.md) passed. The verified macOS build has not replaced the earlier local installation. No release.
+
+**2026-12-31 · 3.5.1+37 local only.** [Storage panels](dashboard.md#folder-sizes) distinguish reported usage, scanned totals and quota. Partial listings retain usable siblings and show skipped paths. [828 host tests](testing.md) passed. Verified and relaunched the installed macOS app with no backup. No publication.
+
 **2026-12-31 · [3.5.0+36 released](https://github.com/schneiderkamplab/DFM-UCloud/releases/tag/v3.5.0).** Tag `4ec2c4d` and all eight remote asset digests verified. Windows, Linux and Android packages came from Actions. Mac and iOS packages came from the audited local builds. At publication the separate hosted Mac preview was testing and the hosted iOS preview was queued. Installed and launched the verified Mac build without a backup. TestFlight 2612.31.1 processed, compliance and notes saved, both internal groups Testing. Both external groups including the [public link](https://testflight.apple.com/join/qBzueskK) showed Waiting for Review with automatic notification enabled. [Background size scans](dashboard.md#folder-sizes) span projects and keep up to four folder reads in flight. [Fixture checks](testing.md) cover navigation, cancellation and scoped publication. No live workload testing.
 
 **2026-12-31 · 3.4.1+36 local rescan build.** Added [explicit storage rescans](dashboard.md#folder-sizes) with all folder totals persisted locally, newer scan timestamps taking precedence per path and fresh wallet reads on comparison. [808 fixtures passed](testing.md). Built and audited locally. Installed this single-target version and verified both executable files and the running process. No publication.

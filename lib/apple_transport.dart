@@ -240,6 +240,14 @@ class RequestClient {
         'body': body,
         if (delete) 'delete': true,
       });
+      if (data case {'urlError': int code}) {
+        if (code == -1001) throw TimeoutException('Request timed out');
+        if (code <= -1200 && code >= -1206) throw const HandshakeException();
+        throw SocketException(
+          'Connection failed',
+          osError: OSError('URL loading', code),
+        );
+      }
       if (data is! List) throw const HttpException('Request failed');
       return (data.first as int, data.last as String);
     } finally {

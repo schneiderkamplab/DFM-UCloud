@@ -78,6 +78,22 @@ void main() {
     );
     final shell = ProviderShell(reply, 'project', 'person', job: '5', rank: 2);
     expect(shell.uri.scheme, 'wss');
+    ProviderShell from(String origin) => ProviderShell(
+      {...reply, 'providerDomain': origin},
+      'project',
+      'person',
+      job: '5',
+      rank: 2,
+    );
+    expect(from('wss://example.invalid:8443').uri.port, 8443);
+    for (final origin in [
+      'ws://example.invalid',
+      'http://example.invalid',
+      'wss://user@example.invalid',
+      'wss://example.invalid?bad',
+    ]) {
+      expect(() => from(origin), throwsFormatException);
+    }
     expect(shell.uri.path, '/ucloud/fixture/websocket');
     final init = jsonDecode(shell.initialize(100, 30));
     expect(init['payload']['cols'], 100);

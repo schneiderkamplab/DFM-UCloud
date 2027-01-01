@@ -605,7 +605,7 @@ extension _Global on _HomeState {
           "${s.problems.contains('Running') ? '—' : s.running.length} running  ·  ${s.problems.contains('Queue') ? '—' : s.waiting.length} queued",
         if (s.problems.isNotEmpty) 'Unavailable · ${s.problems.join(', ')}',
         for (final w in s.low)
-          "${w['paysFor']['name']} · ${Allocation.format(Allocation.from(w).fraction! * 100)}% used",
+          "${w['paysFor']['name']} · ${Allocation.format(Allocation.from(w).displayedFraction! * 100)}% used",
       ].join('\n'),
     ),
     trailing: const Icon(Icons.chevron_right),

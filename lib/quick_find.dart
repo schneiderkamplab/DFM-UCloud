@@ -42,6 +42,12 @@ extension _QuickFind on _HomeState {
         'Settings · Appearance',
         () => openHub(_Hub.settings, 1),
       ),
+      (
+        Icons.folder_outlined,
+        'Storage scans',
+        'Settings · Appearance',
+        () => openHub(_Hub.settings, 1),
+      ),
       for (final name in accountPages)
         (Icons.person_outline, name, 'Account', () => accountPage(name)),
       for (final h in _Hub.values)

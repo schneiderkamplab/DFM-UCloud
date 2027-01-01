@@ -33,8 +33,10 @@ class StorageMap extends StatelessWidget {
     this.open,
     this.format, {
     this.names = const {},
+    this.height = 184,
     super.key,
   });
+  final double height;
   final List<StorageTile> entries;
   final Map<String, String> names;
   final ValueChanged<String> open;
@@ -124,7 +126,7 @@ class StorageMap extends StatelessWidget {
     }
 
     return SizedBox(
-      height: 184,
+      height: height,
       child: LayoutBuilder(
         builder: (_, c) => draw(tiles, c.maxWidth, c.maxHeight, 0),
       ),

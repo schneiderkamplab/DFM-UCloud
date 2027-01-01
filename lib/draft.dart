@@ -54,6 +54,12 @@ Future<List<Json>> catalogMatches(
   return matches;
 }
 
+String? publicBinding(Object? type) => switch (type) {
+  'network' || 'network_ip' => 'network_ip',
+  'ingress' => 'ingress',
+  _ => null,
+};
+
 class CloneDraft {
   final Json spec;
   final Json parameters;
@@ -75,7 +81,7 @@ class CloneDraft {
   bool get sshEnabled => spec['sshEnabled'] == true;
 
   CloneDraft._(this.spec, this.parameters, this.resources);
-  factory CloneDraft.from(Json job) {
+  factory CloneDraft.from(Json job, {bool checkNetworkLater = false}) {
     final original = job['specification'] as Json;
     final exported = job['status']?['jobParametersJson']?['request'];
     // The exported request can supply missing fields, never override an
@@ -106,15 +112,18 @@ class CloneDraft {
       Map<String, dynamic>.from(params),
       List<Json>.of(rows(attachments)),
     );
+    bool omit(dynamic type) =>
+        exclude.contains(type) &&
+        !(checkNetworkLater && publicBinding(type) != null);
     draft.parameters.removeWhere((name, v) {
-      if (v is Map && exclude.contains(v['type'])) {
+      if (v is Map && omit(v['type'])) {
         draft.omitted.add(name);
         return true;
       }
       return false;
     });
     draft.resources.removeWhere((v) {
-      if (exclude.contains(v['type'])) {
+      if (omit(v['type'])) {
         draft.omitted.add(v['type']);
         return true;
       }
@@ -211,7 +220,11 @@ class JobOptions {
     final provider = product['category']['provider'];
     return {
       for (final key in values.keys)
-        key: {'name': key, 'type': values[key]['type'], 'optional': true},
+        key: {
+          'name': key,
+          'type': publicBinding(values[key]['type']) ?? values[key]['type'],
+          'optional': true,
+        },
       for (final entry in values.entries)
         if (entry.value['type'] == 'workflow')
           for (final field in rows(entry.value['specification']?['inputs']))

@@ -49,10 +49,21 @@ class Allocation {
         : remaining.floor();
   }
 
-  bool get nearLimit => !free && (fraction ?? 0) >= .9;
+  // Storage wallet usage passed up to a parent may stop at quota.
+  // Keep the original charged value for accounting and availability checks.
+  num? get reportedUsage =>
+      type == 'STORAGE' ? totalUsage ?? localUsage : usage;
+  num? get displayedUsage => reportedUsage ?? usage;
+  double? get displayedFraction =>
+      displayedUsage == null || quota == null || quota! <= 0
+      ? null
+      : displayedUsage! / quota!;
+
+  bool get nearLimit => !free && (displayedFraction ?? 0) >= .9;
   bool get unknown => !free && (usage == null || quota == null || quota! < 0);
-  double get priority =>
-      free || unknown ? -1 : fraction ?? (usage! > 0 ? double.infinity : 0);
+  double get priority => free || unknown
+      ? -1
+      : displayedFraction ?? (usage! > 0 ? double.infinity : 0);
 
   factory Allocation.from(Map<String, dynamic> wallet) {
     final category = wallet['paysFor'];

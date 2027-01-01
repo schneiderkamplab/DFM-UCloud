@@ -30,12 +30,13 @@ typedef ProviderChannel = ({
 List<Json> rows(dynamic value) => (value as List? ?? []).cast<Json>();
 
 class TemporaryFailure extends Problem {
-  TemporaryFailure(super.text);
+  TemporaryFailure(super.text, {super.statusCode});
 }
 
 class Problem implements Exception {
   final String text;
-  Problem(this.text);
+  final int? statusCode;
+  Problem(this.text, {this.statusCode});
   @override
   String toString() => text;
 }
@@ -89,6 +90,7 @@ class _Unauthorized extends ExpiredSession {}
 
 class Cloud {
   final _client = RequestClient();
+  void Function(String?, String)? onStorageChange;
   final String origin;
   String _refresh;
   String _access = '';
@@ -151,6 +153,7 @@ class Cloud {
     if (this is PlatformCloud && (code == 401 || code == 403)) {
       throw Problem(
         'UCloud denied access. Check token expiry, revocation and project permissions.',
+        statusCode: code,
       );
     }
 
@@ -181,9 +184,9 @@ class Cloud {
         throw RejectedJob(reason);
       }
       if (code >= 500 || code == 408 || code == 429) {
-        throw TemporaryFailure(reason);
+        throw TemporaryFailure(reason, statusCode: code);
       }
-      throw Problem(reason);
+      throw Problem(reason, statusCode: code);
     }
     if (path == '/api/features/retrieveEnabled') {
       final flags = jsonDecode(text);
@@ -386,6 +389,14 @@ class Cloud {
         'items': [item],
       },
     );
+    if (const {
+          'files/folder',
+          'files/trash',
+          'files/emptyTrash',
+        }.contains(path) &&
+        item['id'] is String) {
+      onStorageChange?.call(project, item['id'] as String);
+    }
     return data['responses']?.first ?? {};
   }
 

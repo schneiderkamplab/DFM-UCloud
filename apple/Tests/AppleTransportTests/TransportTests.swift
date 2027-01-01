@@ -3,6 +3,22 @@ import XCTest
 @testable import AppleTransport
 
 final class TransportTests: XCTestCase {
+    func testScanCheckpoint() {
+        let transport = Transport { _, _, _ in XCTFail("Unexpected event") }
+        let done = expectation(description: "Scan checkpoint round trip")
+        let key = Data(repeating: 3, count: 32).base64EncodedString()
+        let input = Data("synthetic folder".utf8).base64EncodedString()
+        transport.handle("sealScan", ["id": 1, "key": key, "data": input]) { box in
+            guard let box = box as? String else { XCTFail("Missing checkpoint"); done.fulfill(); return }
+            XCTAssertNotEqual(box, input)
+            transport.handle("openScan", ["id": 2, "key": key, "data": box]) { data in
+                XCTAssertEqual(data as? String, input)
+                done.fulfill()
+            }
+        }
+        wait(for: [done], timeout: 5)
+    }
+
     func testDeviceTransfer() throws {
         let pem = P256.Signing.PrivateKey().pemRepresentation
         let receiver = KeyReceiver()

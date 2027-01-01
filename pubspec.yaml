@@ -16,7 +16,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-version: 3.5.0+36
+version: 3.5.1+37
 
 environment:
   sdk: ^3.13.4
@@ -93,6 +93,7 @@ flutter:
   uses-material-design: true
   assets:
     - licenses/
+    - assets/drive_index.py
     - ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-60x60@3x.png
 
   # To add assets to your application, add an assets section, like this:

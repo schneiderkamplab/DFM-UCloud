@@ -21,24 +21,25 @@ class CloneApi extends Preview {
     expectSync(project, 'lab');
     if (path == 'jobs/retrieve') {
       source['specification']['application']['version'] = 'Nov2026';
-      source['specification']['resources'] = [
+      source['specification']['resources'] = <Json>[
         {'type': 'file', 'path': '/1/data', 'readOnly': false},
       ];
-      source['status']['resolvedApplication']['invocation']['parameters'] = [
-        {
-          'name': 'threads',
-          'title': 'CPU threads',
-          'type': 'integer',
-          'min': 1,
-          'max': 16,
-        },
-        {
-          'name': 'debug',
-          'title': 'Enable debugging',
-          'optional': true,
-          'type': 'boolean',
-        },
-      ];
+      source['status']['resolvedApplication']['invocation']['parameters'] =
+          <Json>[
+            {
+              'name': 'threads',
+              'title': 'CPU threads',
+              'type': 'integer',
+              'min': 1,
+              'max': 16,
+            },
+            {
+              'name': 'debug',
+              'title': 'Enable debugging',
+              'optional': true,
+              'type': 'boolean',
+            },
+          ];
       return source;
     }
     if (path == 'jobs/requestDynamicParameters') {
@@ -77,7 +78,101 @@ class CloneApi extends Preview {
   }
 }
 
+class _NetworkClone extends CloneApi {
+  bool occupied = false;
+  @override
+  Future<Json> request(
+    String path, {
+    String? project,
+    Json? body,
+    Map<String, String> query = const {},
+  }) async {
+    if (path == 'networkips/retrieve' || path == 'ingresses/retrieve') {
+      expectSync(project, 'lab');
+      final id = query['id'];
+      return {
+        'id': id,
+        'owner': {'project': project},
+        'specification': {
+          'product': {'provider': 'ucloud'},
+        },
+        'status': {
+          'state': 'READY',
+          'boundTo': [
+            if (id == 'busy' || (id == 'free' && occupied)) 'another',
+          ],
+        },
+      };
+    }
+    final result = await super.request(
+      path,
+      project: project,
+      body: body,
+      query: query,
+    );
+    if (path == 'jobs/retrieve') {
+      result['specification']['resources'].addAll(<Json>[
+        {'type': 'network', 'id': 'free'},
+        {'type': 'network', 'id': 'busy'},
+      ]);
+      result['specification']['parameters']['link'] = {
+        'type': 'ingress',
+        'id': 'domain',
+      };
+      result['status']['resolvedApplication']['invocation']['parameters'].add(
+        <String, dynamic>{
+          'name': 'link',
+          'type': 'ingress',
+          'title': 'Public link',
+          'optional': true,
+        },
+      );
+    }
+    return result;
+  }
+}
+
 void main() {
+  for (final occupied in [false, true]) {
+    testWidgets(
+      'Clone retains free IP and link, omits occupied IP and rechecks before launch (changed: $occupied)',
+      (t) async {
+        final api = _NetworkClone();
+        await t.pumpWidget(
+          MaterialApp(home: Launch(api, 'lab', 'Example lab', sourceId: '1')),
+        );
+        await t.pumpAndSettle();
+        Future<void> tap(String label) async {
+          final f = find.text(label).last;
+          await t.ensureVisible(f);
+          await t.pumpAndSettle();
+          await t.tap(f);
+          await t.pumpAndSettle();
+        }
+
+        expect(find.textContaining('Public IP (unavailable)'), findsWidgets);
+        await tap('Review launch');
+        api.occupied = occupied;
+        await tap('Start job');
+        if (occupied) {
+          expect(api.creates, isEmpty);
+          expect(
+            find.textContaining('Public IP no longer available'),
+            findsWidgets,
+          );
+        } else {
+          final request = api.creates.single;
+          expect(request['parameters']['link']['id'], 'domain');
+          expect(
+            rows(request['resources'])
+                .where((v) => v['type'] == 'network')
+                .map((v) => v['id']),
+            ['free'],
+          );
+        }
+      },
+    );
+  }
   cloneSubmissionTests();
   testWidgets(
     'Edit terminal clone and cancel after simulated duplicate without automatic retry',

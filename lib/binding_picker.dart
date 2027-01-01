@@ -158,6 +158,67 @@ extension _BindingPicker on _ConfigurationState {
   }
 }
 
+Future<bool> _publicBindingFree(
+  Cloud api,
+  String? scope,
+  String provider,
+  Json item,
+) async {
+  final type = publicBinding(item['type']);
+  final id = item['id'];
+  if (type == null || id is! String || id.trim().isEmpty || provider.isEmpty) {
+    return false;
+  }
+  final resource = await api.request(
+    '${JobOptions.bindings[type]}/retrieve',
+    project: scope,
+    query: {'id': id, 'includeProduct': 'true'},
+  );
+  final owner = resource['owner'];
+  return resource['id'] == id &&
+      !(owner is Map &&
+          owner.containsKey('project') &&
+          owner['project'] != scope) &&
+      _availableBinding(resource, type, provider);
+}
+
+Future<CloneDraft> _cloneWithBindings(
+  Cloud api,
+  String? scope,
+  Json source,
+) async {
+  final draft = CloneDraft.from(source, checkNetworkLater: true);
+  final provider = draft.spec['product']?['provider'] as String? ?? '';
+  Future<bool> keep(Json value, String label) async {
+    if (publicBinding(value['type']) == null) return true;
+    try {
+      if (await _publicBindingFree(api, scope, provider, value)) return true;
+      draft.omitted.add('$label (unavailable)');
+    } catch (_) {
+      draft.omitted.add('$label (could not verify availability)');
+    }
+    return false;
+  }
+
+  for (final entry in draft.parameters.entries.toList()) {
+    if (entry.value is! Json) continue;
+    if (!await keep(entry.value, entry.key)) {
+      draft.parameters.remove(entry.key);
+    } else if (entry.value['type'] == 'network_ip') {
+      draft.parameters[entry.key] = {...entry.value as Json, 'type': 'network'};
+    }
+  }
+  for (final item in draft.resources.toList()) {
+    if (!await keep(
+      item,
+      item['type'] == 'ingress' ? 'Public link' : 'Public IP',
+    )) {
+      draft.resources.remove(item);
+    }
+  }
+  return draft;
+}
+
 Future<void> _validateBindings(
   Cloud api,
   String? scope,
@@ -165,10 +226,37 @@ Future<void> _validateBindings(
   Json product,
   Json values,
 ) async {
+  for (final item in options.resources) {
+    final type = publicBinding(item['type']);
+    if (type != null &&
+        !await _publicBindingFree(
+          api,
+          scope,
+          product['category']['provider'],
+          item,
+        )) {
+      throw Problem(
+        '${type == "ingress" ? "Public link" : "Public IP"} no longer available. Remove it or choose another resource.',
+      );
+    }
+  }
   final defs = options.fields(product);
   for (final entry in values.entries) {
     final type = defs[entry.key]?['type'], endpoint = JobOptions.bindings[type];
     if (endpoint == null) continue;
+    if (publicBinding(entry.value['type']) != null) {
+      if (!await _publicBindingFree(
+        api,
+        scope,
+        product['category']['provider'],
+        entry.value,
+      )) {
+        throw Problem(
+          '${JobOptions.label(defs[entry.key]!)} unavailable on this provider. Select a different resource.',
+        );
+      }
+      continue;
+    }
     final id = entry.value[type == 'peer' ? 'jobId' : 'id'];
     final fresh = await api.request(
       '$endpoint/retrieve',
