@@ -2,6 +2,8 @@
 
 ## 2027-01-01
 
+Corrected the [iOS distribution package](testing.md#351-testflight-packaging) after Apple rejected a Python extension in a Flutter asset. The remote scanner is bundled as text and the iOS audit rejects Python script paths.
+
 Published [3.5.1](state.md) on GitHub for all five targets, verified [packages and fixture results](testing.md#351-release-checks--2027-01-01) and launched the installed Mac build. The audited TestFlight archive awaits Xcode distribution authentication.
 
 Removed support for reading obsolete indexes. Require a validated partitioned manifest in the scanner, Files, terminal and device cache. Preparing 3.5.1 for distribution.

@@ -5,6 +5,10 @@ description: Reproduce offline interactions and estimate Dart feature coverage a
 ---
 # Automated user journeys
 
+## 3.5.1 TestFlight packaging
+
+Apple validation rejected build 2701.1.1 because the remote scanner had a Python file extension. Commit `56e194d` packages it as a text asset with identical contents. The client reads it as text for the provider shell. The iOS audit rejects bundled Python files. Analysis, 926 host fixtures, 17 disposable iOS simulator checks, three audit regression tests, the macOS build and its ad hoc signature audit passed. The replacement 2701.1.2 archive passed symbol, signature and binary checks. This change follows the published GitHub tag.
+
 ## 3.5.1 release checks · 2027-01-01
 
 The first analysis run flagged three missing blocks. After enclosing the validation branches, `b97ed74` passed formatting, analysis, 926 Flutter tests on macOS, the MCP smoke test, four Apple audit and registrant tests and 17 native fixtures on a disposable iPhone 18 Pro simulator running iOS 27.0. No production workloads or drive changes were involved.
