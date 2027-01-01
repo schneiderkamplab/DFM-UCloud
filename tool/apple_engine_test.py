@@ -14,9 +14,13 @@ class PackagingTest(unittest.TestCase):
             app = Path(directory)
             assets = app / "Frameworks/App.framework/flutter_assets/assets"
             assets.mkdir(parents=True)
-            (assets / "drive_index.py").touch()
-            with self.assertRaisesRegex(ValueError, "Python script"):
-                audit_app(app, "ios")
+            for name in ("drive_index.py", "drive_index.py.txt"):
+                with self.subTest(name=name):
+                    script = assets / name
+                    script.touch()
+                    with self.assertRaisesRegex(ValueError, "Python script"):
+                        audit_app(app, "ios")
+                    script.unlink()
 
 
 class CryptoAuditTest(unittest.TestCase):

@@ -193,8 +193,8 @@ def audit_app(app, platform):
         _mac_icons(app)
     if platform == 'ios':
         # App Store Connect treats .py resources as unsigned executable code.
-        if any(app.rglob("*.py")):
-            raise ValueError("iOS bundle contains a Python script instead of a text resource")
+        if any(".py" in path.suffixes for path in app.rglob("*") if path.is_file()):
+            raise ValueError("iOS bundle contains a standalone Python script")
         ios_icons(app)
     contents = app / 'Contents' if platform == 'macos' else app
     if platform == 'ios':

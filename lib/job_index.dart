@@ -3,11 +3,11 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
 
 import 'cloud.dart';
 import 'interactive.dart';
 import 'index_manifest.dart';
+import 'job_index_source.dart';
 import 'job_search.dart';
 import 'scan_estimates.dart';
 import 'storage_scan.dart';
@@ -381,7 +381,6 @@ class JobIndexer extends ChangeNotifier {
     _update('Connecting to the job…');
     bool valid() => !_closed && !_cancelled && active();
     try {
-      final source = await rootBundle.loadString('assets/drive_index.py.txt');
       if (!valid()) return;
       final reply = await api.bulk('jobs/interactiveSession', project, {
         'id': mount.job,
@@ -401,7 +400,7 @@ class JobIndexer extends ChangeNotifier {
       try {
         await wire.send(shell.initialize(120, 30));
         final relative = path.split('/').skip(2).join('/');
-        final input = indexCommand(source, {
+        final input = indexCommand(jobIndexSource, {
           'mount': mount.path,
           'mode': mode,
           'workers': threads,

@@ -1,4 +1,7 @@
-"""Read-only traversal with a private, atomically published SQLite folder index."""
+/// Python sent to the selected provider shell for a confirmed index operation.
+/// Only the remote Python interpreter runs this command. Keep it in the signed
+/// client with the other shell commands, never as a standalone script asset.
+const jobIndexSource = r'''"""Read-only traversal with a private, atomically published SQLite folder index."""
 
 import concurrent.futures
 import contextlib
@@ -776,3 +779,4 @@ def run_request(request):
         report(
             error="Index unavailable. Check storage space, ownership and the drive mount."
         )
+''';

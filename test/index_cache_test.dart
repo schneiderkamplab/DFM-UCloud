@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ucloud_app/job_index_source.dart';
 import 'package:ucloud_app/cloud.dart' show Json, Preview;
 import 'package:ucloud_app/index_cache.dart';
 import 'package:ucloud_app/index_manifest.dart';
@@ -178,10 +179,9 @@ void main() {
     }
   });
   test('Scanner to cache across generations, split directory and Unicode boundaries', () async {
-    final source = await File('assets/drive_index.py.txt').readAsString();
     final root = Directory('${dir.path}/drive');
     final script = File('${dir.path}/run.py');
-    await script.writeAsString('''$source
+    await script.writeAsString('''$jobIndexSource
 PAGE_TARGET=190
 root=Path(os.environ['FIXTURE']).resolve()
 for name in ['a','a!','a/æ','a/æ/🦆','other','z','z/deep','zz']:

@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:ucloud_app/job_index_source.dart';
 import 'package:ucloud_app/cloud.dart' show Json, Preview;
 import 'package:ucloud_app/job_index.dart';
 import 'package:ucloud_app/scan_estimates.dart';
@@ -253,9 +254,8 @@ def run_request(opts):
   test('Python database round trip with multiple chunks, in-place changes and failed publication', () async {
     final work = await Directory.systemTemp.createTemp('index-fixture');
     addTearDown(() => work.delete(recursive: true));
-    final source = await File('assets/drive_index.py.txt').readAsString();
     final script = File('${work.path}/fixture.py');
-    await script.writeAsString('''$source
+    await script.writeAsString('''$jobIndexSource
 root=Path(os.environ['FIXTURE']).resolve() / 'drive'
 root.mkdir()
 # A job can change between the metadata lookup and the provider shell.
