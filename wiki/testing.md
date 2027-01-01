@@ -5,6 +5,10 @@ description: Reproduce offline interactions and estimate Dart feature coverage a
 ---
 # Automated user journeys
 
+## Drive size shortcut
+
+After the upload, 927 host fixtures passed, including a wide and narrow drive-row check for a single size action and the measurement dialog. Analysis, the macOS release build and the ad hoc binary audit passed. No live scan was run.
+
 ## 3.5.1 TestFlight packaging
 
 Apple validation rejected the standalone scanner in 2701.1.1 and rejected it again as a text asset in 2701.1.2. In 2701.1.3 (`4b988df`) the remote command is a Dart constant inside the signed executable. Its runtime value matched the original source byte for byte. It runs only in the selected remote shell. The iOS audit rejects both earlier paths.

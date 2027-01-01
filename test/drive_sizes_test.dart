@@ -714,26 +714,65 @@ void main() {
     await t.pump();
   }
 
+  testWidgets('Drive size has a single entry point on wide and compact rows', (
+    t,
+  ) async {
+    await open(t, _Roots());
+    for (final compact in [false, true]) {
+      if (compact) {
+        await t.binding.setSurfaceSize(const Size(390, 844));
+        await t.pumpAndSettle();
+      }
+      final row = find.widgetWithText(ListTile, 'Zeta');
+      final size = find.descendant(
+        of: row,
+        matching: compact
+            ? find.byTooltip('Drive size')
+            : find.text('Drive size'),
+      );
+      expect(size, findsOneWidget);
+      final sizeLabels = find.text('Drive size').evaluate().length;
+      await t.tap(
+        find.descendant(of: row, matching: find.byTooltip('Actions')),
+      );
+      await t.pumpAndSettle();
+      expect(find.text('Copy path'), findsOneWidget);
+      expect(find.text('Drive size').evaluate().length, sizeLabels);
+      await t.tapAt(const Offset(2, 2));
+      await t.pumpAndSettle();
+      await t.tap(size);
+      await t.pumpAndSettle();
+      expect(find.text('Measurement details'), findsOneWidget);
+      await t.tapAt(const Offset(2, 2));
+      await t.pumpAndSettle();
+    }
+  });
+
   Future<void> sizeAction(
     WidgetTester t,
     String name,
     String action, {
     String? mode,
   }) async {
+    final row = find.widgetWithText(ListTile, name);
+    final drive = [
+      'Drive size',
+      'Rescan size',
+      'Drive index',
+      'Use UCloud size',
+    ].contains(action);
     final button = find.descendant(
-      of: find.widgetWithText(ListTile, name),
-      matching: find.byTooltip('Actions'),
+      of: row,
+      matching: drive ? find.text('Drive size') : find.byTooltip('Actions'),
     );
     await t.ensureVisible(button);
     await t.tap(button);
     await transition(t);
-    final menu =
-        ['Rescan size', 'Drive index', 'Use UCloud size'].contains(action)
-        ? 'Drive size'
-        : action;
-    await t.ensureVisible(find.text(menu));
-    await t.tap(find.text(menu));
-    await transition(t);
+    if (!drive) {
+      await t.ensureVisible(find.text(action));
+      await t.tap(find.text(action));
+      await transition(t);
+    }
     if (action == 'Drive size' || action == 'Use UCloud size') {
       await t.tap(find.text('Measurement details'));
       await t.pumpAndSettle();
@@ -1420,7 +1459,7 @@ void main() {
         await t.tap(
           find.descendant(
             of: find.widgetWithText(ListTile, 'Zeta'),
-            matching: find.text('Scan'),
+            matching: find.text('Drive size'),
           ),
         );
         await t.pumpAndSettle();

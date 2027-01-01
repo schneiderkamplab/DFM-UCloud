@@ -5,6 +5,8 @@ description: Implementation and verification evidence.
 ---
 # Current state
 
+**Unreleased · Drive size.** Normal drive rows expose one visible Drive size action or a compact icon. The menu retains size details when no shortcut is shown. [Checks](testing.md#drive-size-shortcut) passed. This change follows TestFlight 2701.1.3.
+
 **2027-01-01 · [3.5.1+37 published](https://github.com/schneiderkamplab/DFM-UCloud/releases/tag/v3.5.1).** Verified the latest release, tag at `b97ed74` and eight remote asset digests. [Fixture and package checks](testing.md#351-release-checks--2027-01-01) passed. Installed and launched the final Mac app. [TestFlight 2701.1.3](testing.md#351-testflight-packaging) uploaded and processing. [Partitioned version 2](contracts.md#subtree-partitions-and-device-cache) is mandatory. Incompatible indexes require an explicit full job scan. No live scan was run.
 
 **2027-01-01 · 3.5.1+37 installed locally, unreleased.** [Subtree publication and device caching](dashboard.md#downloaded-indexes) passed [925 Flutter fixtures](testing.md#subtree-caching--2027-01-01). Replaced the installed macOS app without a backup and verified launch. Older remote indexes need a new job-side build for downloadable partitions. No live scan was run.

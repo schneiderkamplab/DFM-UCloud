@@ -716,6 +716,7 @@ class _DrivesState extends State<_Drives> {
     if (root && mode == 0 && ordering.startsWith('Name')) ensureRoot(item);
     final name = root ? _specName(item) : id.split('/').last;
     final trash = status?['icon'] == 'DIRECTORY_TRASH';
+    final showDriveSize = root && mode == 0 && !trash && selected.isEmpty;
     final size = bytesFor(item);
     final estimate = folder && mode == 0 ? m.estimates[id] : null;
     final partial = folder && mode == 0 ? m.estimates.partial(id) : null;
@@ -786,10 +787,10 @@ class _DrivesState extends State<_Drives> {
           });
         }
       },
-      leading: compactDrive && !trash && selected.isEmpty
+      leading: compactDrive && showDriveSize
           ? IconButton(
               color: blue,
-              tooltip: 'Scan drive size',
+              tooltip: sizeLabel,
               onPressed: () => indexActions(id, name, item),
               icon: const Icon(Icons.manage_search),
             )
@@ -802,11 +803,11 @@ class _DrivesState extends State<_Drives> {
           : Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                if (root && mode == 0 && !trash && !compactDrive)
+                if (showDriveSize && !compactDrive)
                   OutlinedButton.icon(
                     onPressed: () => indexActions(id, name, item),
                     icon: const Icon(Icons.manage_search),
-                    label: const Text('Scan'),
+                    label: Text(sizeLabel),
                   ),
                 _actions(
                   [
@@ -827,6 +828,7 @@ class _DrivesState extends State<_Drives> {
                       if (edit) 'Cut',
                     ],
                     if (folder &&
+                        !showDriveSize &&
                         ((!trash && mode == 0) ||
                             size != null ||
                             partial != null))
