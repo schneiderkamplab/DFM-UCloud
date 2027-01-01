@@ -253,7 +253,7 @@ def run_request(opts):
   test('Python database round trip with multiple chunks, in-place changes and failed publication', () async {
     final work = await Directory.systemTemp.createTemp('index-fixture');
     addTearDown(() => work.delete(recursive: true));
-    final source = await File('assets/drive_index.py').readAsString();
+    final source = await File('assets/drive_index.py.txt').readAsString();
     final script = File('${work.path}/fixture.py');
     await script.writeAsString('''$source
 root=Path(os.environ['FIXTURE']).resolve() / 'drive'

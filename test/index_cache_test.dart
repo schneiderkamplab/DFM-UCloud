@@ -178,7 +178,7 @@ void main() {
     }
   });
   test('Scanner to cache across generations, split directory and Unicode boundaries', () async {
-    final source = await File('assets/drive_index.py').readAsString();
+    final source = await File('assets/drive_index.py.txt').readAsString();
     final root = Directory('${dir.path}/drive');
     final script = File('${dir.path}/run.py');
     await script.writeAsString('''$source

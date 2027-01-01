@@ -93,7 +93,7 @@ flutter:
   uses-material-design: true
   assets:
     - licenses/
-    - assets/drive_index.py
+    - assets/drive_index.py.txt
     - ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-60x60@3x.png
 
   # To add assets to your application, add an assets section, like this:

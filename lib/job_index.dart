@@ -381,7 +381,7 @@ class JobIndexer extends ChangeNotifier {
     _update('Connecting to the job…');
     bool valid() => !_closed && !_cancelled && active();
     try {
-      final source = await rootBundle.loadString('assets/drive_index.py');
+      final source = await rootBundle.loadString('assets/drive_index.py.txt');
       if (!valid()) return;
       final reply = await api.bulk('jobs/interactiveSession', project, {
         'id': mount.job,

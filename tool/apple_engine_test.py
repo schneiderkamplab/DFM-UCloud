@@ -1,9 +1,22 @@
 """Regression cases for Apple release checks, including stripped Mach-O data."""
 import struct
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import Mock, patch
 
-from apple_engine import audit_binary
+from apple_engine import audit_app, audit_binary
+
+
+class PackagingTest(unittest.TestCase):
+    def test_python_script_in_ios_assets(self):
+        with TemporaryDirectory() as directory:
+            app = Path(directory)
+            assets = app / "Frameworks/App.framework/flutter_assets/assets"
+            assets.mkdir(parents=True)
+            (assets / "drive_index.py").touch()
+            with self.assertRaisesRegex(ValueError, "Python script"):
+                audit_app(app, "ios")
 
 
 class CryptoAuditTest(unittest.TestCase):
