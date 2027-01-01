@@ -67,6 +67,12 @@ class ScanAutomation extends ChangeNotifier {
   bool get canLaunch => current && !_working && _pending == null && !busy();
   ScanReceipt? _pending;
   String status = '';
+  bool get cleanupPending => _pending != null;
+  bool get unconfirmed => cleanupPending && !_temporary;
+  String get message => unconfirmed
+      ? 'Shutdown unconfirmed · Check temporary job #${_pending!.id} in Jobs. The app retries while open with workspace access.'
+      : status;
+
   bool get cancellable => _temporary && !_cancel;
   VoidCallback? interrupt;
   void cancel() {
@@ -104,6 +110,7 @@ class ScanAutomation extends ChangeNotifier {
       notifyListeners();
       return;
     }
+    if (cleanupPending) notifyListeners();
     _timer = Timer.periodic(
       const Duration(minutes: 1),
       (_) => unawaited(tick(DateTime.now())),

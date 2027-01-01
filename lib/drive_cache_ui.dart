@@ -8,7 +8,18 @@ class _CacheMeter extends StatelessWidget {
     listenable: cache,
     builder: (c, _) {
       final busy = cache.working && !cache.paused;
-      if (!busy && !cache.paused) return const SizedBox.shrink();
+      if (!busy && !cache.paused) {
+        if (cache.warning.isEmpty) return const SizedBox.shrink();
+        return ListTile(
+          title: Text(cache.warning),
+          subtitle: Text('Drive ${cache.drive}'),
+          trailing: IconButton(
+            tooltip: 'Dismiss cache warning',
+            onPressed: cache.dismissWarning,
+            icon: const Icon(Icons.close),
+          ),
+        );
+      }
       return Material(
         color: Theme.of(c).colorScheme.surfaceContainerHigh,
         child: ListTile(
@@ -54,7 +65,11 @@ class _DriveCacheCard extends StatelessWidget {
     listenable: cache,
     builder: (c, _) {
       final source = cache.latest;
-      if (source == null) return const SizedBox.shrink();
+      if (source == null) {
+        return cache.warning.isEmpty
+            ? const SizedBox.shrink()
+            : Text(cache.warning);
+      }
       final saved = cache.current;
       final time = DateTime.fromMillisecondsSinceEpoch(source.at)
           .toString()
@@ -78,6 +93,23 @@ class _DriveCacheCard extends StatelessWidget {
           childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
           children: [
             Text(
+              saved == null
+                  ? 'No offline index yet'
+                  : cache.offlineComplete
+                  ? 'All folders available offline'
+                  : '${cache.offlineParts} of ${saved.parts.length} parts available offline',
+              style: strong,
+            ),
+            if (saved != null)
+              Text(
+                'Local index · ${DateTime.fromMillisecondsSinceEpoch(saved.at).toString().substring(0, 16)}',
+                style: small,
+              ),
+            if (cache.remaining > 0)
+              Text(
+                '${_driveSize(cache.remaining)} remaining for a complete copy',
+              ),
+            Text(
               'Published $time · ${source.parts.length} parts',
               style: small,
             ),
@@ -94,7 +126,9 @@ class _DriveCacheCard extends StatelessWidget {
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
               title: const Text('Keep complete index'),
-              subtitle: const Text('When off, fetch folders as you open them.'),
+              subtitle: const Text(
+                'For future updates. When off, fetch folders as you open them.',
+              ),
               value: cache.full,
               onChanged: (v) => cache.configure(keep: v),
             ),
@@ -121,7 +155,7 @@ class _DriveCacheCard extends StatelessWidget {
                 ] else if (!cache.complete)
                   FilledButton.tonal(
                     onPressed: () => cache.configure(download: true),
-                    child: const Text('Download full index'),
+                    child: const Text('Download full index once'),
                   ),
                 if (cache.hasLocal)
                   TextButton(
@@ -129,12 +163,12 @@ class _DriveCacheCard extends StatelessWidget {
                       if (await confirm(
                         c,
                         'Remove downloaded index?',
-                        'Delete cached partitions for this drive and turn off automatic downloads. Individual size measurements and the published index remain.',
+                        'Remove this offline copy and disable automatic downloads. Saved sizes, unfinished scans and the published drive index stay intact.',
                       )) {
                         await cache.configure(remove: true);
                       }
                     },
-                    child: const Text('Remove local copy'),
+                    child: const Text('Remove offline copy'),
                   ),
               ],
             ),

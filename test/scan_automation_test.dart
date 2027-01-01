@@ -263,7 +263,15 @@ void main() {
         storage: store,
       );
       addTearDown(controller.dispose);
+      api.wrongOwner = true;
       await controller.start();
+      expect(api.stops, 0);
+      controller.dismiss();
+      expect(controller.message, contains('Shutdown unconfirmed'));
+      expect(store.data!['pending'], isNotNull);
+      api.wrongOwner = false;
+      await controller.tick(DateTime.now());
+      expect(controller.unconfirmed, isFalse);
       expect(api.stops, 1);
       expect(store.data!['pending'], isNull);
     },

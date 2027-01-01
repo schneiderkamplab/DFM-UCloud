@@ -38,6 +38,19 @@ extension _DriveScanIssues on _HomeState {
       return result;
     }
 
+    final groups = groupScanIssues(issues);
+    final rows = [
+      for (final group in groups.entries) ...[
+        (
+          heading: true,
+          text: [
+            if (group.key.scope.isNotEmpty) group.key.scope,
+            '${group.key.reason.label} (${group.value.length})',
+          ].join(' · '),
+        ),
+        for (final issue in group.value) (heading: false, text: issue),
+      ],
+    ];
     final options = choices();
     try {
       final action = await showDialog<Object>(
@@ -48,9 +61,20 @@ extension _DriveScanIssues on _HomeState {
             width: 460,
             child: ListView.builder(
               shrinkWrap: true,
-              itemCount: issues.length + 1,
+              itemCount: rows.length + 1,
               itemBuilder: (_, i) {
-                if (i > 0) return ListTile(title: Text(issues[i - 1]));
+                if (i > 0) {
+                  final row = rows[i - 1];
+                  return row.heading
+                      ? Padding(
+                          padding: const EdgeInsets.only(top: 12),
+                          child: Text(row.text, style: strong),
+                        )
+                      : ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: Text(row.text),
+                        );
+                }
                 final n = rescans.failedFolders;
                 if (n == 0) return const SizedBox.shrink();
                 return Column(
@@ -86,6 +110,9 @@ extension _DriveScanIssues on _HomeState {
                           return Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
+                              const Text(
+                                'A job checks the whole drive, uses its CPU and writes an index. Review before starting.',
+                              ),
                               for (final job in jobs)
                                 OutlinedButton.icon(
                                   onPressed: () => Navigator.pop(c, job),
@@ -131,7 +158,7 @@ extension _DriveScanIssues on _HomeState {
         if (!await confirm(
           context,
           'Scan with a running job?',
-          '${workspaceNames[scope]} · ${mount.name} #${mount.job}\n$path · ${mount.path}\n\nRefresh the entire mounted drive index with up to $threads threads, even for a failed subfolder. Writes $indexDirectory/. Requires available storage and terminal access.',
+          '${workspaceNames[scope]} · ${mount.name} #${mount.job}\n$path · ${mount.path}\n\nRefresh the entire mounted drive index with up to $threads threads, even for a failed subfolder. Writes $indexDirectory/. Uses compute time on this job. Requires available storage and terminal access.',
           options: StatefulBuilder(
             builder: (_, update) => FullRescanOption(
               full: full,

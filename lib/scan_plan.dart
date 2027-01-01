@@ -9,7 +9,7 @@ class ScanPlan {
     required List<IndexMount> mounts,
     required this.root,
     required this.incompatible,
-    required bool preferDevice,
+    required this.preferDevice,
     required this.busy,
     required this.lookupFailed,
   }) : mounts = List.unmodifiable(mounts) {
@@ -18,20 +18,41 @@ class ScanPlan {
     }
   }
 
-  final List<IndexMount> mounts;
+  List<IndexMount> mounts;
+  final bool preferDevice;
+  bool loading = false;
+  bool _edited = false;
+
+  void resolve(List<IndexMount> values) {
+    final before = selected;
+    mounts = List.unmodifiable(values);
+    if (!_edited && !preferDevice) {
+      _choice = mounts.indexWhere((m) => !m.readOnly);
+    } else if (before != null) {
+      _choice = mounts.indexOf(before);
+      if (_choice < 0) _requestedFull = false;
+    }
+  }
+
   final bool root;
-  final bool incompatible;
+  bool incompatible;
   final bool busy;
-  final bool lookupFailed;
+  bool lookupFailed;
   int _choice = -1;
   bool _requestedFull = false;
 
+  bool get awaitingChoice => loading && !_edited && !preferDevice;
   int get choice => _choice;
   IndexMount? get selected => choice < 0 ? null : mounts[choice];
   bool get readOnly => selected?.readOnly ?? false;
   bool get hasWriter => mounts.any((m) => !m.readOnly);
   bool get canOfferTemporary =>
-      root && !busy && !lookupFailed && !hasWriter && selected == null;
+      root &&
+      !loading &&
+      !busy &&
+      !lookupFailed &&
+      !hasWriter &&
+      selected == null;
   bool get canManageIndex => selected != null && !readOnly && !incompatible;
   bool get requiresFull => selected != null && !readOnly && incompatible;
   bool get full => !readOnly && (requiresFull || _requestedFull);
@@ -43,6 +64,7 @@ class ScanPlan {
 
   void select(int value) {
     RangeError.checkValueInInterval(value, -1, mounts.length - 1);
+    _edited = true;
     if (_choice == value) return;
     _choice = value;
     // A destructive full rescan is specific to its original target.
@@ -50,6 +72,7 @@ class ScanPlan {
   }
 
   void requestFull(bool value) {
+    _edited = true;
     if (!readOnly && !requiresFull) _requestedFull = value;
   }
 }

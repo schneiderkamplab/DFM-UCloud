@@ -10,7 +10,8 @@ extension _StorageBalances on _HomeState {
 
 /// Allocation totals remain independent of the set of readable drive roots.
 class _StorageMetrics extends StatelessWidget {
-  const _StorageMetrics(this.wallet, this.store);
+  const _StorageMetrics(this.wallet, this.store, this.review);
+  final VoidCallback review;
   final Allocation wallet;
   final ScanEstimates store;
 
@@ -57,7 +58,10 @@ class _StorageMetrics extends StatelessWidget {
               style: small,
             )
           else if (result.incomplete == 0)
-            Text('Drives → File tools → Rescan drive sizes', style: small),
+            Text(
+              'No measurements for this storage provider yet.',
+              style: small,
+            ),
           if (result.partialAt case final partialAt?) ...[
             SettingDetail('Partial scan', bytes(result.partialBytes)),
             Text(
@@ -65,6 +69,11 @@ class _StorageMetrics extends StatelessWidget {
               style: small,
             ),
           ],
+          OutlinedButton.icon(
+            onPressed: review,
+            icon: const Icon(Icons.manage_search),
+            label: const Text('Review drive scan'),
+          ),
           const Divider(height: 14),
           SettingDetail(
             'Quota',

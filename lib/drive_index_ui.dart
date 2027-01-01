@@ -71,7 +71,17 @@ extension _DriveIndexUI on _DrivesState {
 
   // Read only the published manifest. Cache transfers use Files independently
   // of a job and survive navigation away from the Drives view.
-  Future<bool> loadIndexIfAvailable(String drive, int ticket) async {
+  Future<bool> loadIndexIfAvailable(String drive, int ticket) {
+    final key = (drive, ticket);
+    return indexLookups.putIfAbsent(
+      key,
+      () => _readIndex(drive, ticket).whenComplete(() {
+        indexLookups.remove(key);
+      }),
+    );
+  }
+
+  Future<bool> _readIndex(String drive, int ticket) async {
     bool current() =>
         active &&
         scanId == ticket &&
@@ -142,189 +152,266 @@ extension _DriveIndexUI on _DrivesState {
 
     final task = owner.indexer;
     final cache = owner.transfers.drive(project, drive);
-    if (root && !session.demo) {
-      unawaited(cache.open());
-      unawaited(loadIndexIfAvailable(drive, scanId));
-    }
-    // Drives does not subscribe to the Jobs feed. Resolve mounts only when
-    // requested, never from a previous workspace or a stale dashboard list.
-    var mounts = <IndexMount>[];
-    var lookupFailed = false;
-    final cpus = <String, int>{};
-    try {
-      final jobs = task.running
-          ? <Json>[]
-          : await runningIndexJobs(session, project);
-      for (final job in jobs) {
-        cpus['${job['id']}'] = jobCPUs(job);
-      }
-      mounts = indexMounts(jobs, drive, driveName);
-    } catch (_) {
-      lookupFailed = true;
-    }
-    await owner.rescans.settings.ready;
-    if (!mounted || !active) return;
-    final schedule = owner.automation.schedule(project, drive);
-    final threads = owner.rescans.settings[ScanSetting.jobWorkers];
     final settings = owner.rescans.settings;
+    final ticket = scanId;
+    bool current() =>
+        active &&
+        scanId == ticket &&
+        scope == project &&
+        session == api &&
+        user == account &&
+        owner.workspaceNames.containsKey(project);
+    await settings.ready;
+    if (!mounted || !current()) return;
+    final threads = settings[ScanSetting.jobWorkers];
     final minutes = settings[ScanSetting.maxAge];
-    final cutoff = DateTime.now().subtract(Duration(minutes: minutes));
-    final fresh = store.fresh(id, cutoff);
-    final info = sizeInfo(label, id, item);
     final plan = ScanPlan(
-      mounts: mounts,
+      mounts: const [],
       root: root,
       incompatible: m.incompatible.contains(drive),
       preferDevice: settings[ScanSetting.preferDevice] == 1,
       busy: task.running,
-      lookupFailed: lookupFailed,
+      lookupFailed: false,
     );
-    final action = await showDialog<String>(
+    final discovery = ScanDiscovery(
+      drive: drive,
+      name: driveName,
+      plan: plan,
+      current: current,
+      load: () => runningIndexJobs(session, project),
+    );
+    if (root && !session.demo) {
+      unawaited(cache.open());
+      unawaited(
+        loadIndexIfAvailable(drive, ticket).then((_) {
+          if (discovery.valid) {
+            discovery.manifestChanged(m.incompatible.contains(drive));
+          }
+        }),
+      );
+    }
+    unawaited(discovery.lookup());
+    final changes = Listenable.merge([
+      discovery,
+      store,
+      cache,
+      owner.automation,
+    ]);
+    final action = await showDialog<SizeAction>(
       context: context,
-      builder: (c) => StatefulBuilder(
-        builder: (c, update) {
-          final intent = plan.intent;
-          return AlertDialog(
-            title: Text(root ? 'Drive size' : 'Folder size'),
-            scrollable: true,
-            content: SizedBox(
-              width: 470,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(label, style: strong),
-                  Text(
-                    bytesFor(item) == null
-                        ? 'Size unknown'
-                        : _driveSize(bytesFor(item)!),
-                    style: Theme.of(c).textTheme.headlineSmall,
+      builder: (c) => ListenableBuilder(
+        listenable: changes,
+        builder: (c, _) => StatefulBuilder(
+          builder: (c, update) {
+            if (!current()) {
+              return AlertDialog(
+                title: const Text('Workspace changed'),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(c),
+                    child: const Text('Close'),
                   ),
-                  if (info['Source'] case final source?)
-                    Text(source, style: small),
-                  if (info['Partial scan'] case final partial?) Text(partial),
-                  OutlinedButton.icon(
-                    onPressed: () => Navigator.pop(c, 'map'),
-                    icon: const Icon(Icons.grid_view_rounded),
-                    label: const Text('Storage treemap'),
-                  ),
-                  if (fresh)
-                    Text('Measured within the last $minutes min', style: small),
-                  ExpansionTile(
-                    tilePadding: EdgeInsets.zero,
-                    title: const Text('Measurement details'),
-                    children: [
-                      for (final entry in info.entries.skip(1))
-                        ListTile(
-                          contentPadding: EdgeInsets.zero,
-                          dense: true,
-                          title: Text(entry.key),
-                          subtitle: Text(entry.value),
-                        ),
-                      if (store[id] != null || store.partial(id) != null)
+                ],
+              );
+            }
+            final schedule = owner.automation.schedule(project, drive);
+            final fresh = store.fresh(
+              id,
+              DateTime.now().subtract(Duration(minutes: minutes)),
+            );
+            final info = sizeInfo(label, id, item);
+            final intent = plan.intent;
+            return AlertDialog(
+              title: Text(root ? 'Drive size' : 'Folder size'),
+              scrollable: true,
+              content: SizedBox(
+                width: 470,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(label, style: strong),
+                    Text(
+                      bytesFor(item) == null
+                          ? 'Size unknown'
+                          : _driveSize(bytesFor(item)!),
+                      style: Theme.of(c).textTheme.headlineSmall,
+                    ),
+                    if (info['Source'] case final source?)
+                      Text(source, style: small),
+                    if (info['Partial scan'] case final partial?) Text(partial),
+                    OutlinedButton.icon(
+                      onPressed: () => Navigator.pop(c, SizeAction.map),
+                      icon: const Icon(Icons.grid_view_rounded),
+                      label: const Text('Storage treemap'),
+                    ),
+                    if (fresh)
+                      Text(
+                        'Measured within the last $minutes min',
+                        style: small,
+                      ),
+                    ExpansionTile(
+                      tilePadding: EdgeInsets.zero,
+                      title: const Text('Measurement details'),
+                      children: [
+                        for (final entry in info.entries.skip(1))
+                          ListTile(
+                            contentPadding: EdgeInsets.zero,
+                            dense: true,
+                            title: Text(entry.key),
+                            subtitle: Text(entry.value),
+                          ),
+                        if (store[id] != null || store.partial(id) != null)
+                          OutlinedButton(
+                            onPressed: () =>
+                                Navigator.pop(c, SizeAction.forget),
+                            child: const Text('Use UCloud size'),
+                          ),
+                      ],
+                    ),
+                    const Divider(height: 28),
+                    if (plan.loading) ...[
+                      const LinearProgressIndicator(),
+                      Text(
+                        plan.awaitingChoice ? 'Checking running jobs…' : 'This device selected · checking for other options…',
+                      ),
+                      if (plan.awaitingChoice)
                         OutlinedButton(
-                          onPressed: () => Navigator.pop(c, 'forget'),
-                          child: const Text('Use UCloud size'),
+                          onPressed: () => update(() => plan.select(-1)),
+                          child: const Text('Use this device'),
                         ),
                     ],
-                  ),
-                  const Divider(height: 28),
-                  DriveScanOptions(
-                    plan: plan,
-                    cpus: cpus,
-                    minutes: minutes,
-                    workers: threads,
-                    driveName: driveName.isEmpty ? drive : driveName,
-                    update: update,
-                  ),
-                  if (plan.canManageIndex)
-                    OutlinedButton.icon(
-                      onPressed: () => Navigator.pop(c, 'read'),
-                      icon: const Icon(Icons.visibility_outlined),
-                      label: const Text('Read saved size without scanning'),
-                    ),
-                  if (root && !session.demo) ...[
-                    const Divider(height: 28),
-                    Text('Drive tools', style: strong),
-                    _DriveCacheCard(cache),
-                    if (plan.canOfferTemporary)
-                      OutlinedButton.icon(
-                        onPressed: () => Navigator.pop(c, 'temporary'),
-                        icon: const Icon(Icons.timer_outlined),
-                        label: const Text('Start temporary scan job'),
+                    if (plan.lookupFailed) ...[
+                      const Text(
+                        'Could not check running jobs. You can scan on this device or retry.',
                       ),
+                      OutlinedButton.icon(
+                        onPressed: discovery.lookup,
+                        icon: const Icon(Icons.refresh),
+                        label: const Text('Retry job lookup'),
+                      ),
+                    ],
+                    DriveScanOptions(
+                      plan: plan,
+                      cpus: discovery.cpus,
+                      minutes: minutes,
+                      workers: threads,
+                      driveName: driveName.isEmpty ? drive : driveName,
+                      update: update,
+                    ),
                     if (plan.canManageIndex)
                       OutlinedButton.icon(
-                        onPressed: () => Navigator.pop(c, 'schedule'),
-                        icon: const Icon(Icons.schedule),
-                        label: Text(
-                          schedule == null
-                              ? 'Schedule scans'
-                              : 'Change schedule',
-                        ),
+                        onPressed: () => Navigator.pop(c, SizeAction.read),
+                        icon: const Icon(Icons.visibility_outlined),
+                        label: const Text('Read saved size without scanning'),
                       ),
-                    if (schedule != null)
-                      ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: Text(
-                          'Every ${schedule.interval} min · job #${schedule.mount.job}',
+                    if (root && !session.demo) ...[
+                      const Divider(height: 28),
+                      Text('Drive tools', style: strong),
+                      _DriveCacheCard(cache),
+                      if (plan.canOfferTemporary) ...[
+                        const SizedBox(height: 12),
+                        Text('One-time scan', style: strong),
+                        const Text(
+                          'A temporary CPU job may incur charges. Keep the app open until shutdown is confirmed.',
                         ),
-                        subtitle: Text(
-                          'Next check · ${schedule.next.toLocal().toString().substring(0, 16)}',
+                        OutlinedButton.icon(
+                          onPressed: () =>
+                              Navigator.pop(c, SizeAction.temporary),
+                          icon: const Icon(Icons.timer_outlined),
+                          label: const Text('Start temporary scan job'),
                         ),
-                        trailing: IconButton(
-                          tooltip: 'Remove schedule',
-                          onPressed: () => Navigator.pop(c, 'unschedule'),
-                          icon: const Icon(Icons.delete_outline),
+                      ],
+                      if (plan.canManageIndex || schedule != null) ...[
+                        const SizedBox(height: 12),
+                        Text('Recurring scans', style: strong),
+                        const Text(
+                          'Checks run while the app is open using an existing job. Unavailable mounts are skipped.',
                         ),
+                      ],
+                      if (plan.canManageIndex)
+                        OutlinedButton.icon(
+                          onPressed: () =>
+                              Navigator.pop(c, SizeAction.schedule),
+                          icon: const Icon(Icons.schedule),
+                          label: Text(
+                            schedule == null
+                                ? 'Schedule scans'
+                                : 'Change schedule',
+                          ),
+                        ),
+                      if (schedule != null)
+                        ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: Text(
+                            'Every ${schedule.interval} min · job #${schedule.mount.job}',
+                          ),
+                          subtitle: Text(
+                            'Next check · ${schedule.next.toLocal().toString().substring(0, 16)}',
+                          ),
+                          trailing: IconButton(
+                            tooltip: 'Remove schedule',
+                            onPressed: () =>
+                                Navigator.pop(c, SizeAction.unschedule),
+                            icon: const Icon(Icons.delete_outline),
+                          ),
+                        ),
+                    ],
+                    if (plan.canManageIndex)
+                      OutlinedButton(
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: Theme.of(c).colorScheme.error,
+                        ),
+                        onPressed: () => Navigator.pop(c, SizeAction.discard),
+                        child: const Text('Discard job scan progress'),
                       ),
                   ],
-                  if (plan.canManageIndex)
-                    OutlinedButton(
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: Theme.of(c).colorScheme.error,
-                      ),
-                      onPressed: () => Navigator.pop(c, 'discard'),
-                      child: const Text('Discard job scan progress'),
-                    ),
-                ],
+                ),
               ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(c),
-                child: const Text('Close'),
-              ),
-              FilledButton(
-                onPressed: intent == null
-                    ? null
-                    : () => Navigator.pop(c, intent.name),
-                child: Text(switch (intent) {
-                  ScanIntent.read || null => 'Read saved size',
-                  ScanIntent.full =>
-                    !root && plan.mayScanWholeDrive
-                        ? 'Rescan whole drive'
-                        : 'Start full rescan',
-                  ScanIntent.refresh =>
-                    !root && plan.mayScanWholeDrive
-                        ? 'Review drive scan'
-                        : 'Refresh size',
-                }),
-              ),
-            ],
-          );
-        },
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(c),
+                  child: const Text('Close'),
+                ),
+                FilledButton(
+                  onPressed: intent == null || plan.awaitingChoice
+                      ? null
+                      : () => Navigator.pop(c, switch (intent) {
+                          ScanIntent.read => SizeAction.read,
+                          ScanIntent.full => SizeAction.full,
+                          ScanIntent.refresh => SizeAction.refresh,
+                        }),
+                  child: Text(switch (intent) {
+                    ScanIntent.read || null => 'Read saved size',
+                    ScanIntent.full =>
+                      !root && plan.mayScanWholeDrive
+                          ? 'Rescan whole drive'
+                          : 'Start full rescan',
+                    ScanIntent.refresh =>
+                      !root && plan.mayScanWholeDrive
+                          ? 'Review drive scan'
+                          : 'Refresh size',
+                  }),
+                ),
+              ],
+            );
+          },
+        ),
       ),
-    );
+    ).whenComplete(discovery.dispose);
     final mount = plan.selected;
-    if (action == null || !mounted || !active) return;
+    if (!mounted || action == null || !current()) return;
     bool valid() =>
         owner.mounted &&
         owner.api == session &&
         !session.closed &&
         session.user == user &&
         owner.workspaceNames.containsKey(project);
-    if (const ['temporary', 'schedule', 'unschedule'].contains(action)) {
+    if (const [
+      SizeAction.temporary,
+      SizeAction.schedule,
+      SizeAction.unschedule,
+    ].contains(action)) {
       await reviewAutomatic(
         action,
         drive,
@@ -335,8 +422,8 @@ extension _DriveIndexUI on _DrivesState {
       );
       return;
     }
-    if (action == 'map') return treemap(id);
-    if (action == 'forget') {
+    if (action == SizeAction.map) return treemap(id);
+    if (action == SizeAction.forget) {
       m.ignoredIndexes.add(drive);
       store.forget(id);
       await saveEstimates();
@@ -344,26 +431,27 @@ extension _DriveIndexUI on _DrivesState {
       owner.startRescan(
         {scope: owner.title},
         target: {id: label},
-        mode: action == 'full' ? ScanMode.full : ScanMode.refresh,
+        mode: action == SizeAction.full ? ScanMode.full : ScanMode.refresh,
       );
     } else {
       final selected = mount;
       final description = switch (action) {
-        'discard' => 'Delete only the unfinished scan on this drive. Keep the published index.',
-        'read' => 'Read the last published size without changing the drive.',
-        'full' =>
+        SizeAction.discard => 'Delete only the unfinished scan on this drive. Keep the published index.',
+        SizeAction.read =>
+          'Read the last published size without changing the drive.',
+        SizeAction.full =>
           'Discard previous progress and scan the entire drive from scratch.',
         _ =>
           'Read a recent index, resume saved work, or scan the whole drive if older than $minutes minutes.',
       };
       if (!await confirm(
         context,
-        action == 'discard'
+        action == SizeAction.discard
             ? 'Discard job scan progress?'
-            : action == 'read'
+            : action == SizeAction.read
             ? 'Read saved size?'
             : 'Scan with a running job?',
-        '${owner.title} · ${selected.name} #${selected.job}\n$driveName ($drive) → ${selected.path}\n\n$description${action == "read" || action == "discard" ? "" : "\n\nUses up to $threads threads and writes checkpoints and the index under ${selected.path}/$indexDirectory/."}',
+        '${owner.title} · ${selected.name} #${selected.job}\n$driveName ($drive) → ${selected.path}\n\n$description${action == SizeAction.read || action == SizeAction.discard ? "" : "\n\nUses up to $threads threads and writes checkpoints and the index under ${selected.path}/$indexDirectory/."}',
       )) {
         return;
       }
@@ -373,7 +461,7 @@ extension _DriveIndexUI on _DrivesState {
         project,
         selected,
         id,
-        action,
+        action.name,
         threads,
         store,
         valid,

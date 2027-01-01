@@ -537,7 +537,11 @@ class _BalanceCard extends StatelessWidget {
                 ),
               const SizedBox(height: 7),
               if (storage)
-                _StorageMetrics(a, home.storageMeasurements)
+                _StorageMetrics(
+                  a,
+                  home.storageMeasurements,
+                  home.reviewDriveScan,
+                )
               else
                 pair(
                   Text(

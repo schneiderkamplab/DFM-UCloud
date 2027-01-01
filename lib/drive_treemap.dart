@@ -2,7 +2,10 @@ part of 'main.dart';
 
 extension _DriveTreemap on _DrivesState {
   // Read only one level at a time. Opening a map never launches a scan.
-  Future<void> treemap(String id) async {
+  Future<void> treemap(
+    String id, {
+    Map<Route<dynamic>, String> trail = const {},
+  }) async {
     if (!active || mode != 0 || !_validPath(id)) return;
     final ticket = rev;
     final hidden = m.hidden;
@@ -131,7 +134,7 @@ extension _DriveTreemap on _DrivesState {
                   }
                   final tiles = <StorageTile>[];
                   var missing = 0, incomplete = 0, total = 0;
-                  final paths = <String>{}, unknownFolders = <String>{};
+                  final paths = <String>{}, unknown = <String, bool>{};
                   for (final item in rowsHere) {
                     final child = item['id'] as String;
                     if (!paths.add(child)) continue;
@@ -146,7 +149,7 @@ extension _DriveTreemap on _DrivesState {
                         fallback[child];
                     if (size == null) {
                       missing++;
-                      if (folder) unknownFolders.add(child);
+                      unknown[child] = folder;
                       continue;
                     }
                     total += size;
@@ -156,16 +159,41 @@ extension _DriveTreemap on _DrivesState {
                   final drive = id.split('/')[1];
                   final name =
                       visibleDrives[drive]?['specification']?['title'] ?? drive;
+                  final caption = trail.isEmpty
+                      ? '$name${id.substring(drive.length + 1)}'
+                      : id.split('/').last;
+                  void openChild(String path) {
+                    final route = ModalRoute.of(c);
+                    if (route != null && route.isCurrent && current()) {
+                      unawaited(
+                        treemap(path, trail: {...trail, route: caption}),
+                      );
+                    }
+                  }
+
                   return Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text(
-                        '$name${id.substring(drive.length + 1)}',
-                        style: strong,
+                      Wrap(
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          for (final ancestor in trail.entries) ...[
+                            OutlinedButton(
+                              onPressed: () =>
+                                  Navigator.of(c)
+                                      .popUntil((r) => r == ancestor.key),
+                              child: Text(ancestor.value),
+                            ),
+                            const Icon(Icons.chevron_right),
+                          ],
+                          Text(caption, style: strong),
+                        ],
                       ),
                       Text(
-                        '${_driveSize(total)} · ${tiles.length} of ${paths.length} entries with known sizes',
+                        tiles.isEmpty && missing > 0
+                            ? 'Size unknown · all $missing entries excluded'
+                            : '${_driveSize(total)} · ${tiles.length} of ${paths.length} entries with known sizes',
                       ),
                       if (m.estimates[id] case final latest?)
                         Text(
@@ -197,59 +225,25 @@ extension _DriveTreemap on _DrivesState {
                         ),
                       if (total > 0) ...[
                         const SizedBox(height: 12),
-                        StorageMap(tiles, treemap, _driveSize, height: 300),
+                        StorageMap(tiles, openChild, _driveSize, height: 300),
                         const Text(
                           'Area shows share of known bytes. Select a folder to explore.',
                         ),
                       ] else if (missing == 0)
                         const Text('No space used by visible entries.'),
-                      for (final tile in tiles.take(50))
-                        ListTile(
-                          contentPadding: EdgeInsets.zero,
-                          leading: Icon(
-                            tile.directory
-                                ? Icons.folder_outlined
-                                : Icons.insert_drive_file_outlined,
-                          ),
-                          title: Text(
-                            tile.path.split('/').last,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          subtitle: Text(
-                            _describe([
-                              _driveSize(tile.bytes),
-                              if (total > 0)
-                                '${(100 * tile.bytes / total).toStringAsFixed(1)}%',
-                              if (tile.directory)
-                                if (m.estimates[tile.path] case final e?)
-                                  estimateLabel(e),
-                            ]),
-                          ),
-                          trailing: tile.directory
-                              ? const Icon(Icons.chevron_right)
-                              : null,
-                          onTap: tile.directory
-                              ? () => treemap(tile.path)
-                              : null,
-                        ),
-                      if (tiles.length > 50)
-                        const Text('Showing the 50 largest entries.'),
-                      for (final child in unknownFolders.take(12))
-                        ListTile(
-                          contentPadding: EdgeInsets.zero,
-                          leading: const Icon(Icons.folder_outlined),
-                          title: Text(
-                            child.split('/').last,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          subtitle: const Text('Size unknown'),
-                          trailing: const Icon(Icons.chevron_right),
-                          onTap: () => treemap(child),
-                        ),
-                      if (unknownFolders.length > 12)
-                        const Text(
-                          'Open Files to explore the remaining folders.',
-                        ),
+                      StorageEntries(
+                        entries: tiles,
+                        unknown: unknown,
+                        open: openChild,
+                        describe: (tile) => _describe([
+                          _driveSize(tile.bytes),
+                          if (total > 0)
+                            '${(100 * tile.bytes / total).toStringAsFixed(1)}%',
+                          if (tile.directory)
+                            if (m.estimates[tile.path] case final e?)
+                              estimateLabel(e),
+                        ]),
+                      ),
                     ],
                   );
                 },

@@ -12,6 +12,7 @@ String scanError(Object error) {
       400 => 'Bad request',
       401 => 'Authentication required',
       403 => 'Access denied',
+      507 => 'Insufficient storage',
       404 => 'Folder no longer available',
       408 => 'Request timeout',
       409 => 'Conflict',
@@ -48,6 +49,8 @@ String scanError(Object error) {
     HandshakeException() => 'Secure connection failed',
     FormatException() => 'Invalid folder listing',
     TemporaryFailure() => 'Temporary service failure',
+    _ when message.contains('quota') || message.contains('no space left') =>
+      'Storage quota or capacity reached',
     _ when message.contains('denied') => 'Access denied',
     _ when message.contains('404') => 'Folder no longer available',
     _ => 'Could not read folder',

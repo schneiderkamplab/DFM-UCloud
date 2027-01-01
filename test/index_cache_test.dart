@@ -128,6 +128,8 @@ void main() {
     final d = cache(desktop: false);
     await d.observe(api.manifest(1));
     await queue.removeAt(0).transfer();
+    expect(d.remaining, greaterThan(0));
+    expect(d.offlineComplete, isFalse);
     expect(api.reads, hasLength(1));
     expect(await d.query('/d/team', online: false), isNull);
     expect((await d.query('/d/team'))!.totals.length, 2);
@@ -139,6 +141,32 @@ void main() {
     await queue.removeAt(0).transfer();
     expect(api.reads, hasLength(3));
     expect(d.complete, isTrue);
+    expect(d.full, isFalse);
+    expect(d.remaining, 0);
+    expect(d.offlineComplete, isTrue);
+  });
+  test('Missing remote part resumes a one-time download after restart without changing preferences', () async {
+    final d = cache(desktop: false);
+    await d.configure(update: false);
+    await d.observe(api.manifest(1));
+    final key = api.blobs.keys.last;
+    final part = api.blobs.remove(key)!;
+    await d.configure(download: true);
+    await queue.removeAt(0).transfer();
+    expect(d.warning, isNotEmpty);
+    expect(d.remaining, part.length);
+    api.blobs[key] = part;
+    final recovered = cache(desktop: false);
+    await recovered.open();
+    expect(recovered.oneTime, isTrue);
+    await queue.removeAt(0).transfer();
+    expect(api.reads, hasLength(3));
+    expect(recovered.offlineComplete, isTrue);
+    expect(recovered.oneTime, isFalse);
+    expect(recovered.full, isFalse);
+    expect(recovered.automatic, isFalse);
+    await recovered.observe(api.manifest(2, leaf: 'next'));
+    expect(queue, isEmpty);
   });
   test('Pause and restart resume from a verified part, cancel in flight prevents late publication', () async {
     final d = cache();

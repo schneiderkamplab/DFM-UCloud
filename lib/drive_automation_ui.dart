@@ -62,7 +62,7 @@ extension _AutomationHost on _HomeState {
 
 extension _AutomationReview on _DrivesState {
   Future<void> reviewAutomatic(
-    String action,
+    SizeAction action,
     String drive,
     IndexMount? mount,
     bool full,
@@ -79,45 +79,55 @@ extension _AutomationReview on _DrivesState {
         owner.workspaceNames.containsKey(project);
     try {
       if (!mounted || !approved()) return;
-      if (action == 'unschedule') {
+      if (action == SizeAction.unschedule) {
         await automation.configure(project, drive, null, 0);
         return;
       }
-      if (action == 'schedule' && mount != null) {
+      if (action == SizeAction.schedule && mount != null) {
         var interval = automation.schedule(project, drive)?.interval ?? 60;
         final ok = await confirm(
           context,
           'Schedule drive scans?',
           '${owner.title} · $drive → ${mount.path}\n${mount.name} #${mount.job}\n\nWhile signed in and the app is running, refresh the whole drive using the configured thread limit (currently $workers). Writes checkpoints and sizes in $indexDirectory/. Skips unavailable mounts. Never starts or stops this job. Replaces any schedule for this drive.',
-          options: DropdownButtonFormField<int>(
-            initialValue: interval,
-            decoration: const InputDecoration(labelText: 'Refresh interval'),
-            items: [
-              for (final v in ScanSchedule.intervals)
-                DropdownMenuItem(
-                  value: v,
-                  child: Text(
-                    v < 60
-                        ? 'Every $v minutes'
-                        : v == 60
-                        ? 'Every hour'
-                        : 'Every ${v ~/ 60} hours',
-                  ),
+          options: StatefulBuilder(
+            builder: (c, update) {
+              final next = DateTime.now().add(Duration(minutes: interval));
+              return DropdownButtonFormField<int>(
+                initialValue: interval,
+                decoration: InputDecoration(
+                  labelText: 'Refresh interval',
+                  helperText:
+                      'First check around ${next.toString().substring(0, 16)} if the app stays open.',
+                  helperMaxLines: 4,
                 ),
-            ],
-            onChanged: (v) => interval = v ?? interval,
+                items: [
+                  for (final v in ScanSchedule.intervals)
+                    DropdownMenuItem(
+                      value: v,
+                      child: Text(
+                        v < 60
+                            ? 'Every $v minutes'
+                            : v == 60
+                            ? 'Every hour'
+                            : 'Every ${v ~/ 60} hours',
+                      ),
+                    ),
+                ],
+                onChanged: (v) => update(() => interval = v ?? interval),
+              );
+            },
           ),
         );
         if (!ok || !approved()) return;
         final fresh = await fallbackMounts(client, project, drive, approved);
         if (!approved()) return;
         if (!fresh.contains(mount)) {
-          throw Problem('Job or drive access changed. Reopen Scan.');
+          throw Problem('Job or drive access changed. Reopen the size dialog.');
         }
         await automation.configure(project, drive, mount, interval);
         return;
       }
-      if (action != 'temporary') return;
+      if (action != SizeAction.temporary) return;
       if (!automation.canLaunch) {
         throw Problem('Wait for the current scan or cleanup to finish.');
       }
@@ -157,25 +167,27 @@ class _AutomationStatus extends StatelessWidget {
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: controller,
-    builder: (c, _) => controller.status.isEmpty
+    builder: (c, _) => controller.message.isEmpty
         ? const SizedBox.shrink()
         : Material(
             color: Theme.of(c).colorScheme.surfaceContainerHigh,
             child: ListTile(
-              title: Text(controller.status),
-              trailing: IconButton(
-                tooltip: controller.cancellable
-                    ? 'Cancel temporary scan'
-                    : 'Dismiss scan message',
-                onPressed: controller.cancellable
-                    ? controller.cancel
-                    : controller.dismiss,
-                icon: Icon(
-                  controller.cancellable
-                      ? Icons.stop_circle_outlined
-                      : Icons.close,
-                ),
-              ),
+              title: Text(controller.message),
+              trailing: controller.unconfirmed
+                  ? null
+                  : IconButton(
+                      tooltip: controller.cancellable
+                          ? 'Cancel temporary scan'
+                          : 'Dismiss scan message',
+                      onPressed: controller.cancellable
+                          ? controller.cancel
+                          : controller.dismiss,
+                      icon: Icon(
+                        controller.cancellable
+                            ? Icons.stop_circle_outlined
+                            : Icons.close,
+                      ),
+                    ),
             ),
           ),
   );

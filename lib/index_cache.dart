@@ -98,7 +98,15 @@ class IndexTransfers extends ChangeNotifier {
           !_closed && !api.closed && api.user == user && allowed(workspace),
       enqueue: _enqueue,
       record: (keep) => _record(workspace, path, keep),
-    ),
+    )..addListener(_cacheChanged),
+  );
+  void _cacheChanged() {
+    if (!_closed) notifyListeners();
+  }
+
+  Iterable<DriveCache> get visible => _drives.values.where(
+    (d) =>
+        allowed(d.project) && (d.working || d.paused || d.warning.isNotEmpty),
   );
   void _enqueue(DriveCache cache) {
     if (_closed) return;
@@ -172,6 +180,18 @@ class DriveCache extends ChangeNotifier {
   bool get _valid => !_closed && valid();
   int _epoch = 0;
   bool _requested = false;
+  int? _once;
+  bool get oneTime => _once != null && latest?.at == _once;
+  int get remaining => total - received;
+  int get offlineParts =>
+      current?.parts.where((p) => _present.contains(p.digest)).length ?? 0;
+  bool get offlineComplete =>
+      current != null && offlineParts == current!.parts.length;
+  void dismissWarning() {
+    warning = '';
+    _changed();
+  }
+
   String warning = '';
   IndexManifest? latest, current;
   final _present = <String>{};
@@ -198,6 +218,7 @@ class DriveCache extends ChangeNotifier {
       final state = await _journal.load();
       if (!_valid) return;
       if (state != null) {
+        _once = state['once'] as int?;
         full = state['full'];
         automatic = state['automatic'];
         paused = state['paused'];
@@ -212,7 +233,10 @@ class DriveCache extends ChangeNotifier {
         }
       }
       ready = true;
-      if (automatic && !paused && _needed) enqueue(this);
+      if (!paused && (automatic && _needed || oneTime)) {
+        _requested = oneTime;
+        enqueue(this);
+      }
     } catch (_) {
       warning = 'Device cache unavailable. Check storage and device access.';
     }
@@ -220,6 +244,7 @@ class DriveCache extends ChangeNotifier {
   }
 
   Future<void> _save({IndexManifest? activate}) => _journal.save({
+    if (activate == null) 'once': ?_once,
     'automatic': automatic,
     'full': full,
     'paused': paused,
@@ -270,7 +295,9 @@ class DriveCache extends ChangeNotifier {
     _epoch++;
     _requested = download || pause == false;
     automatic = remove ? false : update ?? automatic;
-    full = download ? true : keep ?? full;
+    if (download) _once = latest?.at;
+    if (remove || cancelled || keep != null) _once = null;
+    full = keep ?? full;
     paused = download || cancelled ? false : pause ?? paused;
     warning = '';
     try {
@@ -309,6 +336,7 @@ class DriveCache extends ChangeNotifier {
         /* Re-fetch corrupt data only when permitted. */
       }
       _present.remove(p.digest);
+      _changed();
     }
     if (!network || !_valid || ticket != _epoch) return null;
     final running = _pending[p.digest];
@@ -363,7 +391,7 @@ class DriveCache extends ChangeNotifier {
     warning = '';
     _changed();
     try {
-      final parts = full ? manifest.parts : manifest.covering('');
+      final parts = full || oneTime ? manifest.parts : manifest.covering('');
       for (final p in parts) {
         if (await _fetch(p, ticket, true) == null) return;
       }
@@ -372,6 +400,7 @@ class DriveCache extends ChangeNotifier {
       // generation intact and verified chunks available to the next attempt.
       await _save(activate: manifest);
       if (!_valid || ticket != _epoch) return;
+      _once = null;
       current = manifest;
       final keep = manifest.parts.map((p) => p.digest).toSet();
       for (final digest in _present.difference(keep)) {

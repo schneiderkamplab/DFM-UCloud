@@ -102,6 +102,7 @@ class _DrivesState extends State<_Drives> {
       ? home.accountSpaces[clip.project ?? personalId]
       : null;
   late final scope = home.project, m = home.viewMemory.drives;
+  final indexLookups = <(String, int), Future<bool>>{};
   Map<String, Json> visibleDrives = {};
   late final api = home.api, account = api.user;
   late final mode = home.section;

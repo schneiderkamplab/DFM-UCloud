@@ -230,136 +230,166 @@ extension _HomeScans on _HomeState {
     child: Column(
       children: [
         Expanded(child: child),
-        _IndexStatus(indexer),
-        ListenableBuilder(
-          listenable: transfers,
-          builder: (c, _) => transfers.active == null
-              ? const SizedBox.shrink()
-              : _CacheMeter(transfers.active!),
-        ),
-        _AutomationStatus(automation),
-        ListenableBuilder(
-          listenable: rescans,
-          builder: (context, _) {
-            if (rescans.title.isEmpty) return const SizedBox.shrink();
-            final colors = Theme.of(context).colorScheme;
-            final issues = rescans.running ? const <String>[] : rescans.issues;
-            return Material(
-              color: colors.surfaceContainerHigh,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (rescans.saveFailed)
-                    const Text('Progress could not be saved on this device.'),
-                  if (rescans.running)
-                    const LinearProgressIndicator(
-                      minHeight: 3,
-                      semanticsLabel: 'Storage scan in progress',
-                    ),
-                  Padding(
-                    padding: const EdgeInsets.only(
-                      left: 14,
-                      top: 4,
-                      bottom: 4,
-                      right: 4,
-                    ),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                rescans.title,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: Theme.of(context).textTheme.titleSmall,
-                              ),
-                              Text(
-                                rescans.detail,
-                                style: Theme.of(context).textTheme.bodySmall,
-                              ),
-                              if (!rescans.running &&
-                                  !rescans.paused &&
-                                  rescans.nextRetry != null)
-                                Text(
-                                  rescans.retriesPaused
-                                      ? 'Automatic retries paused · Open Issues to resume'
-                                      : 'Retry scheduled for ${TimeOfDay.fromDateTime(rescans.nextRetry!).format(context)} · Manage in Issues',
-                                  style: small,
-                                ),
-                              if (!rescans.running && rescans.reusedBytes > 0)
-                                Text(
-                                  '${_driveSize(rescans.reusedBytes)} reused · ${_driveSize(rescans.readBytes)} measured',
-                                  style: Theme.of(context).textTheme.bodySmall,
-                                ),
-                            ],
-                          ),
-                        ),
-                        if (rescans.paused)
-                          FilledButton(
-                            onPressed: rescans.transitioning
-                                ? null
-                                : rescans.resume,
-                            child: const Text('Resume'),
-                          )
-                        else if (issues.isNotEmpty && !rescans.running)
-                          TextButton(
-                            onPressed: () => showScanIssues(issues),
-                            child: Text('Issues (${issues.length})'),
-                          ),
-                        if (rescans.running)
-                          Badge(
-                            label: Text('${rescans.waitingCount}'),
-                            isLabelVisible: rescans.waitingCount > 0,
-                            child: IconButton(
-                              tooltip: 'Scan queue',
-                              icon: const Icon(Icons.format_list_numbered),
-                              onPressed: () => showDialog<void>(
-                                context: context,
-                                builder: (_) => _ScanQueue(rescans),
-                              ),
-                            ),
-                          ),
-                        if (rescans.active != null)
-                          IconButton(
-                            tooltip: 'Pause scan',
-                            icon: const Icon(Icons.pause_circle_outline),
-                            onPressed: rescans.pause,
-                          ),
-                        if (rescans.active != null || rescans.paused)
-                          TextButton(
-                            onPressed: rescans.transitioning
-                                ? null
-                                : rescans.cancel,
-                            child: const Text('Cancel scan'),
-                          )
-                        else if (!rescans.running && !rescans.transitioning)
-                          IconButton(
-                            tooltip: 'Dismiss scan result',
-                            onPressed: () async {
-                              if (rescans.failedFolders > 0 &&
-                                  !await confirm(
-                                    context,
-                                    'Discard saved progress?',
-                                    'This removes the retry option. Completed folder sizes stay on this device.',
-                                  )) {
-                                return;
-                              }
-                              if (mounted) rescans.dismiss();
-                            },
-                            icon: const Icon(Icons.close),
-                          ),
-                      ],
-                    ),
-                  ),
-                ],
+        StorageActivityBar(
+          changes: Listenable.merge([indexer, transfers, automation, rescans]),
+          items: () => [
+            if (automation.message.isNotEmpty)
+              (
+                name: automation.cancellable || automation.cleanupPending
+                    ? 'Temporary scan job'
+                    : 'Scan automation',
+                summary: automation.message,
+                controls: _AutomationStatus(automation),
               ),
-            );
-          },
+            if (indexer.status.isNotEmpty)
+              (
+                name: 'Job index',
+                summary: indexer.title,
+                controls: _IndexStatus(indexer),
+              ),
+            for (final cache in transfers.visible)
+              (
+                name: 'Device cache',
+                summary: 'Drive ${cache.drive}',
+                controls: _CacheMeter(cache),
+              ),
+            if (rescans.title.isNotEmpty)
+              (
+                name: 'Device scans',
+                summary: rescans.title,
+                controls: deviceScanControls(),
+              ),
+          ],
         ),
       ],
     ),
+  );
+
+  Widget deviceScanControls() => ListenableBuilder(
+    listenable: rescans,
+    builder: (context, _) {
+      if (rescans.title.isEmpty) return const SizedBox.shrink();
+      final colors = Theme.of(context).colorScheme;
+      final issues = rescans.running ? const <String>[] : rescans.issues;
+      return Material(
+        color: colors.surfaceContainerHigh,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (rescans.saveFailed)
+              const Text('Progress could not be saved on this device.'),
+            if (rescans.running)
+              const LinearProgressIndicator(
+                minHeight: 3,
+                semanticsLabel: 'Storage scan in progress',
+              ),
+            Padding(
+              padding: const EdgeInsets.only(
+                left: 14,
+                top: 4,
+                bottom: 4,
+                right: 4,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        rescans.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.titleSmall,
+                      ),
+                      Text(
+                        rescans.detail,
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                      if (!rescans.running &&
+                          !rescans.paused &&
+                          rescans.nextRetry != null)
+                        Text(
+                          rescans.retriesPaused
+                              ? 'Automatic retries paused · Open Issues to resume'
+                              : 'Retry scheduled for ${TimeOfDay.fromDateTime(rescans.nextRetry!).format(context)} · Manage in Issues',
+                          style: small,
+                        ),
+                      if (!rescans.running && rescans.reusedBytes > 0)
+                        Text(
+                          '${_driveSize(rescans.reusedBytes)} reused · ${_driveSize(rescans.readBytes)} measured',
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                    ],
+                  ),
+
+                  Wrap(
+                    alignment: WrapAlignment.end,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      if (rescans.paused)
+                        FilledButton(
+                          onPressed: rescans.transitioning
+                              ? null
+                              : rescans.resume,
+                          child: const Text('Resume'),
+                        )
+                      else if (issues.isNotEmpty && !rescans.running)
+                        TextButton(
+                          onPressed: () => showScanIssues(issues),
+                          child: Text('Issues (${issues.length})'),
+                        ),
+                      if (rescans.running)
+                        Badge(
+                          label: Text('${rescans.waitingCount}'),
+                          isLabelVisible: rescans.waitingCount > 0,
+                          child: IconButton(
+                            tooltip: 'Scan queue',
+                            icon: const Icon(Icons.format_list_numbered),
+                            onPressed: () => showDialog<void>(
+                              context: context,
+                              builder: (_) => ScanQueueDialog(rescans),
+                            ),
+                          ),
+                        ),
+                      if (rescans.active != null)
+                        IconButton(
+                          tooltip: 'Pause scan',
+                          icon: const Icon(Icons.pause_circle_outline),
+                          onPressed: rescans.pause,
+                        ),
+                      if (rescans.active != null || rescans.paused)
+                        TextButton(
+                          onPressed: rescans.transitioning
+                              ? null
+                              : rescans.cancel,
+                          child: const Text('Cancel scan'),
+                        )
+                      else if (!rescans.running && !rescans.transitioning)
+                        IconButton(
+                          tooltip: 'Dismiss scan result',
+                          onPressed: () async {
+                            if (rescans.failedFolders > 0 &&
+                                !await confirm(
+                                  context,
+                                  'Discard saved progress?',
+                                  'This removes the retry option. Completed folder sizes stay on this device.',
+                                )) {
+                              return;
+                            }
+                            if (mounted) rescans.dismiss();
+                          },
+                          icon: const Icon(Icons.close),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+    },
   );
 }
 
@@ -394,14 +424,26 @@ extension _RescanActions on _DrivesState {
     await saveEstimates();
   }
 
-  Future<void> rescanDrives() async {
-    final spaces = Map<String?, String>.of(home.workspaceNames);
-    await home.rescans.settings.ready;
-    if (!mounted || !active) return;
-    var useJobs =
-        !api.demo && home.rescans.settings[ScanSetting.preferDevice] == 0;
+  Future<void> rescanDrives() => home.reviewDriveScan();
+}
+
+extension _ScanScopeReview on _HomeState {
+  Future<void> reviewDriveScan() async {
+    final scope = project, session = api, account = api.user;
+    bool valid() =>
+        mounted &&
+        scope == project &&
+        api == session &&
+        !session.closed &&
+        account == session.user &&
+        workspaceNames.containsKey(scope);
+    final spaces = Map<String?, String>.of(workspaceNames);
+    await rescans.settings.ready;
+    if (!mounted || !valid()) return;
+    var useJobs = !api.demo && rescans.settings[ScanSetting.preferDevice] == 0;
     var selected = ScanMode.refresh;
-    var all = false, members = scope != null && m.showMembers != false;
+    var all = false,
+        members = scope != null && viewMemory.drives.showMembers != false;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (c) => StatefulBuilder(
@@ -422,7 +464,7 @@ extension _RescanActions on _DrivesState {
                       contentPadding: EdgeInsets.zero,
                       value: false,
                       title: const Text('This workspace'),
-                      subtitle: Text(home.title),
+                      subtitle: Text(title),
                     ),
                     if (spaces.length > 1)
                       RadioListTile<bool>(
@@ -458,7 +500,7 @@ extension _RescanActions on _DrivesState {
                 ),
               FullRescanOption(
                 full: selected == ScanMode.full,
-                minutes: home.rescans.settings[ScanSetting.maxAge],
+                minutes: rescans.settings[ScanSetting.maxAge],
                 onChanged: (v) => update(
                   () => selected = v == true ? ScanMode.full : ScanMode.refresh,
                 ),
@@ -473,7 +515,7 @@ extension _RescanActions on _DrivesState {
             FilledButton(
               onPressed: () => Navigator.pop(c, true),
               child: Text(
-                (home.rescans.running || home.rescans.paused)
+                (rescans.running || rescans.paused)
                     ? 'Queue scan'
                     : 'Start scan',
               ),
@@ -482,78 +524,15 @@ extension _RescanActions on _DrivesState {
         ),
       ),
     );
-    if (confirmed == true && active) {
-      home.startRescan(
-        all ? spaces : {scope: home.title},
+    if (confirmed == true &&
+        valid() &&
+        (!all || spaces.keys.every(workspaceNames.containsKey))) {
+      startRescan(
+        all ? spaces : {scope: title},
         members: members,
         mode: selected,
         useJobs: useJobs,
       );
     }
   }
-}
-
-class _ScanQueue extends StatelessWidget {
-  const _ScanQueue(this.scans);
-  final StorageRescans scans;
-
-  @override
-  Widget build(BuildContext context) => ListenableBuilder(
-    listenable: scans,
-    builder: (context, _) {
-      final waiting = scans.pending;
-      return AlertDialog(
-        title: const Text('Scan queue'),
-        content: SizedBox(
-          width: 440,
-          child: ListView(
-            shrinkWrap: true,
-            children: [
-              if (scans.active case final current?)
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(current.label),
-                  subtitle: Text('Running · ${current.description}'),
-                  trailing: IconButton(
-                    tooltip: 'Cancel current scan',
-                    icon: const Icon(Icons.stop_circle_outlined),
-                    onPressed: scans.cancel,
-                  ),
-                )
-              else
-                Text(
-                  scans.running ? 'Finishing cancelled reads…' : scans.title,
-                ),
-              const Divider(),
-              Text(
-                waiting.isEmpty
-                    ? 'No scans waiting'
-                    : 'Waiting (${waiting.length})',
-                style: strong,
-              ),
-              for (final (index, request) in waiting.indexed)
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  key: ObjectKey(request),
-                  leading: Text('${index + 1}'),
-                  title: Text(request.label),
-                  subtitle: Text(request.description),
-                  trailing: IconButton(
-                    tooltip: 'Remove ${request.label} from queue',
-                    icon: const Icon(Icons.remove_circle_outline),
-                    onPressed: () => scans.remove(request),
-                  ),
-                ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Close'),
-          ),
-        ],
-      );
-    },
-  );
 }

@@ -459,6 +459,7 @@ class _TemporaryDrive extends _PersistentRoots {
 }
 
 class _IndexedDrive extends _PersistentRoots {
+  Completer<void>? jobLookup;
   @override
   Future<Json> request(
     String path, {
@@ -477,6 +478,7 @@ class _IndexedDrive extends _PersistentRoots {
     }
     if (path == 'jobs/browse' && query['includeParameters'] == 'true') {
       expect(project, 'nlp');
+      await jobLookup?.future;
       expect(query['filterState'], 'RUNNING');
       Json mount(String scope, int cpu) {
         final job = Preview.job('$cpu', 'Compute $cpu', 'demo', 'RUNNING');
@@ -799,6 +801,42 @@ void main() {
     }
   }
 
+  testWidgets('Known sizes remain usable during job timeout and inline retry', (
+    t,
+  ) async {
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      loginChannel,
+      (_) async => null,
+    );
+    final api = _IndexedDrive();
+    await open(t, api);
+    api.jobLookup = Completer<void>();
+    await sizeAction(t, 'Zeta', 'Drive index');
+    expect(find.text('Checking running jobs…'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.text('8 KiB'),
+      ),
+      findsOneWidget,
+    );
+    await t.pump(const Duration(seconds: 13));
+    await t.pumpAndSettle();
+    final retry = find.text('Retry job lookup');
+    await t.ensureVisible(retry);
+    await t.tap(retry);
+    await transition(t);
+    await t.ensureVisible(find.text('Use this device'));
+    await t.tap(find.text('Use this device'));
+    await t.pump();
+    api.jobLookup!.complete();
+    await t.pumpAndSettle();
+    expect(find.textContaining('#16 · /work/Zeta'), findsNothing);
+    expect(find.text('This device'), findsWidgets);
+    await t.tap(find.text('Close'));
+    await t.pumpAndSettle();
+    await t.pumpWidget(const SizedBox());
+  });
   testWidgets(
     'A throttled folder shows HTTP reason and can be retried on a small screen',
     (t) async {
@@ -1362,6 +1400,18 @@ void main() {
       await t.tap(find.text('Close').last);
       await t.pumpAndSettle();
       expect(find.text('known · 1 KiB'), findsOneWidget);
+      final readCount = api.reads.length;
+      await t.tap(
+        find
+            .descendant(
+              of: find.byType(AlertDialog),
+              matching: find.byType(OutlinedButton),
+            )
+            .first,
+      );
+      await t.pumpAndSettle();
+      expect(find.text('big · 2 KiB'), findsOneWidget);
+      expect(api.reads.length, readCount);
       await t.pumpWidget(const SizedBox());
     },
   );
@@ -1764,6 +1814,13 @@ void main() {
         await t.pumpAndSettle();
         expect(find.text('Reported usage'), findsOneWidget);
         expect(find.text('Scanned usage'), findsOneWidget);
+        final review = find.text('Review drive scan');
+        await t.ensureVisible(review);
+        await t.tap(review);
+        await t.pumpAndSettle();
+        expect(find.text('This workspace'), findsOneWidget);
+        await t.tap(find.text('Cancel'));
+        await t.pumpAndSettle();
         await t.tap(find.text('Close'));
         await t.pumpAndSettle();
         for (final page in [4, 0]) {

@@ -139,7 +139,7 @@ extension _FolderSizes on _DrivesState {
                   if (a.free)
                     const Text('Free')
                   else
-                    _StorageMetrics(a, m.estimates),
+                    _StorageMetrics(a, m.estimates, rescanDrives),
                 ],
                 Text(
                   'Accounting can lag behind file changes. Rescans do not change your quota.',

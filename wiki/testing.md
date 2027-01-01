@@ -5,6 +5,16 @@ description: Reproduce offline interactions and estimate Dart feature coverage a
 ---
 # Automated user journeys
 
+## 3.5.2 storage workflows
+
+2027-01-01 · Formatting and analysis passed. All 946 Flutter tests passed on macOS, including 14 additional tests since the first scan-planning pass. The local 3.5.2+38 release-mode build passed strict code signature verification and the Apple engine and icon audit after renewing its ad hoc signature. Verified the installed executable and Flutter application framework against the build, then confirmed the process running from /Applications.
+
+- `storage_workflow_test.dart` covers late and superseded lookup replies, device selection, timeout and retry, error grouping, unknown-only search and concurrent activity at 320 logical pixels with double text scale and keyboard insets. Activity controls ran with all five Flutter target variants.
+- `drive_sizes_test.dart` checks the open size dialog through a simulated timeout and retry, treemap backtracking without new reads, and review and cancellation from storage metrics. `scan_estimates_test.dart` checks provider and category isolation.
+- `index_cache_test.dart` covers a missing partition, restart and successful one-time completion without enabling future downloads. `scan_automation_test.dart` checks an unconfirmed cleanup receipt after restart and subsequent identity verification.
+
+All 17 platform integration fixtures passed on a new disposable iOS simulator. These are general platform checks. Storage-specific UI coverage uses the host widget suite. Only synthetic fixtures were used. No native Windows, Linux or Android runs, physical devices, live scans or UCloud workload operations were part of this pass.
+
 ## 3.5.2 scan planning
 
 On 2027-01-01, analysis, 932 Flutter tests on macOS and the macOS 3.5.2+38 release build and ad hoc audit passed. Confirmed all five simulated platform variants in the targeted job fallback test with a 15-minute limit. Tested the folder warning on a narrow dark screen, switching destinations, incompatible and read-only mounts, temporary job eligibility and cancellation of a batch. No native device matrix, production data or live jobs used for this pass.

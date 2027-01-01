@@ -68,11 +68,12 @@ class DriveScanOptions extends StatelessWidget {
                 ? 'This drive has an older index. A device scan leaves it unchanged.'
                 : 'A full job scan is required to replace the incompatible index.',
           ),
-        if (!plan.hasWriter && mount == null)
+        if (!plan.loading &&
+            !plan.lookupFailed &&
+            !plan.hasWriter &&
+            mount == null)
           Text(
-            plan.lookupFailed
-                ? 'Could not check running jobs. Reopen to retry.'
-                : plan.busy
+            plan.busy
                 ? 'Another job scan is in progress.'
                 : plan.mounts.isNotEmpty
                 ? 'Only read-only mounts found. Select a job to read saved sizes.'
@@ -144,6 +145,7 @@ class ScanLocationPicker extends StatelessWidget {
   final ValueChanged<int> select;
   @override
   Widget build(BuildContext context) => DropdownButtonFormField<int>(
+    key: ValueKey(choice),
     initialValue: choice,
     isExpanded: true,
     decoration: const InputDecoration(labelText: 'Scan location'),
