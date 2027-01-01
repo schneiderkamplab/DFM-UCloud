@@ -89,13 +89,17 @@ extension _HomeScans on _HomeState {
                   children: [
                     Text(spaces[id]!, style: strong),
                     const SizedBox(height: 12),
-                    _ScanLocation(
+                    ScanLocationPicker(
                       options,
                       cpus,
                       selected,
                       (v) => update(() => selected = v),
                     ),
-                    if (selected >= 0)
+                    if (selected < 0)
+                      const Text(
+                        'Scan this drive through UCloud on this device.',
+                      )
+                    else
                       Text(
                         '#${options[selected].job} · ${options[selected].path}\n${full ? "Start over" : "Refresh or resume"} with up to $threads threads. Writes the drive index and checkpoints in $indexDirectory/.',
                       ),
@@ -359,32 +363,6 @@ extension _HomeScans on _HomeState {
   );
 }
 
-class _ScanModePicker extends StatelessWidget {
-  const _ScanModePicker(this.selected, this.change);
-  final ScanMode selected;
-  final ValueChanged<ScanMode> change;
-  @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      DropdownButtonFormField<ScanMode>(
-        initialValue: selected,
-        isExpanded: true,
-        decoration: const InputDecoration(labelText: 'Scan mode'),
-        items: [
-          for (final option in ScanMode.values)
-            DropdownMenuItem(value: option, child: Text(option.label)),
-        ],
-        onChanged: (value) {
-          if (value != null) change(value);
-        },
-      ),
-      const SizedBox(height: 8),
-      Text(selected.description, style: small),
-    ],
-  );
-}
-
 extension _RescanActions on _DrivesState {
   Future<void> discardScanData() async {
     final scans = home.rescans, id = scope, store = m.estimates;
@@ -434,6 +412,7 @@ extension _RescanActions on _DrivesState {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              Text('Scope', style: strong),
               RadioGroup<bool>(
                 groupValue: all,
                 onChanged: (value) => update(() => all = value ?? false),
@@ -464,7 +443,8 @@ extension _RescanActions on _DrivesState {
                   onChanged: (v) => update(() => members = v ?? false),
                   title: const Text('Include member drives'),
                 ),
-              const SizedBox(height: 12),
+              const Divider(height: 24),
+              Text('Scan options', style: strong),
               if (!api.demo)
                 CheckboxListTile(
                   contentPadding: EdgeInsets.zero,
@@ -476,7 +456,13 @@ extension _RescanActions on _DrivesState {
                     'Review each matching job. Other drives use this device.',
                   ),
                 ),
-              _ScanModePicker(selected, (v) => update(() => selected = v)),
+              FullRescanOption(
+                full: selected == ScanMode.full,
+                minutes: home.rescans.settings[ScanSetting.maxAge],
+                onChanged: (v) => update(
+                  () => selected = v == true ? ScanMode.full : ScanMode.refresh,
+                ),
+              ),
             ],
           ),
           actions: [

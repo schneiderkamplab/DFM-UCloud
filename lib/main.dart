@@ -46,6 +46,8 @@ import 'package:share_plus/share_plus.dart' show SharePlus, ShareParams;
 import 'storage_map.dart';
 import 'scan_journal.dart';
 import 'scan_settings.dart';
+import 'scan_plan.dart';
+import 'drive_scan_options.dart';
 import 'storage_scan.dart';
 import 'storage_rescans.dart';
 import 'scan_estimates.dart';

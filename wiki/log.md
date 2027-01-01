@@ -2,6 +2,8 @@
 
 ## 2027-01-01
 
+Started the [3.5.2 review](todo.md#352-storage-review--2027-01-01). Extracted scan destination decisions and shared presentation. Clarified job scope and corrected the maximum index age used for job fallback. Verified [fixtures](testing.md#352-scan-planning) and a local macOS build.
+
 Completed [3.5.1 TestFlight](state.md) compliance and tester notes. Verified two internal groups testing, both external groups awaiting review, automatic notification enabled and the public invitation page available.
 
 Consolidated the [Drive size shortcut](dashboard.md#folder-sizes) after the TestFlight upload. Verified both row widths and the dialog.

@@ -5,6 +5,23 @@ description: Ordered work and acceptance checks.
 ---
 # TODOs
 
+## 3.5.2 storage review · 2027-01-01
+
+Reviewed the shared UI and control flow using the [storage workflows](dashboard.md#folder-sizes), source and synthetic screens. Effort is an estimate for implementation and fixtures. Follow-ups are proposals.
+
+| Priority | Workflow and finding | Change and acceptance check | Impact | Effort |
+| --- | --- | --- | --- | --- |
+| 1 | Drive size offered two labels for the same action. | Implemented a single entry per row. Open the dialog from wide and compact layouts and retain the folder menu. | High | Small |
+| 2 | Folder selection can refresh the entire drive through a job. Full scan, device fallback and index age varied between dialogs. | Implemented explicit scope, reset on destination change, consistent age and shared full-rescan controls. Check incompatible indexes, read-only jobs, device preference and retry after a mount disappears. | High | Medium |
+| 3 | The size dialog waits for job discovery before displaying available measurements. Its snapshot can miss a newly loaded manifest. | Show known measurements immediately, with job lookup progress and inline retry. Observe manifest updates. Never change destination after user input. Test a stalled lookup, stale workspace reply and closing during discovery. | High | Medium |
+| 4 | Indexing, downloads, automation and the device queue stack separate status strips below the page. | Combine into a compact activity summary with a details sheet. Preserve distinct pause, stop, retry and remove semantics. Exercise concurrent work at phone width, with keyboard visible and enlarged text. | High | Medium |
+| 5 | Storage metrics show a navigation hint when no drive has been scanned. Partial counts and quota are easy to conflate. | Link directly to scope review in the right workspace. Keep billed, complete and partial totals distinct. Never start a scan from the link. Verify member-drive exclusion and multiple providers. | High | Small |
+| 6 | Scan issues are mostly free text, and assisted retry may have wider scope than the failed folder. | Group by drive and reason. Distinguish permissions, quota, unavailable provider and incomplete listings. Keep per-folder retry primary and review job cost and scope separately. Verify expired grants and repeated gateway failures. | High | Medium |
+| 7 | Device cache combines retention, automatic updates and one-time download. | Show what is available offline, remaining transfer size and last update. Distinguish removing a local copy from clearing scan progress. Check interrupted downloads and missing remote partitions. | Medium | Medium |
+| 8 | The treemap can omit unknown sizes and truncate long lists. | Summarize coverage alongside the total, label exclusions and offer a searchable list with a breadcrumb back to the selected folder. Verify partial totals and an entirely unknown folder. | Medium | Medium |
+| 9 | Scheduling and temporary jobs are easy to confuse. | Separate one-time compute from recurring checks. Surface next check, app-open requirement and shutdown confirmation. Test disconnect during cleanup and restart with a pending receipt. | High | Medium |
+| 10 | The drive view still coordinates listing, actions and navigation. | Continue extracting controllers in small independently tested libraries. Start with cancellable discovery, then queue presentation and typed dialog results. Keep provider commands and verification in their existing boundary. | Medium | Large |
+
 ## Product roadmap
 
 - [x] 3.5.1 · Publish [subtree partitions](contracts.md#subtree-partitions-and-device-cache) and add encrypted [device caching](dashboard.md#downloaded-indexes) with desktop and mobile defaults, changed-only downloads, pause, restart, removal and offline inspection of saved folder totals.

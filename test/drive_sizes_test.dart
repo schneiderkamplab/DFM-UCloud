@@ -944,6 +944,28 @@ void main() {
     },
   );
 
+  testWidgets(
+    'Batch full rescan is explicit and cancellation performs no reads',
+    (t) async {
+      final api = _Batch();
+      await open(t, api);
+      await t.tap(find.byTooltip('File tools'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Rescan drive sizes'));
+      await t.pumpAndSettle();
+      expect(find.textContaining('Reuse results up to'), findsOneWidget);
+      await t.tap(find.text('Full rescan'));
+      await t.pumpAndSettle();
+      expect(
+        find.textContaining('including hidden files and Trash'),
+        findsOneWidget,
+      );
+      await t.tap(find.text('Cancel'));
+      await t.pumpAndSettle();
+      expect(api.visited, isEmpty);
+    },
+  );
+
   Future<void> batch(WidgetTester t, {bool all = false}) async {
     await t.tap(find.byTooltip('File tools'));
     await t.pumpAndSettle();
@@ -1456,6 +1478,8 @@ void main() {
         );
         final api = _UnavailableProvider();
         await open(t, api);
+        final dynamic home = t.state(find.byType(Home));
+        await home.rescans.settings.save(ScanSetting.maxAge, 15);
         await t.tap(
           find.descendant(
             of: find.widgetWithText(ListTile, 'Zeta'),
@@ -1486,6 +1510,7 @@ void main() {
           find.textContaining('Refresh the entire mounted drive'),
           findsOneWidget,
         );
+        expect(find.textContaining('index up to 15 min old'), findsOneWidget);
         api.writable = false;
         await t.tap(find.text('Confirm'));
         await t.pumpAndSettle();

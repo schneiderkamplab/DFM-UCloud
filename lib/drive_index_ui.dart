@@ -26,7 +26,7 @@ extension _DriveIndexUI on _DrivesState {
             children: [
               if (copies.isEmpty)
                 const Text(
-                  'No saved indexes in this workspace. Open Scan beside a drive to download its published index.',
+                  'No saved indexes in this workspace. Open Drive size beside a drive to download its published index.',
                 ),
               for (final copy in copies) ...[
                 Text(
@@ -171,16 +171,19 @@ extension _DriveIndexUI on _DrivesState {
     final cutoff = DateTime.now().subtract(Duration(minutes: minutes));
     final fresh = store.fresh(id, cutoff);
     final info = sizeInfo(label, id, item);
-    final preferred = mounts.indexWhere((m) => !m.readOnly);
-    var choice = settings[ScanSetting.preferDevice] == 1 ? -1 : preferred;
-    final incompatible = m.incompatible.contains(drive);
-    var full = incompatible && choice >= 0;
+    final plan = ScanPlan(
+      mounts: mounts,
+      root: root,
+      incompatible: m.incompatible.contains(drive),
+      preferDevice: settings[ScanSetting.preferDevice] == 1,
+      busy: task.running,
+      lookupFailed: lookupFailed,
+    );
     final action = await showDialog<String>(
       context: context,
       builder: (c) => StatefulBuilder(
         builder: (c, update) {
-          final selected = choice < 0 ? null : mounts[choice];
-          final readOnly = selected?.readOnly == true;
+          final intent = plan.intent;
           return AlertDialog(
             title: Text(root ? 'Drive size' : 'Folder size'),
             scrollable: true,
@@ -205,12 +208,8 @@ extension _DriveIndexUI on _DrivesState {
                     icon: const Icon(Icons.grid_view_rounded),
                     label: const Text('Storage treemap'),
                   ),
-                  Text(
-                    fresh
-                        ? 'Up to date · valid for $minutes minutes'
-                        : 'Refresh resumes saved work and scans missing or expired folders ($minutes min).',
-                    style: small,
-                  ),
+                  if (fresh)
+                    Text('Measured within the last $minutes min', style: small),
                   ExpansionTile(
                     tilePadding: EdgeInsets.zero,
                     title: const Text('Measurement details'),
@@ -229,60 +228,32 @@ extension _DriveIndexUI on _DrivesState {
                         ),
                     ],
                   ),
-                  const SizedBox(height: 12),
-                  _ScanLocation(
-                    mounts,
-                    cpus,
-                    choice,
-                    (v) => update(() {
-                      choice = v;
-                      full = incompatible && v >= 0;
-                    }),
+                  const Divider(height: 28),
+                  DriveScanOptions(
+                    plan: plan,
+                    cpus: cpus,
+                    minutes: minutes,
+                    workers: threads,
+                    driveName: driveName.isEmpty ? drive : driveName,
+                    update: update,
                   ),
-                  if (incompatible)
-                    const Text(
-                      'Incompatible drive index. Run a full job scan to replace it.',
-                    ),
-                  if (preferred < 0)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 8),
-                      child: Text(
-                        lookupFailed
-                            ? 'Could not check running jobs. Reopen to retry.'
-                            : task.running
-                            ? 'Another job scan is in progress.'
-                            : mounts.isNotEmpty
-                            ? 'Only read-only mounts found. You can read a saved index or scan on this device.'
-                            : 'Job scan unavailable. A running job in this workspace must already mount the whole drive with write access.',
-                        style: small,
-                      ),
-                    ),
-                  if (selected != null) ...[
-                    const SizedBox(height: 8),
-                    Text('#${selected.job} · ${selected.path}', style: small),
-                    Text(
-                      readOnly
-                          ? 'Read the last published sizes only.'
-                          : 'Job scans cover the entire drive using $threads threads. A recent index can answer folder queries directly.',
-                      style: small,
-                    ),
-                  ] else
-                    Text(
-                      root ? 'Scan this drive through UCloud.' : 'Scan only this folder and its descendants through UCloud.',
-                      style: small,
+                  if (plan.canManageIndex)
+                    OutlinedButton.icon(
+                      onPressed: () => Navigator.pop(c, 'read'),
+                      icon: const Icon(Icons.visibility_outlined),
+                      label: const Text('Read saved size without scanning'),
                     ),
                   if (root && !session.demo) ...[
+                    const Divider(height: 28),
+                    Text('Drive tools', style: strong),
                     _DriveCacheCard(cache),
-                    if (preferred < 0 &&
-                        !task.running &&
-                        !lookupFailed &&
-                        choice < 0)
+                    if (plan.canOfferTemporary)
                       OutlinedButton.icon(
                         onPressed: () => Navigator.pop(c, 'temporary'),
                         icon: const Icon(Icons.timer_outlined),
                         label: const Text('Start temporary scan job'),
                       ),
-                    if (!incompatible && selected != null && !readOnly)
+                    if (plan.canManageIndex)
                       OutlinedButton.icon(
                         onPressed: () => Navigator.pop(c, 'schedule'),
                         icon: const Icon(Icons.schedule),
@@ -307,32 +278,12 @@ extension _DriveIndexUI on _DrivesState {
                           icon: const Icon(Icons.delete_outline),
                         ),
                       ),
-                    if (preferred < 0)
-                      Text(
-                        'Download published partitions through Files without a job.',
-                        style: small,
-                      ),
                   ],
-                  if (!readOnly)
-                    CheckboxListTile(
-                      contentPadding: EdgeInsets.zero,
-                      controlAffinity: ListTileControlAffinity.leading,
-                      title: const Text('Full rescan'),
-                      subtitle: const Text(
-                        'Ignore saved sizes and start over.',
+                  if (plan.canManageIndex)
+                    OutlinedButton(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: Theme.of(c).colorScheme.error,
                       ),
-                      value: full,
-                      onChanged: incompatible && selected != null
-                          ? null
-                          : (v) => update(() => full = v ?? false),
-                    ),
-                  if (!incompatible && selected != null && !readOnly)
-                    TextButton(
-                      onPressed: () => Navigator.pop(c, 'read'),
-                      child: const Text('Read saved size without scanning'),
-                    ),
-                  if (!incompatible && selected != null && !readOnly)
-                    TextButton(
                       onPressed: () => Navigator.pop(c, 'discard'),
                       child: const Text('Discard job scan progress'),
                     ),
@@ -345,30 +296,27 @@ extension _DriveIndexUI on _DrivesState {
                 child: const Text('Close'),
               ),
               FilledButton(
-                onPressed: incompatible && readOnly
+                onPressed: intent == null
                     ? null
-                    : () => Navigator.pop(
-                        c,
-                        readOnly
-                            ? 'read'
-                            : full
-                            ? 'full'
-                            : 'refresh',
-                      ),
-                child: Text(
-                  readOnly
-                      ? 'Read saved size'
-                      : full
-                      ? 'Start full rescan'
-                      : 'Refresh size',
-                ),
+                    : () => Navigator.pop(c, intent.name),
+                child: Text(switch (intent) {
+                  ScanIntent.read || null => 'Read saved size',
+                  ScanIntent.full =>
+                    !root && plan.mayScanWholeDrive
+                        ? 'Rescan whole drive'
+                        : 'Start full rescan',
+                  ScanIntent.refresh =>
+                    !root && plan.mayScanWholeDrive
+                        ? 'Review drive scan'
+                        : 'Refresh size',
+                }),
               ),
             ],
           );
         },
       ),
     );
-    final mount = choice < 0 ? null : mounts[choice];
+    final mount = plan.selected;
     if (action == null || !mounted || !active) return;
     bool valid() =>
         owner.mounted &&
@@ -381,7 +329,7 @@ extension _DriveIndexUI on _DrivesState {
         action,
         drive,
         mount,
-        full || incompatible,
+        plan.full || plan.incompatible,
         threads,
         minutes,
       );
@@ -438,32 +386,6 @@ extension _DriveIndexUI on _DrivesState {
       panel.refreshProgress();
     }
   }
-}
-
-class _ScanLocation extends StatelessWidget {
-  const _ScanLocation(this.mounts, this.cpus, this.choice, this.select);
-  final List<IndexMount> mounts;
-  final Map<String, int> cpus;
-  final int choice;
-  final ValueChanged<int> select;
-  @override
-  Widget build(BuildContext context) => DropdownButtonFormField<int>(
-    initialValue: choice,
-    isExpanded: true,
-    decoration: const InputDecoration(labelText: 'Scan location'),
-    items: [
-      for (final (i, option) in mounts.indexed)
-        DropdownMenuItem(
-          value: i,
-          child: Text(
-            'Job · ${option.name} · ${cpus[option.job] == 0 ? "CPU unknown" : "${cpus[option.job]} CPUs"}${option.readOnly ? " · read only" : ""}',
-            overflow: TextOverflow.ellipsis,
-          ),
-        ),
-      const DropdownMenuItem(value: -1, child: Text('This device')),
-    ],
-    onChanged: mounts.isEmpty ? null : (v) => select(v ?? -1),
-  );
 }
 
 class _IndexStatus extends StatelessWidget {

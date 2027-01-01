@@ -126,19 +126,17 @@ extension _DriveScanIssues on _HomeState {
         final target = action.target, mount = action.mount;
         final (scope, path) = target;
         final threads = rescans.settings[ScanSetting.jobWorkers];
+        final minutes = rescans.settings[ScanSetting.maxAge];
         var full = false;
         if (!await confirm(
           context,
           'Scan with a running job?',
-          '${workspaceNames[scope]} · ${mount.name} #${mount.job}\n$path · ${mount.path}\n\nRefresh the entire mounted drive index with up to $threads threads, even for a failed subfolder. Reuses recent work and writes $indexDirectory/. Requires available storage and terminal access.',
+          '${workspaceNames[scope]} · ${mount.name} #${mount.job}\n$path · ${mount.path}\n\nRefresh the entire mounted drive index with up to $threads threads, even for a failed subfolder. Writes $indexDirectory/. Requires available storage and terminal access.',
           options: StatefulBuilder(
-            builder: (_, update) => CheckboxListTile(
-              contentPadding: EdgeInsets.zero,
-              value: full,
-              title: const Text('Full rescan'),
-              subtitle: const Text(
-                'Discard unfinished job progress and start over.',
-              ),
+            builder: (_, update) => FullRescanOption(
+              full: full,
+              minutes: minutes,
+              job: true,
               onChanged: (v) => update(() => full = v ?? false),
             ),
           ),
@@ -173,6 +171,7 @@ extension _DriveScanIssues on _HomeState {
           threads,
           store,
           currentScope,
+          minutes: minutes,
         );
         if (!currentScope() ||
             !indexer.succeeded ||

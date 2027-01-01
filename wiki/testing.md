@@ -5,6 +5,10 @@ description: Reproduce offline interactions and estimate Dart feature coverage a
 ---
 # Automated user journeys
 
+## 3.5.2 scan planning
+
+On 2027-01-01, analysis, 932 Flutter tests on macOS and the macOS 3.5.2+38 release build and ad hoc audit passed. Confirmed all five simulated platform variants in the targeted job fallback test with a 15-minute limit. Tested the folder warning on a narrow dark screen, switching destinations, incompatible and read-only mounts, temporary job eligibility and cancellation of a batch. No native device matrix, production data or live jobs used for this pass.
+
 ## Drive size shortcut
 
 After the upload, 927 host fixtures passed, including a wide and narrow drive-row check for a single size action and the measurement dialog. Analysis, the macOS release build and the ad hoc binary audit passed. No live scan was run.

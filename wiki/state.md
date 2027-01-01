@@ -5,6 +5,8 @@ description: Implementation and verification evidence.
 ---
 # Current state
 
+**Unreleased · 3.5.2+38.** [Storage review](todo.md#352-storage-review--2027-01-01) and first changes in the shared Flutter client. The scan dialog shows drive scope before job confirmation. Device, job and batch scans share the full-rescan control. Job retry honors the configured index age. [932 tests passed](testing.md#352-scan-planning). Local build only.
+
 **Unreleased · Drive size.** Normal drive rows expose one visible Drive size action or a compact icon. The menu retains size details when no shortcut is shown. [Checks](testing.md#drive-size-shortcut) passed. This change follows TestFlight 2701.1.3.
 
 **2027-01-01 · [3.5.1+37 published](https://github.com/schneiderkamplab/DFM-UCloud/releases/tag/v3.5.1).** Verified the latest release, tag at `b97ed74` and eight remote asset digests. [Fixture and package checks](testing.md#351-release-checks--2027-01-01) passed. Installed and launched the final Mac app. [TestFlight 2701.1.3](testing.md#351-testflight-packaging) processed. Saved export compliance and test notes. Verified Testing in both internal groups and Waiting for Review in DFM UCloud iOS Invitations and DFM UCloud Beta ([public invitation](https://testflight.apple.com/join/qBzueskK)), with automatic notification enabled. [Partitioned version 2](contracts.md#subtree-partitions-and-device-cache) is mandatory. Incompatible indexes require an explicit full job scan. No live scan was run.
