@@ -2,6 +2,8 @@
 
 ## 2027-01-01
 
+Published [3.5.2](state.md) on GitHub for all five platforms and [verified the release](testing.md#352-release-checks--2027-01-01). Enabled both internal TestFlight groups and submitted both external groups for review with automatic notification.
+
 Completed the remaining eight [3.5.2 storage improvements](todo.md#352-storage-review--2027-01-01). Split discovery, diagnostics, queue, activity and treemap list responsibilities into separate libraries. [Verified the shared workflows](testing.md#352-storage-workflows) and replaced and relaunched the local macOS app without a backup. No release.
 
 Started the [3.5.2 review](todo.md#352-storage-review--2027-01-01). Extracted scan destination decisions and shared presentation. Clarified job scope and corrected the maximum index age used for job fallback. Verified [fixtures](testing.md#352-scan-planning) and a local macOS build.

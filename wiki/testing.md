@@ -5,6 +5,14 @@ description: Reproduce offline interactions and estimate Dart feature coverage a
 ---
 # Automated user journeys
 
+## 3.5.2 release checks · 2027-01-01
+
+[Release source](https://github.com/schneiderkamplab/DFM-UCloud/commit/2d6d7e5) passed the [host and simulator checks](#352-storage-workflows), loopback MCP isolation, three engine tests and two registrant tests. [Release workflow](https://github.com/schneiderkamplab/DFM-UCloud/actions/runs/53190064948) and [desktop fixtures](https://github.com/schneiderkamplab/DFM-UCloud/actions/runs/53190097495) used synthetic inputs. No production workloads or drive changes.
+
+The Apple downloads use the local audited engine. The extracted iOS ZIP matched its unsigned archive and all 13 Mach-O executable sections matched an ad hoc inspection copy. Both Apple ZIPs passed artwork and 3.5.2+38 checks. The signed iOS archive and exported IPA passed audit for the SDU team. [TestFlight 2701.1.4](https://appstoreconnect.apple.com/teams/69a6de74-0d84-47e3-e053-5b8c7c11a4d1/apps/6849980688/testflight/ios/ce953202-03b0-4238-b527-d8451876735d) processed. Saved compliance and tester notes. Verified Testing in both internal groups and Waiting for Review in DFM UCloud iOS Invitations and DFM UCloud Beta with automatic notification enabled. External access depends on Apple approval.
+
+All eight release jobs and both desktop fixture jobs passed. Checked Windows and Linux version 3.5.2+38, Linux policy files and Android version 3.5.2 code 38 for ARM64, ARMv7 and x86-64. Verified all three downloaded artifact digests and the seven published packages plus SHA256SUMS. The remote v3.5.2 tag matches the tested source.
+
 ## 3.5.2 storage workflows
 
 2027-01-01 · Formatting and analysis passed. All 946 Flutter tests passed on macOS, including 14 additional tests since the first scan-planning pass. The local 3.5.2+38 release-mode build passed strict code signature verification and the Apple engine and icon audit after renewing its ad hoc signature. Verified the installed executable and Flutter application framework against the build, then confirmed the process running from /Applications.
