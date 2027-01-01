@@ -41,8 +41,9 @@ class IndexManifest {
           item[1] is! String ||
           item[2] is! String ||
           item[3] is! int ||
-          item[4] is! int)
+          item[4] is! int) {
         throw const FormatException();
+      }
       final part = IndexPart(item[0], item[1], item[2], item[3], item[4]);
       if (!_safe(part.first) ||
           !_safe(part.last) ||

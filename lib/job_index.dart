@@ -156,8 +156,9 @@ extension IndexLookup on IndexManifest {
     String relative,
     Future<List<int>?> Function(IndexPart) fetch,
   ) async {
-    if (relative.isNotEmpty && !relative.split("/").every(validStorageName))
+    if (relative.isNotEmpty && !relative.split("/").every(validStorageName)) {
       return null;
+    }
     final children = <dynamic>[];
     List? head;
     for (final p in covering(relative)) {

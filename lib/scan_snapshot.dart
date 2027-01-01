@@ -109,8 +109,9 @@ _read(File file) => Isolate.run(() async {
       );
       continue;
     }
-    if (row.length >= 14 && row[13] != false && row[13] != indexFormat)
+    if (row.length >= 14 && row[13] != false && row[13] != indexFormat) {
       continue;
+    }
     if (row.length == 15 && row[14] == true) invalidated.add(row[0] as String);
     records[row[0] as String] = (
       root: row[1] as String,
